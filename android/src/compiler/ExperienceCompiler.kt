@@ -35,20 +35,17 @@ internal class ExperienceCompiler(private val context: Context, private val conf
         val project = storage.candidateDirectory()
         try {
             val sources = File(project, "src").apply { mkdirs() }
-            File(sources,"ui").apply { mkdirs() }.resolve("values.deal").writeText(File(distribution,"ui/values.deal").readText())
-            File(distribution,"fragments").copyRecursively(File(sources,"fragments"),overwrite=true)
-            for (name in listOf("portable-presentation", "plan-decoding")) {
-                File(distribution,"portable/$name.deal").copyTo(File(sources,"$name.deal"),overwrite=true)
-            }
             val app = File(sources, "${config.sourceName}.deal").apply { writeText(dealSource) }
             val view = File(sources, "${config.sourceName}.dealui").apply { writeText(uiSource) }
             val packSource = context.assets.open("embedding/platform.dealui-pack").bufferedReader().use { it.readText() }
             val pack = File(project, "platform.dealui-pack").apply { writeText(packSource) }
             val parsedPack = deal.ui.UiParser.parsePack(pack.toPath(), packSource)
             RenderComponent.verify(parsedPack)
+            val imports=JSONArray(FragmentMechanisms.invoke("imports",JSONObject().put("source",deal.ui.UiSourceGenerator.compilerSource(dealSource)).toString()))
             val generated = log.stage("compiler-ui", target = "Deal UI check/lower", detail = JSONObject().put("deal", dealSource).put("dealui", uiSource).toString()) {
-                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath())
+                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath(), mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() }))
             }
+            val metadata=generated.checked().metadata()
             check(generated.checked().effectPolicies().isEmpty() && generated.checked().effectFailures().isEmpty()) { "This session host does not yet support effect policies or failure mappers" }
             val supported = RenderComponent.entries.map { it.capability }.toSet()
             check(generated.checked().metadata().componentCapabilities().values.all { it in supported }) { "Unsupported renderer capability" }
@@ -71,8 +68,8 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             } else ""
             val entry = File(sources, ENTRY_NAME + ".deal").apply { writeText(generated.source() + validationBridge) }
             val externals = JSONObject()
-            File(distribution,"portable/numbers.d.deal").copyTo(File(project,"portable-numbers.d.deal"),overwrite=true)
-            externals.put("portable/numbers",JSONObject().put("declaration","portable-numbers.d.deal"))
+            File(project,"graphics.d.deal").writeText(context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() })
+            externals.put("embedding/graphics",JSONObject().put("declaration","graphics.d.deal"))
             config.contracts.forEachIndexed { index, module ->
                 val declaration = "host-$index.d.deal"
                 File(project, declaration).writeText(dev.deal.embedding.capabilities.CapabilityBindings.declaration(module))
@@ -91,8 +88,9 @@ internal class ExperienceCompiler(private val context: Context, private val conf
                 log.event("compiler-deal", "diagnostics", code = "STATUS_$status", detail = if (diagnostics.exists()) diagnostics.readText().replace(project.absolutePath, "candidate") else null)
                 classifyCompilerOutcome(status, if (diagnostics.exists()) diagnostics.readText() else null, app.absolutePath, project.absolutePath)
             }
-            File(output,"portable").mkdirs()
-            File(distribution,"portable/numbers.js").copyTo(File(output,"portable/numbers.js"),overwrite=true)
+            File(output,"admission.json").writeText(JSONObject().put("imports",imports).put("providers",JSONArray(config.contracts.map{it.module}))
+                .put("packDigests",JSONArray(metadata.packDigests().values.toList())).put("packVersions",JSONArray(metadata.packVersions().values.toList()))
+                .put("issuedPackDigest",parsedPack.digest()).put("issuedPackVersion",parsedPack.version()).toString())
             return output
         } catch (error: deal.ui.UiDiagnostic) {
             val rejection=CandidateRejected(JSONArray().put(JSONObject().put("stage", "ui").put("code", error.code()).put("message", error.message)
