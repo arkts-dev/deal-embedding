@@ -220,7 +220,7 @@ function minuteOfDay(value: unknown, name: string): number { let result: number 
 function dayOf(value: unknown, name: string): number { return integer(value,name); }
 // A zero maximum states "no dataset bound", which is how personal-record arrays keep the rows the
 // user supplied instead of being trimmed to a fixture-shaped size.
-function within(entries: unknown[], minimum: number, maximum: number, name: string): void {
+function within(entries: readonly unknown[], minimum: number, maximum: number, name: string): void {
   if (entries.length < minimum) { s.reject("Catalogue array minimum: "+name); }
   if (maximum > 0 && entries.length > maximum) { s.reject("Catalogue array bound: "+name); }
 }
@@ -313,7 +313,7 @@ async function row(type: string, entry: unknown, ids: string[], name: string): P
   s.reject("Catalogue parameter row type: "+type); throw {name:"CONSTRUCTION_SCHEMA",message:"Catalogue parameter row type"};
 }
 async function rowList(parameter: Parameter, value: unknown, minimum: number, ids: string[]): Promise<Record<string, unknown>[]> {
-  list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,minimum,parameter.maximum,parameter.name); let checked: Record<string, unknown>[] = [];
+  list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,minimum,parameter.maximum,parameter.name); let checked: Record<string, unknown>[] = [];
   for (let entry of entries) { checked[checked.length] = await row(parameter.type,entry,ids,parameter.name); }
   return checked;
 }
@@ -357,42 +357,42 @@ export async function decode(definition: Definition, raw: unknown): Promise<Reco
       let referenced: string = s.text(value); result[parameter.name] = ""; if (referenced !== "") { result[parameter.name] = s.identifier(value); }
     }
     else if (parameter.type === "labels") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,1,parameter.maximum,parameter.name);
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,1,parameter.maximum,parameter.name);
       let labels: string[] = []; for (let label of entries) { labels[labels.length] = await text(label,32,true); }
       result[parameter.name] = labels;
     }
     else if (parameter.type === "categories") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,1,parameter.maximum,parameter.name);
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,1,parameter.maximum,parameter.name);
       let labels: string[] = []; let ids: string[] = [];
       for (let label of entries) { let checked: string = await text(label,32,true); s.unique(ids,checked); labels[labels.length] = checked; }
       result[parameter.name] = labels;
     }
     else if (parameter.type === "people") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,1,parameter.maximum,parameter.name);
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,1,parameter.maximum,parameter.name);
       let people: string[] = []; let ids: string[] = [];
       for (let person of entries) { let checked: string = await text(person,32,true); s.unique(ids,checked); people[people.length] = checked; }
       result[parameter.name] = people;
     }
     else if (parameter.type === "actionIds") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,1,parameter.maximum,parameter.name);
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,1,parameter.maximum,parameter.name);
       let issued: string[] = []; for (let entry of entries) { let id: string = rowIdentity(entry,"actionIds"); s.unique(issued,id); issued[issued.length] = id; }
       result[parameter.name] = issued;
     }
     else if (parameter.type === "headers") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; if (entries.length !== parameter.maximum) { s.reject("Catalogue headers bound"); }
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; if (entries.length !== parameter.maximum) { s.reject("Catalogue headers bound"); }
       let names: string[] = [];
       for (let name of entries) { names[names.length] = await text(name,32,true); }
       headers = names; result[parameter.name] = names;
     } else if (parameter.type === "cells") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,0,parameter.maximum,parameter.name);
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,0,parameter.maximum,parameter.name);
       for (let entry of entries) {
         list(entry,"cells"); let cells: string[] = [];
-        for (let cell of entry as unknown[]) { cells[cells.length] = await text(cell,512,false); }
+        for (let cell of entry as readonly unknown[]) { cells[cells.length] = await text(cell,512,false); }
         table[table.length] = cells;
       }
       result[parameter.name] = table;
     } else if (parameter.type === "numbers") {
-      list(value,parameter.name); let entries: unknown[] = value as unknown[]; within(entries,0,parameter.maximum,parameter.name);
+      list(value,parameter.name); const entries: readonly unknown[] = value as readonly unknown[]; within(entries,0,parameter.maximum,parameter.name);
       let amounts: number[] = []; for (let entry of entries) { amounts[amounts.length] = positiveNumber(entry,"amount"); }
       result[parameter.name] = amounts;
     } else if (parameter.type === "source") {
@@ -495,7 +495,110 @@ export function disclosed(entry: Configured, original: string, facts: string, us
   }
   // The chart scale is a declared configuration of the picture, like the section title, and not a
   // supplied value: only the plotted labels and values must be evidenced.
-  if (userOwned && entry.definition.kind === "note" && !disclosure.admitsText(data,s.text(entry.parameters.text))) { return refusal(entry,"note text"); }
+  if (entry.definition.kind === "search_list" || entry.definition.kind === "master_list") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"items")) {
+      if (!supplied(s.text(row.label),data)) { return refusal(entry,"row "+String(index)+" label"); }
+      if (!supplied(s.text(row.detail),data)) { return refusal(entry,"row "+String(index)+" detail"); }
+      index = index+1;
+    }
+  }
+  if (entry.definition.kind === "calendar_event") {
+    if (!supplied(s.text(entry.parameters.eventTitle),data)) { return refusal(entry,"eventTitle"); }
+    if (!supplied(s.text(entry.parameters.description),data)) { return refusal(entry,"description"); }
+  }
+  // A supplied coordinate value is disclosed navigation content like the stop label: each supplied
+  // value needs evidence, and an absent pair (both null) supplies nothing to admit.
+  if (entry.definition.kind === "itinerary") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"stops")) {
+      if (!supplied(s.text(row.label),data)) { return refusal(entry,"stop "+String(index)+" label"); }
+      if (!numeric(s.finite(row.minutes),data)) { return refusal(entry,"stop "+String(index)+" minutes"); }
+      if (Object.hasOwn(row,"latitude") && s.encode(row.latitude) !== "null" && !numeric(s.finite(row.latitude),data)) { return refusal(entry,"stop "+String(index)+" latitude"); }
+      if (Object.hasOwn(row,"longitude") && s.encode(row.longitude) !== "null" && !numeric(s.finite(row.longitude),data)) { return refusal(entry,"stop "+String(index)+" longitude"); }
+      index = index+1;
+    }
+  }
+  // A one-shot reminder carries the day it is due on, which is a supplied fact like its minute; a daily
+  // reminder has no day to evidence.
+  if (entry.definition.kind === "reminders") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"rows")) {
+      if (!supplied(s.text(row.title),data)) { return refusal(entry,"reminder "+String(index)+" title"); }
+      if (!numeric(s.finite(row.minute),data)) { return refusal(entry,"reminder "+String(index)+" minute"); }
+      if (Object.hasOwn(row,"day") && !numeric(s.finite(row.day),data)) { return refusal(entry,"reminder "+String(index)+" day"); }
+      index = index+1;
+    }
+  }
+  if (entry.definition.kind === "points_ledger" && Object.hasOwn(entry.parameters,"people")) {
+    let index: number = 0;
+    for (let person of s.stringArray(entry.parameters.people)) { if (!supplied(person,data)) { return refusal(entry,"person "+String(index)); } index = index+1; }
+  }
+  if (entry.definition.kind === "dose_schedule") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"rows")) { if (!supplied(s.text(row.name),data)) { return refusal(entry,"dose "+String(index)+" name"); } if (!numeric(s.finite(row.minute),data)) { return refusal(entry,"dose "+String(index)+" minute"); } index = index+1; }
+  }
+  if (entry.definition.kind === "due_items") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"rows")) {
+      if (!supplied(s.text(row.name),data)) { return refusal(entry,"item "+String(index)+" name"); }
+      if (!numeric(s.finite(row.day),data)) { return refusal(entry,"item "+String(index)+" day"); }
+      index = index+1;
+    }
+  }
+  // Reward and task rows are personal records: their labels and positive points are evidenced like
+  // any other supplied fact.
+  if (entry.definition.kind === "points_ledger") {
+    for (let key of ["tasks","rewards"]) {
+      let index: number = 0;
+      for (let row of s.records(entry.parameters,key)) {
+        if (!supplied(s.text(row.label),data)) { return refusal(entry,key+" "+String(index)+" label"); }
+        if (!numeric(s.finite(row.points),data)) { return refusal(entry,key+" "+String(index)+" points"); }
+        index = index+1;
+      }
+    }
+  }
+  if (entry.definition.kind === "idea_deck") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"ideas")) {
+      if (!supplied(s.text(row.title),data)) { return refusal(entry,"idea "+String(index)+" title"); }
+      if (!supplied(s.text(row.level),data)) { return refusal(entry,"idea "+String(index)+" level"); }
+      if (!supplied(s.text(row.instructions),data)) { return refusal(entry,"idea "+String(index)+" instructions"); }
+      if (!numeric(s.finite(row.minutes),data)) { return refusal(entry,"idea "+String(index)+" minutes"); }
+      index = index+1;
+    }
+  }
+  if (entry.definition.kind === "live_figure") {
+    let index: number = 0;
+    for (let row of s.records(entry.parameters,"figures")) {
+      if (!supplied(s.text(row.label),data)) { return refusal(entry,"figure "+String(index)+" label"); }
+      if (!supplied(s.text(row.unit),data)) { return refusal(entry,"figure "+String(index)+" unit"); }
+      index = index+1;
+    }
+  }
+  // Under a user-owned answer the supplied title and subtitle are user content too: invented ones are
+  // refused like invented row text. Authored presentation of a non-owned section is not evidence.
+  if (userOwned && !supplied(s.text(entry.parameters.title),data)) { return refusal(entry,"title"); }
+  if (userOwned && !supplied(s.text(entry.parameters.subtitle),data)) { return refusal(entry,"subtitle"); }
+  if (userOwned && entry.definition.kind === "note" && !supplied(s.text(entry.parameters.text),data)) { return refusal(entry,"note text"); }
+  // Each configured row must trace to one source row or one request statement.
+  // Generated record IDs and interaction defaults are not factual values.
+  for (let parameter of entry.definition.parameters) { if (parameter.origin === "disclosed" && Object.hasOwn(entry.parameters,parameter.name)) {
+    let raw: unknown = entry.parameters[parameter.name];
+    if (!s.encode(raw).startsWith("[")) { continue; }
+    let index: number = 0;
+    const rows: readonly unknown[] = raw as readonly unknown[];
+    for (let row of rows) {
+      let values: Record<string, unknown> = {};
+      if (typeof row === "string") { values.value = row; }
+      else if (typeof row === "object" && row !== null) {
+        if (s.encode(row).startsWith("[")) { let cell: number = 0; const cells: readonly unknown[] = row as readonly unknown[]; for (let value of cells) { values["cell"+String(cell)] = value; cell = cell+1; } }
+        else { let record: Record<string, unknown> = row as Record<string, unknown>; for (let key of tables.keys(record)) { if (key !== "id" && key !== "done" && key !== "selected" && key !== "completed" && key !== "daily") { let value: unknown = record[key]; if (value !== null) { values[key] = value; } } } }
+      }
+      if (!disclosure.admitsRecord(data,values)) { return refusal(entry,parameter.name+" row "+String(index)+" fields are not one disclosed record"); }
+      index = index+1;
+    }
+  } }
   return "";
 }
 export function selected(plan: plans.Plan, choices: selecting.Choice[]): Configured[] {
