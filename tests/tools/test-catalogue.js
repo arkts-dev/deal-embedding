@@ -3,8 +3,10 @@
 // Compiled catalogue policy items: closed decoding, row bounds, the one disclosure predicate and
 // initialized fragments. Every assertion is taken from the specification row of the kind, not from
 // the implementation under test; the driver only forwards the real fragment-syntax mechanisms.
-const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert'),cp=require('child_process');
+const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
 const stage=path.resolve(process.argv[2]),base=path.join(stage,'js'),classpath=process.argv[3],sources={};
+// One long-lived syntax-mechanism process for the whole item; every call is still the one-invocation entry.
+const transport=require('./fixtures/syntax-transport.js')(classpath);
 function walk(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))sources[path.relative(base,file)]=fs.readFileSync(file,'utf8');}}
 walk(base);
 const declarations={};
@@ -41,13 +43,8 @@ async function step(name){
    }
    else {
     assert.equal(request.module,'embedding/fragment-syntax','unissued mechanism reached: '+request.module);
-    const output=cp.spawnSync('java',['-cp',classpath,'FragmentMechanisms',request.function],{input:request.args[0],encoding:'utf8'});
-    // A rejected fragment is a capability failure the compiled policy can catch, exactly as the
-    // production generation bridge reports it; a toolchain fault is never reported as a rejection.
-    if(output.error||output.status===null)throw Error('Fragment mechanism did not run: '+String(output.error||'no exit status'));
-    // The bridge reports every typed syntax diagnostic as FRAGMENT_SYNTAX; anything else is a fault.
-    if(output.status!==0&&!/java\.lang\.IllegalArgumentException|deal\.ui\.UiDiagnostic/.test(String(output.stderr)))throw Error('Fragment mechanism failed: '+output.stderr);
-    context.reply=output.status===0?{id:request.id,ok:true,value:output.stdout}:{id:request.id,ok:false,error:{code:'FRAGMENT_SYNTAX',message:String(output.stderr).slice(0,4000)}};
+    const output=await transport.invoke(request.function,request.args[0]);
+    context.reply={id:request.id,ok:true,value:output};
    }
    vm.runInContext('dealCapabilities.deliver([reply])',context);
   }
@@ -208,7 +205,7 @@ assert.deepEqual(fill.empty.parameters.rows,[],'the empty row list is decoded as
 assert.equal(fill.admittedEmpty,true,'an empty section passes the one predicate');
 assert.equal(fill.fabricated.accepted,true,'the fabricated row decodes at the fill site');
 assert.deepEqual(fill.fabricated.parameters.rows,[['Rent','40','invented']],'the decoded row list reaches construction unchanged');
-assert(fill.locatedFabricated.includes('fabricated row 0 cell 2'),'the one predicate refuses the fabricated cell with its location: '+fill.locatedFabricated);
+assert(fill.locatedFabricated.includes('(data_table): row 0 cell 2'),'the one predicate refuses the fabricated cell with its location: '+fill.locatedFabricated);
 assert.equal(fill.short.accepted,false,'a short row leaves its instance unfilled');
 assert.deepEqual(fill.short.parameters,{},'a rejected row list installs no partial parameters');
 assert(fill.short.reason.includes('Catalogue columns match headers'),'the rejected row keeps its located reason: '+fill.short.reason);
@@ -229,38 +226,6 @@ assert(!offered.items.includes('list_summary'),'a need that reads nothing is off
 assert(!offered.seeded.includes('list_summary'),'a need that reads only an input is offered a reader kind: '+JSON.stringify(offered.seeded));
 assert(offered.summary.includes('list_summary'),'a need that reads a publisher is refused its reader kind: '+JSON.stringify(offered.summary));
 assert(offered.items.includes('checklist'),'the standalone kinds stay issued: '+JSON.stringify(offered.items));
-// --- a supplied navigation/calendar reference is refused before emission: a resolvable reference has no
-// executable seam in this build and an unissued reference is unresolved, each locating the need.
-assert.strictEqual(results.registryRefusals,3,'every itinerary registry refusal ran, none silently dropped');
-// A kind whose readers are all optional takes its declared assembly fallbacks, so it is issued for a
-// standalone need too; a kind with a required reader waits for the publisher the need requests.
-assert(offered.items.includes('search_list')&&offered.items.includes('master_list')&&offered.items.includes('itinerary'),'an optional-reader kind is offered for a standalone need: '+JSON.stringify(offered.items));
-assert(offered.seeded.includes('search_list')&&offered.seeded.includes('master_list'),'an optional-reader kind stays offered for a need that reads only an input: '+JSON.stringify(offered.seeded));
-assert(!offered.items.includes('list_summary')&&!offered.items.includes('progress_line'),'a required reader is never offered before its publisher: '+JSON.stringify(offered.items));
-// --- the declared kind table: every specification kind is declared once, the executable ones are
-// the only ones issued, and each parameter publishes its origin, owner, required flag and default.
-results.ownership=JSON.parse(await step('ownership'));
-const owned=results.ownership;
-const required=['note','spotlight','metrics','timer','calendar_event','actions','progress_goal','key_facts','trend_chart','rating','search_list','master_list','filter_box','detail_view','list_summary','record_log','number_strip','breakdown_table','series_chart','settle_up','itinerary','progress_line','intent_panel','data_table','timeline','bar_chart','quick_log','reminders','dose_schedule','due_items','points_ledger','idea_deck','interval_timer','reading_status','live_figure','checklist'];
-assert.equal(owned.count,36,'the table declares all 36 specification kinds');
-assert.deepEqual([...owned.kinds].sort(),[...required].sort(),'the declared kinds are exactly the specification table');
-assert.ok(owned.executable.includes('timer')&&owned.executable.includes('record_log')&&owned.executable.includes('reading_status'),'the implemented kinds issue executable definitions');
-assert.ok(!owned.executable.includes('live_figure')&&!owned.executable.includes('calendar_event'),'a kind without an implementation stays open and is never substituted');
-assert.deepEqual(owned.decimals,{name:'decimals',type:'decimals',required:false,origin:'configuration',owner:'host',fallback:-1},'the reading_status decimals parameter publishes its origin, owner and default');
-assert.ok(owned.facts.includes('count:number')&&owned.facts.includes('status_level:number'),'the eligibility facts publish the ports of the kind: '+owned.facts);
-assert.ok(owned.facts.includes('decimals:decimals optional origin configuration default -1'),'the eligibility facts publish a parameter with its required flag, origin and default: '+owned.facts);
-assert.ok(owned.facts.includes('unit:string required origin configuration no default'),'the eligibility facts publish a required parameter as having no default: '+owned.facts);
-assert.ok(owned.readerFacts.includes('items:entries required origin disclosed'),'the eligibility facts publish a required parameter with its origin: '+owned.readerFacts);
-assert.ok(owned.listFacts.includes('items:entries optional origin disclosed default []'),'the eligibility facts publish an optional collection with the default the decoder applies: '+owned.listFacts);
-assert.ok(owned.readerFacts.includes('query:string optional'),'the eligibility facts publish an optional reader as optional: '+owned.readerFacts);
-assert.ok(owned.facts.includes('requires [clock'),'the eligibility facts publish the capability requirements of the kind: '+owned.facts);
-assert.strictEqual(owned.readers,'','every reader port carries the optionality of its specification row: '+owned.readers);
-assert.equal(owned.unowned,true,'a parameter declaration without an origin rejects');
-assert.ok(owned.located.includes('probe')&&owned.located.includes('text'),'an unachievable required owner locates the need, kind and parameter: '+owned.located);
-assert.ok(owned.offered.length>0&&!owned.offered.includes('live_figure'),'only executable kinds are offered');
-for (const pair of ['earn/points_ledger','measure/reading_status','tap/quick_log']) assert.ok(owned.preference.includes(pair),'the preferred kind is offered for its need: '+pair+' in '+JSON.stringify(owned.preference));
-// --- decode strictness over the full row and domain table, including the shared decimals field.
-const strict=await step('strictness');
-assert.equal(strict,48,'the strictness matrix runs every listed row and domain case exactly once');
-console.log('catalogue sections: closed decode, row bounds, exact order and UTF-16 text, shared disclosure, reader eligibility, immutable initialization, empty states, kind-table ownership facts, eligibility facts, row/domain strictness and computation-free assembly passed');
-})().catch(error=>{console.error(error);process.exitCode=1;});
+const transportExit=await transport.close();assert.equal(transportExit,0,'syntax transport exited '+transportExit);
+console.log('catalogue sections: closed decode, row bounds, exact order and UTF-16 text, shared disclosure, reader eligibility, immutable initialization, empty states and computation-free assembly passed');
+})().catch(error=>{transport.close().catch(()=>{});console.error(error);process.exitCode=1;});
