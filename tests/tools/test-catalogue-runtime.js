@@ -183,6 +183,11 @@ assert.strictEqual(aliased,1,'an import alias bound to a local is refused as a r
   app.dispatch(must(app.slot('Button','Skip interval','onClick'),'the interval skips the last work phase'),'0');
   assert.strictEqual(s().f_section_interval_phase,'done','skipping the final round completes without a rest');
   assert.strictEqual(s().f_section_interval_running,false);
+ }
+ if(localGroup==='reading') {
+  assert.deepEqual(s().f_section_reading_band_uppers,[5,9,null],'unbounded bands retain null, not a numeric sentinel');
+  assert.strictEqual(s().f_section_reading_latest_ready,false,'an absent reading is unavailable');
+  assert.strictEqual(app.hasText('No reading'),true,'the missing reading explains itself');
   // Reading status: the control keeps a draft and the explicit add commits it, then latest and the
   // first exclusive upper band decide the status; the sign is not restricted.
   const draft=must(app.slot('NumberField',null,'onChange'),'the reading binds a number field');
