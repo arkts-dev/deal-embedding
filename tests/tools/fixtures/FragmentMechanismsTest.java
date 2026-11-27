@@ -21,6 +21,23 @@ public final class FragmentMechanismsTest {
             String response=FragmentMechanisms.invoke("batch","{\"requests\":["+request("analyzeFunctions","{\"source\":"+quote(malformed)+"}")+"]}");
             if(response.contains("Invalid fragment syntax: []")||!response.contains("FRAGMENT_SYNTAX"))throw new AssertionError(response);
         }
+        // Fragment failures carry the producer's structured advice, which terminal toString omits.
+        for(String malformed:List.of("function probe(): void { let pending: number; }",
+                "function probe(): void { for (let i: number = 0; i < 2; i++) {} }",
+                "class Item { value: number = 1; }")) {
+            var parsed=new deal.parser.Parser(new deal.lexer.Lexer(malformed,"functions.fragment.deal").tokenize().tokens(),"functions.fragment.deal").parse();
+            var guided=parsed.diagnostics().stream().filter(d->d.facts()!=null && !d.facts().guidance().isEmpty()).toList();
+            if(guided.isEmpty())throw new AssertionError("Fixture has no compiler guidance: "+malformed);
+            try { FragmentSyntax.parse(malformed,"functions.fragment.deal");throw new AssertionError("Malformed input admitted"); }
+            catch(IllegalArgumentException failure) {
+                for(var diagnostic:guided) {
+                    if(!failure.getMessage().contains(diagnostic.toString()))throw new AssertionError("Diagnostic lost: "+failure.getMessage());
+                    for(var guidance:diagnostic.facts().guidance())
+                        if(!failure.getMessage().contains("GUIDANCE "+diagnostic.code()+": "+guidance))throw new AssertionError("Compiler guidance lost: "+failure.getMessage());
+                }
+                if(!failure.getMessage().contains("SOURCE functions.fragment.deal UTF-16 ["))throw new AssertionError("Source excerpt lost: "+failure.getMessage());
+            }
+        }
         String repeated="import * as session from \"embedding/session\";\n";
         var analysed=FragmentAnalysis.functions(repeated+repeated+"export function probe(state: AppState): number { return state.ns.toSorted((a: number,b: number): number => a-b).length; }",Map.of("ns","number[]"));
         if(!analysed.toString().contains("intrinsics=[state.ns.toSorted]"))throw new AssertionError("Repeated composition import lost compiler facts: "+analysed);

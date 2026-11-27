@@ -17,6 +17,10 @@ public final class FragmentSyntax {
             StringBuilder evidence=new StringBuilder("Invalid fragment syntax: " + diagnostics);
             var retained=new HashSet<deal.diagnostics.DiagnosticExcerpt>();
             for (var diagnostic : diagnostics) {
+                // Terminal formatting deliberately excludes structured guidance. Keep the compiler's
+                // advice in the fragment failure transported to the writer, without inventing fixes.
+                if (diagnostic.facts()!=null) for (var guidance : diagnostic.facts().guidance())
+                    evidence.append("\nGUIDANCE ").append(diagnostic.code()).append(": ").append(guidance);
                 var excerpt=deal.diagnostics.DiagnosticExcerpt.fromSource(file,source,diagnostic.range());
                 if (excerpt!=null && retained.add(excerpt)) evidence.append("\nSOURCE ").append(file).append(" UTF-16 [")
                     .append(excerpt.startScalarOffset()).append(',').append(excerpt.endScalarOffset())
