@@ -1,6 +1,7 @@
 // Production source-edit mechanism: revision-bound atomic edits over the DEAL/Deal UI pair.
 // Only construction identity and digest are host mechanisms; every decision is the compiled policy.
 import * as revisions from "./source-revisions";
+import * as fragments from "./custom-fragment";
 import * as s from "./construction-schema";
 
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }
@@ -111,5 +112,93 @@ export async function sourceEditIdentityFailure(): Promise<null> {
 }
 export async function sourceEditHashFailure(): Promise<null> {
   return await operational("A digest","DIGEST_FAILURE");
+}
+// The internal draft contract: region names as `file`, the ordered region form as the digest input and
+// the same exact, unique, disjoint and atomic rules. The applier never parses a region, so a draft whose
+// syntax is still invalid stays editable.
+function regionRequest(revision: string, digest: string, edits: WireEdit[]): string {
+  const value: EditRequest = {revision:revision,digest:digest,edits:edits};
+  return JSON.stringify(value) as string;
+}
+function regionExact(label: string, applied: revisions.RegionApplied, base: revisions.RegionRevision): void {
+  insist(!applied.accepted,label+": a rejected region edit was admitted");
+  insist(applied.current.revision === base.revision,label+": rejection replaced the region revision");
+  insist(applied.current.digest === base.digest,label+": rejection replaced the region digest");
+  insist(applied.current.regions.classes === base.regions.classes && applied.current.regions.fields === base.regions.fields && applied.current.regions.functions === base.regions.functions && applied.current.regions.view === base.regions.view,label+": rejection changed the issued region bytes");
+  insist(applied.diagnostics !== "",label+": rejection lost its diagnostic");
+  let feedback: string = revisions.rejectedRegionFeedback("Preserve the working regions",applied);
+  insist(feedback.includes("Preserve the working regions") && feedback.includes(applied.diagnostics),label+": retry lost the original goal or the exact rejection");
+}
+async function regionRejected(label: string, base: revisions.RegionRevision, response: string): Promise<void> {
+  regionExact(label,await revisions.applyRegions(base,response),base);
+}
+async function regionRejectedAs(label: string, base: revisions.RegionRevision, response: string, reason: string): Promise<void> {
+  const applied: revisions.RegionApplied = await revisions.applyRegions(base,response);
+  regionExact(label,applied,base);
+  insist(applied.diagnostics.includes(reason),label+": diagnostic '"+applied.diagnostics+"' omits '"+reason+"'");
+}
+export async function regionEdits(): Promise<revisions.RegionRevision> {
+  // A complete, nontruncated draft the compiler cannot parse: the functions region carries an unbraced
+  // `if`, and the fields region keeps CRLF and an astral character so exact UTF-16 spans are observable.
+  const draft: fragments.Regions = {
+    classes:"export class Change {value: number;}\nexport class Note {text: string;}\n",
+    fields:"value: number = 3;\r\nnote: string = \"a\r\nb😀\";\r\n",
+    functions:"export function change(state: AppState, action: Change): AppState {if (state.value > 9) return {value: 9}; return {value: action.value};}\n",
+    view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Text(text: \"Retained 😀\")}}\n"};
+  const base: revisions.RegionRevision = await revisions.issueRegions(draft);
+  insist(base.regions.classes === draft.classes && base.regions.fields === draft.fields && base.regions.functions === draft.functions && base.regions.view === draft.view,"The issued internal draft is not the authored region bytes");
+  // Every region name is a `file`; the request lists the regions out of order and the applied bytes stay
+  // exact, so the unbraced `if` is repaired by one localised functions-region replacement.
+  const repaired: revisions.RegionApplied = await revisions.applyRegions(base,regionRequest(base.revision,base.digest,[
+    edit("view","Retained 😀","Repaired 😀"),
+    edit("classes","export class Note {text: string;}","export class Note {text: string;}\nexport class Extra {count: number;}"),
+    edit("functions","if (state.value > 9) return {value: 9};","if (state.value > 9) { return {value: 9}; }"),
+    edit("fields","note: string = \"a\r\nb😀\";","note: string = \"a\r\nc😀\";")]));
+  insist(repaired.accepted,"A disjoint edit set naming all four regions was rejected: "+repaired.diagnostics);
+  insist(repaired.diagnostics === "","Accepted region edit retained a rejection diagnostic");
+  const after: revisions.RegionRevision = repaired.current;
+  insist(after.regions.classes === "export class Change {value: number;}\nexport class Note {text: string;}\nexport class Extra {count: number;}\n","The classes region is not the exact result");
+  insist(after.regions.fields === "value: number = 3;\r\nnote: string = \"a\r\nc😀\";\r\n","The fields region is not the exact UTF-16 result");
+  insist(after.regions.functions === "export function change(state: AppState, action: Change): AppState {if (state.value > 9) { return {value: 9}; } return {value: action.value};}\n","The functions region is not the exact result");
+  insist(after.regions.view === "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Text(text: \"Repaired 😀\")}}\n","The view region is not the exact result");
+  insist(after.revision !== base.revision && after.digest !== base.digest,"Accepted region edit reused the issued identity");
+  insist(base.regions.functions === draft.functions,"Accepted region edit mutated the issued draft");
+  // The same search text in two different regions is not ambiguous: uniqueness is per region.
+  const repeated: revisions.RegionApplied = await revisions.applyRegions(base,regionRequest(base.revision,base.digest,[
+    edit("fields","value: number","value: number"),
+    edit("classes","value: number","value: number")]));
+  insist(repeated.accepted,"One search text in two regions was refused: "+repeated.diagnostics);
+  // Stale, foreign and superseded identities never authorize an overwrite of the internal draft.
+  await regionRejectedAs("Stale revision",base,regionRequest("revision-unissued",base.digest,[edit("fields","value: number = 3;","value: number = 4;")]),"Unissued");
+  await regionRejectedAs("Stale digest",base,regionRequest(base.revision,"0000000000000000000000000000000000000000000000000000000000000000",[edit("fields","value: number = 3;","value: number = 4;")]),"Unissued");
+  const other: revisions.RegionRevision = await revisions.issueRegions({classes:draft.classes,fields:draft.fields,functions:draft.functions,view:draft.view+"// note\n"});
+  await regionRejectedAs("Foreign digest",base,regionRequest(base.revision,other.digest,[edit("fields","value: number = 3;","value: number = 4;")]),"Unissued");
+  await regionRejectedAs("Superseded revision",after,regionRequest(base.revision,base.digest,[edit("fields","value: number = 3;","value: number = 4;")]),"Unissued");
+  // A file that is not a region name rejects; the assembled pair's names are not internal region names.
+  await regionRejectedAs("Pair file name",base,regionRequest(base.revision,base.digest,[edit("deal","value: number = 3;","x")]),"Unknown alternative");
+  await regionRejectedAs("Unknown region",base,regionRequest(base.revision,base.digest,[edit("ui","value: number = 3;","x")]),"Unknown alternative");
+  await regionRejectedAs("Empty region edit set",base,regionRequest(base.revision,base.digest,[]),"Empty source edit set");
+  // Searches are nonempty, exact and unique within their own region, never against other region bytes.
+  await regionRejectedAs("Empty search",base,regionRequest(base.revision,base.digest,[edit("functions","","x")]),"Empty edit search");
+  await regionRejectedAs("Missing search",base,regionRequest(base.revision,base.digest,[edit("classes","state.value","x")]),"Missing edit search");
+  await regionRejectedAs("Ambiguous search",base,regionRequest(base.revision,base.digest,[edit("classes","export class","x")]),"Ambiguous edit search");
+  await regionRejectedAs("Normalised search",base,regionRequest(base.revision,base.digest,[edit("fields","3;\nnote","x")]),"Missing edit search");
+  await regionRejectedAs("Search created by an earlier edit",base,regionRequest(base.revision,base.digest,[edit("fields","value: number = 3;","value: number = 4;"),edit("fields","value: number = 4;","value: number = 5;")]),"Missing edit search");
+  // Overlapping and duplicate spans reject; one invalid edit rejects the whole set.
+  await regionRejectedAs("Overlapping region edit",base,regionRequest(base.revision,base.digest,[edit("functions","state.value","x"),edit("functions","value > 9","y")]),"Overlapping");
+  await regionRejectedAs("Duplicate region edit",base,regionRequest(base.revision,base.digest,[edit("view","Retained 😀","x"),edit("view","Retained 😀","y")]),"Overlapping");
+  await regionRejected("Invalid after valid",base,regionRequest(base.revision,base.digest,[edit("functions","state.value > 9","state.value > 8"),edit("classes","absent","Y")]));
+  await regionRejected("Invalid before valid",base,regionRequest(base.revision,base.digest,[edit("classes","absent","Y"),edit("functions","state.value > 9","state.value > 8")]));
+  await regionRejected("Overlap among valid",base,regionRequest(base.revision,base.digest,[edit("view","Retained","Kept"),edit("functions","action.value","v"),edit("functions","value};}","z")]));
+  // Continued invalid syntax: an accepted region edit may leave the draft unparsable and it stays the
+  // editable internal revision, so the next localised edit applies to those exact bytes.
+  const broken: revisions.RegionApplied = await revisions.applyRegions(base,regionRequest(base.revision,base.digest,[edit("functions","return {value: action.value};","return {value: action.value")]));
+  insist(broken.accepted,"An edit that leaves the draft invalid was rejected: "+broken.diagnostics);
+  const stillInvalid: revisions.RegionRevision = broken.current;
+  insist(!stillInvalid.regions.functions.includes("action.value};}"),"The still-invalid draft is not the edited region bytes");
+  const recovered: revisions.RegionApplied = await revisions.applyRegions(stillInvalid,regionRequest(stillInvalid.revision,stillInvalid.digest,[edit("functions","return {value: action.value","return {value: action.value};}")]));
+  insist(recovered.accepted && recovered.current.regions.functions.includes("action.value};}"),"The still-invalid draft was not editable: "+recovered.diagnostics);
+  insist(recovered.current.revision !== stillInvalid.revision,"The continued edit reused the issued draft identity");
+  return recovered.current;
 }
 export function main(): void { return; }

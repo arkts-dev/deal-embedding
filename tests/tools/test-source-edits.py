@@ -15,7 +15,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 source.mkdir()
 # The fixture compiles the real modules; no copy of the edit algorithm lives in the test.
-for name in ['decoded', 'construction-schema', 'source-revisions']:
+for name in ['decoded', 'construction-schema', 'custom-fragment', 'source-revisions']:
     shutil.copyfile(ROOT / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/source-edits.deal', source / 'source-edits.deal')
 # The public declarations the host mechanisms use reference the packaged Deal UI types.

@@ -922,17 +922,22 @@
       "id": "source-edits",
       "family": "source-edits",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Revision- and digest-bound exact edits; nonempty, unique, disjoint searches; atomic apply all or none; rejection preserves source, revision and diagnostics.",
+      "requirement": "Revision- and digest-bound exact edits; nonempty, unique, disjoint searches; atomic apply all or none; rejection preserves source, revision and diagnostics. Before assembly an internal draft uses the four response region names as file and the ordered {classes,fields,functions,view} form as the digest input, so a complete nontruncated draft whose syntax is invalid stays editable and is repaired by a localized region edit.",
       "status": "covered",
-      "test": "python3 tests/tools/test-source-edits.py",
+      "test": "python3 tests/tools/test-source-edits.py node tests/tools/test-generation-cutover.js",
       "seam": "edits",
-      "evidence": "Atomicity, staleness, ambiguity, overlap, Unicode and CRLF spans run through compiled policy; the seam probe removes ambiguity rejection and this test fails.",
+      "evidence": "Atomicity, staleness, ambiguity, overlap, Unicode and CRLF spans run through compiled policy; the seam probe removes ambiguity rejection and this test fails. The same compiled applier is proven over internal drafts: all four region names, the ordered region digest input, stale and foreign revisions, per-region exact/unique/disjoint/atomic rules, and a draft whose edited regions still do not parse staying the editable revision; the packaged generation entry repairs a complete draft carrying an unbraced if with one functions-region edit and no rewrite.",
       "sources": [
-        "tests/tools/test-source-edits.js"
+        "tests/tools/test-source-edits.js",
+        "tests/tools/fixtures/source-edits.deal"
       ],
       "asserts": [
         "expected four issued revisions: two bases and two accepted edits",
-        "the digest does not bind the accepted pair in key order"
+        "the digest does not bind the accepted pair in key order",
+        "expected six issued internal revisions",
+        "the internal digest does not bind the ordered regions",
+        "the continued region repair did not reach the returned draft",
+        "rewrote the complete draft"
       ]
     },
     {
