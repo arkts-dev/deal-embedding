@@ -54,7 +54,7 @@ public final class FragmentQualifier {
             else if (node instanceof ImportDeclaration i) printer.imports.add(i.alias());
             else throw new IllegalArgumentException("Fragment declarations must not execute top-level code");
         }
-        var parsedView = UiParser.parseViews(Path.of("fragment.dealui"),view);
+        var parsedView = FragmentRegions.parseView(view);
         Map<String,String> qualifiedTypes = new LinkedHashMap<>(); stateTypes.forEach((key,text) -> qualifiedTypes.put(key,printer.type(parseType(text))));
         return Map.of("declarations",printer.program(first,declarations),"helpers",printer.program(second,helpers),
             "view",printer.view(parsedView),"types",qualifiedTypes,"unissuedWrites",new ArrayList<>(printer.unissued),

@@ -11,6 +11,19 @@ public final class FragmentRegions {
     private static String slice(String source, int start, int end) {
         return source.substring(start,end);
     }
+    /** Preserve the UI parser's existing identity/location at the early fragment boundary. */
+    static UiModel.ViewModule parseView(String source) {
+        try { return UiParser.parseViews(Path.of("fragment.dealui"),source); }
+        catch (deal.ui.UiDiagnostic error) {
+            int start=offset(source,error.line(),error.column());
+            int end=Math.min(source.length(),offset(source,error.endLine(),error.endColumn())+1);
+            int from=source.lastIndexOf('\n',Math.max(0,start-1))+1;
+            int to=source.indexOf('\n',end);
+            if(to<0)to=source.length();
+            throw new IllegalArgumentException(error.file()+":"+error.line()+":"+error.column()+"-"+error.endLine()+":"+error.endColumn()+": "+error.code()+": "+error.getMessage()
+                    +"\nSOURCE "+error.file()+" UTF-16 ["+from+","+to+")\n"+source.substring(from,to),error);
+        }
+    }
     /** Insert nodes in the parsed root view, preserving every original UTF-16 source unit. */
     public static String appendViewNodes(String source, String nodes) {
         var module = UiParser.parseViews(Path.of("experience.dealui"),source);
@@ -136,7 +149,7 @@ public final class FragmentRegions {
             }
         }
         if (depth != 0 || !slice(fields,start,fields.length()).isBlank()) throw new IllegalArgumentException("Unterminated field declaration");
-        UiModel.ViewModule parsedView = UiParser.parseViews(Path.of("fragment.dealui"),view);
+        UiModel.ViewModule parsedView = parseView(view);
         return Map.of("classes",declared,"imports",imports,"functions",callable,"fields",state,
             "viewImports",parsedView.imports().stream().map(i -> Map.of("alias",i.alias(),"module",i.specifier())).toList(),
             "views",parsedView.views().stream().map(FragmentRegions::viewFacts).toList());
