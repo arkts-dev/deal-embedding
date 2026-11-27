@@ -2028,6 +2028,10 @@
       "prop": "NumberField.step"
     },
     {
+      "class": "range",
+      "prop": "NumberField.value"
+    },
+    {
       "class": "nonnegative",
       "prop": "Path.spinPeriodMs"
     },
@@ -2062,6 +2066,10 @@
     {
       "class": "range",
       "prop": "Slider.maximum"
+    },
+    {
+      "class": "range",
+      "prop": "Slider.value"
     },
     {
       "class": "chart",

@@ -1474,9 +1474,12 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     fields[fields.length] = authoredField(id,"tasks","PointRow[]",taskRows);
     fields[fields.length] = authoredField(id,"rewards","PointRow[]",rewardRows);
     fields[fields.length] = authoredField(id,"task_label_draft","string","\"\"");
-    fields[fields.length] = authoredField(id,"task_points_draft","number","0");
+    // The points drafts are the emitted NumberFields' own domain: each declares minimum 1, so the
+    // authoritative initial value already lies inside the range the field publishes instead of
+    // failing its first admission.
+    fields[fields.length] = authoredField(id,"task_points_draft","number","1");
     fields[fields.length] = authoredField(id,"reward_label_draft","string","\"\"");
-    fields[fields.length] = authoredField(id,"reward_points_draft","number","0");
+    fields[fields.length] = authoredField(id,"reward_points_draft","number","1");
     fields[fields.length] = authoredField(id,"task_sequence","number",String(tasks.length+1));
     fields[fields.length] = authoredField(id,"reward_sequence","number",String(rewards.length+1));
     fields[fields.length] = authoredField(id,"selected","number","0");

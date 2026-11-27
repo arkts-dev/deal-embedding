@@ -125,6 +125,7 @@ def main():
     # The ordered numeric range of the two numeric input widgets is issued by the table, so the renderer
     # carries the same class the Session boundary reads instead of a second rule.
     assert rows["Slider.maximum"] == "range" and rows["NumberField.maximum"] == "range"
+    assert rows["Slider.value"] == "range" and rows["NumberField.value"] == "range"
     numeric = {f"{name}.{prop['name']}" for name, component in inventory["components"].items()
                for prop in component["props"] if prop["type"] in ("number", "number[]")}
     assert set(rows) == numeric, sorted(set(rows) ^ numeric)
@@ -144,6 +145,13 @@ def main():
         names = [prop["name"] for prop in entry["props"]]
         assert names == sorted(names), f"{entry['component']} props are not sorted"
     assert [entry["component"] for entry in declarations["components"]] == sorted(by_component)
+    # The declared child blocks travel with the declarations: an enumerated block names its components,
+    # a View-accepting one is present and empty, and a leaf carries no block at all.
+    entries_by_component = {entry["component"]: entry for entry in declarations["components"]}
+    assert entries_by_component["ListGroup"]["children"] == ["ActionBar", "ListItem", "NumberListItem", "SectionHeader"]
+    assert entries_by_component["Stage"]["children"] == ["Transform"]
+    assert entries_by_component["Tabs"]["children"] == []
+    assert "children" not in entries_by_component["Text"]
 
     # Pack-shaped divergences reject naming the component or prop and publish nothing.
     added = PACK.read_text() + 'export class ExtraProps { style: string = ""; }\nexport component Extra(props: ExtraProps): View { capability "renderer.Extra"; }\n'
@@ -253,6 +261,18 @@ def main():
         expect_rejected("PACK_PROP", "Text.text", *prepared(constraints=contradicted))
     finite_extra = table(lambda entries: entries.append({"prop": "Button.value", "class": "finite"}))
     expect_rejected("PACK_PROP", "Button.value", *prepared(constraints=finite_extra))
+    # An ordered numeric input carries the range class on its value as well as on its bound. Dropping the
+    # value row from the table and from the inventory together still rejects at the pack build: the rule
+    # is derived from the pack's own declared value/minimum/maximum, not from the table agreeing with itself.
+    def without(prop):
+        def drop(entries):
+            entries[:] = [entry for entry in entries if entry["prop"] != prop]
+        return table(drop)
+    for prop, component in (("NumberField.value", "NumberField"), ("Slider.value", "Slider")):
+        reduced = json.loads(INVENTORY.read_text())
+        reduced["constraints"] = [entry for entry in reduced["constraints"] if entry["prop"] != prop]
+        message = expect_rejected("PACK_PROP", prop, *prepared(constraints=without(prop), inventory=reduced))
+        assert "range" in message, message
 
     # Pack-build numeric presentation domain: accepted values pass; out-of-domain values and a
     # non-number declaration reject with PACK_PROP naming the component and the prop.

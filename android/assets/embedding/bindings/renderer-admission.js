@@ -2,11 +2,12 @@
 // Whole-tree candidate admission at the Session boundary. The candidate tree is checked against the
 // same issued pack rule set the renderer's ingress validator applies (android/src/rendering/
 // IngressValidation.kt), before business state, the display tree, the published version or an effect
-// can commit. The pack data - prop constraints, card profile and prop declarations - is the generated
-// projection the renderer tables are compiled from, so both boundaries read one conformance-checked
-// source instead of a second hand-maintained pack copy; only the spec-fixed mechanisms (closed icon
-// set, SVG shape grammar, temporal domain, ECMAScript pattern syntax, numeric presentation fields) are
-// stated here as rules, and each mirrors the Kotlin mechanism that owns it for painting.
+// can commit. The pack data - prop constraints, card profile, prop declarations and child blocks - is
+// the generated projection the renderer tables are compiled from, so both boundaries read one
+// conformance-checked source instead of a second hand-maintained pack copy; only the spec-fixed
+// mechanisms (closed icon set, SVG shape grammar, temporal domain, ECMAScript pattern syntax, numeric
+// presentation fields, banned descendants) are stated here as rules, and each mirrors the Kotlin
+// mechanism that owns it for painting.
 //
 // Every rule throws instead of degrading. The pinned Session catches the throw in its transition,
 // rejects the queued action, retains the previous state/tree/version and schedules no effect; the
@@ -19,6 +20,10 @@ globalThis.validateRendererValues = (function () {
   // faults. StyleFamilies holds the same closed set.
   const ICONS = new Set(['check', 'close', 'plus', 'minus', 'chevron-right', 'navigate', 'pin', 'calendar',
                          'clock', 'star', 'user', 'warning', 'info', 'trash', 'list', 'chart']);
+  // The spec's banned descendant combinations (docs/spec-v0.8.md:628). The declared child blocks admit
+  // these layouts, so the ban is a tree rule stated here and mirrored by IngressValidation.
+  const SELF_BANNED = new Set(['Card', 'Motion', 'Layers', 'Tabs', 'AppTheme']);
+  const STAGE_BANNED_UNDER = new Set(['Stage', 'Transform']);
 
   let factsContract = null;
   let facts = null;
@@ -50,7 +55,9 @@ globalThis.validateRendererValues = (function () {
     // use so a malformed projection reaches this location instead of a bare TypeError.
     if (!shaped(declarations) || !Array.isArray(declarations.components) ||
         declarations.components.some(entry => !shaped(entry) || !Array.isArray(entry.props) ||
-            entry.props.some(row => !shaped(row) || typeof row.name !== 'string' || typeof row.kind !== 'string')) ||
+            entry.props.some(row => !shaped(row) || typeof row.name !== 'string' || typeof row.kind !== 'string') ||
+            (entry.children !== undefined && (!Array.isArray(entry.children) ||
+                entry.children.some(name => typeof name !== 'string')))) ||
         !shaped(constraints) || !Array.isArray(constraints.constraints) ||
         // A row that lost its class is not an unconstrained prop: the projection is refused so a
         // positive or nonnegative rule never silently degrades to the default finite class.
@@ -63,7 +70,10 @@ globalThis.validateRendererValues = (function () {
     for (const entry of declarations.components) {
       const byName = new Map();
       for (const row of entry.props) byName.set(row.name, row);
-      byComponent.set(entry.component, {rows: entry.props, byName: byName});
+      // A declared child block carries the components it admits; an empty one admits any View and a
+      // component without a block is a leaf. A malformed block is refused with the rest of the
+      // projection rather than widening the tree the boundary admits.
+      byComponent.set(entry.component, {rows: entry.props, byName: byName, children: entry.children});
     }
     const classes = new Map();
     for (const row of constraints.constraints) classes.set(row.prop, row.class);
@@ -199,12 +209,19 @@ globalThis.validateRendererValues = (function () {
     return value !== undefined && value.kind === 'number' ? value.value : null;
   }
 
-  function walk(node, card, counters, pack) {
+  function walk(node, card, counters, pack, ancestors) {
     const name = componentName(node);
     if (ROOTS.has(name)) {
-      for (const child of childrenOf(node)) walk(childNode(name, child), card, counters, pack);
+      for (const child of childrenOf(node)) walk(childNode(name, child), card, counters, pack, ancestors);
       return;
     }
+    // Banned descendants before the node's own rules: a Card, Motion, Layers, Tabs or AppTheme inside
+    // its own subtree, and a Stage under a Stage or Transform, is the silent structural degradation the
+    // admission contract refuses. The offending ancestor is named with the component.
+    const selfAncestor = SELF_BANNED.has(name) && ancestors.includes(name) ? name : undefined;
+    const stageAncestor = name === 'Stage' ? ancestors.find(ancestor => STAGE_BANNED_UNDER.has(ancestor)) : undefined;
+    const bannedUnder = selfAncestor === undefined ? stageAncestor : selfAncestor;
+    if (bannedUnder !== undefined) fail('PROP_FAULT', name, null, null, name + ' is not allowed under ' + bannedUnder);
     const declared = pack.declarations.get(name);
     if (declared === undefined) fail('PROP_FAULT', name, null, null, 'undeclared');
     const values = resolve(name, node, declared);
@@ -263,7 +280,16 @@ globalThis.validateRendererValues = (function () {
       if (issue !== null) fail('PROP_FAULT', name, 'shapes', null, issue);
     }
     if (card) cardLimits(name, values, counters, pack);
-    for (const child of childrenOf(node)) walk(childNode(name, child), card, counters, pack);
+    // The allowed child set is the issued pack's child block: an enumerated block names its components,
+    // an empty one admits any View and a component without a block admits no child at all.
+    const allowed = declared.children;
+    for (const child of childrenOf(node)) {
+      const row = childNode(name, child);
+      const childName = componentName(row);
+      if (allowed === undefined || (allowed.length > 0 && !allowed.includes(childName)))
+        fail('PROP_FAULT', name, 'children', null, 'child ' + childName + ' is not allowed');
+      walk(row, card, counters, pack, ancestors.concat(name));
+    }
   }
 
   /**
@@ -349,12 +375,21 @@ globalThis.validateRendererValues = (function () {
         return;
       }
       case 'range': {
-        // The declared numeric range of a numeric input: the upper bound is finite and is never below
-        // the node's own minimum. The renderer's painter hands the pair to Compose's Slider, which
-        // refuses a start above its endInclusive, so an inverted range is decided here, before state,
-        // tree, version or an effect can commit, instead of trapping the surface at paint time.
+        // The declared numeric range of a numeric input. The upper bound is finite and is never below
+        // the node's own minimum, and the widget's own value stays inside the ordered pair: the
+        // renderer's painter hands the three to Compose's NumberField/Slider, which refuse a start
+        // above their endInclusive, so an inverted range or a value outside it is decided here, before
+        // state, tree, version or an effect can commit, instead of trapping the surface at paint time.
         if (number === null || !Number.isFinite(number)) { fault(null); return; }
         const minimum = numericValue(values, 'minimum');
+        const maximum = numericValue(values, 'maximum');
+        if (prop === 'value') {
+          if (minimum !== null && Number.isFinite(minimum) && number < minimum)
+            fault('value must not be below minimum');
+          if (maximum !== null && Number.isFinite(maximum) && number > maximum)
+            fault('value must not be above maximum');
+          return;
+        }
         if (minimum !== null && Number.isFinite(minimum) && number < minimum)
           fault('maximum must not be below minimum');
         return;
@@ -625,7 +660,7 @@ globalThis.validateRendererValues = (function () {
     if (typeof target !== 'string' || !TARGETS.has(target))
       fail('ADMISSION_TARGET', '', null, null, 'issued target is absent or outside screen, chat and card');
     const pack = packFacts(contract);
-    walk(tree, target === 'card', {pictures: 0, motions: 0, timers: 0}, pack);
+    walk(tree, target === 'card', {pictures: 0, motions: 0, timers: 0}, pack, []);
     return true;
   };
 })();

@@ -467,6 +467,19 @@ def validate(pack, theme, table, inventory):
                 if field["hasDefault"] and not domain_ok(field["name"], field["default"]):
                     raise Rejection("PACK_PROP", "presentation", f"{name}.{field['name']}",
                                     f"default {field['default']!r} is outside the shared numeric presentation domain")
+    # An ordered numeric input - a component declaring a numeric value, minimum and maximum - carries the
+    # range class on both the bound and the value, so one issued rule orders the pair and keeps the value
+    # inside it at every boundary that consumes the projection.
+    for name in sorted(actual_components):
+        fields = {field["name"]: field["type"] for field in declared_props(pack, name)}
+        if any(fields.get(item) != "number" for item in ("value", "minimum", "maximum")):
+            continue
+        for field in ("value", "maximum"):
+            identity = f"{name}.{field}"
+            entry = next((row for row in entries if row.get("prop") == identity), None)
+            if entry is None or entry.get("class") != "range":
+                raise Rejection("PACK_PROP", "constraint", identity,
+                                "an ordered numeric input declares the range class for its value and its maximum")
     return version
 
 
@@ -507,7 +520,15 @@ def declaration_projection(pack):
             else:
                 record["required"] = True
             props.append(record)
-        components.append({"component": name, "props": props})
+        record = {"component": name}
+        # The declared child block: its component names when it enumerates them, an empty list when it
+        # admits any View, and no member at all for a leaf. Admission and ingress refuse a child the
+        # block does not admit instead of rendering a structure the pack never allowed.
+        children = pack["components"][name]["contracts"]["children"]
+        if children is not None:
+            record["children"] = sorted(children["types"])
+        record["props"] = props
+        components.append(record)
     return {"version": int(pack["version"]), "components": components}
 
 
@@ -553,7 +574,20 @@ def kotlin_projection(constraints, card, declarations):
     for event in card["events"]:
         lines.append(f'        "{event}",')
     lines.append("    )")
-    lines += ["}", "", "internal object PackPropDeclarations {",
+    lines += ["}", "", "internal object PackChildRules {",
+              "    /** Generated from the conforming pack: the components each declared child block admits. */",
+              "    val components: Map<String, List<String>> = linkedMapOf("]
+    for component in declarations["components"]:
+        if "children" not in component:
+            continue
+        types = ", ".join(f'"{name}"' for name in component["children"])
+        lines.append(f'        "{component["component"]}" to listOf({types}),')
+    lines += ["    )",
+              "    /** The admitted children of a component with a child block; null for a leaf.",
+              "     *  An empty list admits any View.",
+              "     */",
+              "    fun of(component: String): List<String>? = components[component]",
+              "}", "", "internal object PackPropDeclarations {",
               "    data class Row(val component: String, val prop: String, val kind: String,",
               "                   val required: Boolean, val optional: Boolean, val default: PropDefault?)",
               "    val rows: List<Row> = listOf("]

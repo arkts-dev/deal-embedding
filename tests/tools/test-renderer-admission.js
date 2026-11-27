@@ -331,7 +331,7 @@ refused(screen, stable(screen), screen.root([field({}), screen.node('NumberText'
 // committing a tree that traps the surface at paint time.
 const slider = overrides => screen.node('Slider', Object.assign({label:'Rating', value:5, minimum:1, maximum:10, onChange:1}, overrides));
 committedLane(screen, screen.root([field({}), slider({})]), 'an ordered slider range');
-committedLane(screen, screen.root([field({}), slider({minimum:10, maximum:10})]), 'a single-point slider range');
+committedLane(screen, screen.root([field({}), slider({minimum:10, maximum:10, value:10})]), 'a single-point slider range');
 committedLane(screen, screen.root([field({}), slider({minimum:0, maximum:10, value:0})]), 'a slider value at its minimum');
 fault = refused(screen, stable(screen), screen.root([field({}), slider({minimum:10, maximum:0})]), 'inverted slider range');
 assert.match(fault, /PROP_FAULT: Slider\.maximum \[range\]: maximum must not be below minimum/, 'the inverted slider range is not located: ' + fault);
@@ -343,6 +343,53 @@ committedLane(screen, screen.root([field({}), numberInput({minimum:7, maximum:7,
 fault = refused(screen, stable(screen), screen.root([field({}), numberInput({minimum:7, maximum:6})]), 'inverted number-field range');
 assert.match(fault, /PROP_FAULT: NumberField\.maximum \[range\]: maximum must not be below minimum/, 'the inverted number-field range is not located: ' + fault);
 refused(screen, stable(screen), screen.root([field({}), numberInput({minimum:-Infinity, maximum:0})]), 'nonfinite number-field minimum');
+// The widget's own value stays inside the ordered pair it publishes. Compose's NumberField and Slider
+// refuse an out-of-range controller value, so a candidate that commits one traps the surface; both
+// boundaries refuse it before state, tree, version or an effect can commit.
+committedLane(screen, screen.root([field({}), numberInput({value:0})]), 'a number-field value at its minimum');
+committedLane(screen, screen.root([field({}), numberInput({value:10})]), 'a number-field value at its maximum');
+fault = refused(screen, stable(screen), screen.root([field({}), numberInput({value:-1})]), 'a number-field value below its minimum');
+assert.match(fault, /PROP_FAULT: NumberField\.value \[range\]: value must not be below minimum/, 'the below-minimum value is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), numberInput({value:11})]), 'a number-field value above its maximum');
+assert.match(fault, /PROP_FAULT: NumberField\.value \[range\]: value must not be above maximum/, 'the above-maximum value is not located: ' + fault);
+committedLane(screen, screen.root([field({}), slider({value:10})]), 'a slider value at its maximum');
+fault = refused(screen, stable(screen), screen.root([field({}), slider({value:0})]), 'a slider value below its minimum');
+assert.match(fault, /PROP_FAULT: Slider\.value \[range\]: value must not be below minimum/, 'the slider value below its minimum is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), slider({value:11})]), 'a slider value above its maximum');
+assert.match(fault, /PROP_FAULT: Slider\.value \[range\]: value must not be above maximum/, 'the slider value above its maximum is not located: ' + fault);
+
+// The issued child blocks and the spec's banned descendants. A leaf admits no child, an enumerated
+// container admits only its declared components, a View-accepting container admits any non-banned
+// View, and a self-descendant or a Stage under a Stage or Transform is refused before activation.
+const text = overrides => screen.node('Text', Object.assign({text:'x'}, overrides));
+committedLane(screen, screen.root([field({}), screen.node('ListGroup', {}, [screen.node('ListItem', {title:'row'}), screen.node('SectionHeader', {title:'head'})])]), 'a list group with its declared children');
+committedLane(screen, screen.root([field({}), screen.node('Table', {columns:1, headers:['h']}, [screen.node('TableRow', {cells:['c']})])]), 'a table with its declared rows');
+committedLane(screen, screen.root([field({}), screen.node('Column', {}, [screen.node('Card', {}, [text({})])])]), 'a card under a column');
+committedLane(screen, screen.root([field({}), screen.node('Motion', {trigger:1}, [text({})]), screen.node('Motion', {trigger:1})]), 'two sibling motions');
+committedLane(screen, screen.root([field({}), screen.node('Layers', {width:1, height:1}, [text({})])]), 'one layers layer over a view');
+committedLane(screen, screen.root([field({}), screen.node('Tabs', {labels:['one'], selected:0}, [text({})])]), 'a tabs wrapper over its panel');
+committedLane(screen, screen.root([field({}), screen.node('AppTheme', {}, [text({})])]), 'a theme wrapping the view');
+committedLane(screen, screen.root([field({}), screen.node('Stage', {}, [screen.node('Transform', {pose:identity, durationMs:0}, [text({})])])]), 'a stage with its transform');
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Text', {text:'x'}, [text({})])]), 'a child under a leaf');
+assert.match(fault, /PROP_FAULT: Text\.children: child Text is not allowed/, 'the leaf child is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('ListGroup', {}, [screen.node('Button', {text:'no'})])]), 'a button under a list group');
+assert.match(fault, /PROP_FAULT: ListGroup\.children: child Button is not allowed/, 'the unlisted child is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Stage', {}, [text({})])]), 'a text under a stage');
+assert.match(fault, /PROP_FAULT: Stage\.children: child Text is not allowed/, 'the stage child set is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Card', {}, [screen.node('Card', {}, [text({})])])]), 'a card inside a card');
+assert.match(fault, /PROP_FAULT: Card: Card is not allowed under Card/, 'the card self-descendant is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Motion', {trigger:1}, [screen.node('Column', {}, [screen.node('Motion', {trigger:1})])])]), 'a motion inside a motion');
+assert.match(fault, /PROP_FAULT: Motion: Motion is not allowed under Motion/, 'the motion self-descendant is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Layers', {width:1, height:1}, [screen.node('Layers', {width:1, height:1})])]), 'layers inside layers');
+assert.match(fault, /PROP_FAULT: Layers: Layers is not allowed under Layers/, 'the layers self-descendant is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Tabs', {labels:['outer'], selected:0}, [screen.node('Tabs', {labels:['inner'], selected:0}, [text({})])])]), 'tabs inside tabs');
+assert.match(fault, /PROP_FAULT: Tabs: Tabs is not allowed under Tabs/, 'the tabs self-descendant is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('AppTheme', {}, [screen.node('AppTheme', {})])]), 'a theme inside a theme');
+assert.match(fault, /PROP_FAULT: AppTheme: AppTheme is not allowed under AppTheme/, 'the theme self-descendant is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Transform', {pose:identity, durationMs:0}, [screen.node('Stage', {})])]), 'a stage under a transform');
+assert.match(fault, /PROP_FAULT: Stage: Stage is not allowed under Transform/, 'the stage under transform is not located: ' + fault);
+fault = refused(screen, stable(screen), screen.root([field({}), screen.node('Stage', {}, [screen.node('Transform', {pose:identity, durationMs:0}, [screen.node('Stage', {})])])]), 'a stage under a stage');
+assert.match(fault, /PROP_FAULT: Stage: Stage is not allowed under Stage/, 'the stage self-nesting is not located: ' + fault);
 
 // The remaining component-scoped rules of the same table.
 fault = refused(screen, stable(screen), screen.root([screen.node('Tabs', {labels:['a'], selected:0}, [screen.node('Text', {text:'one'}), screen.node('Text', {text:'two'})])]), 'a label without its child');
@@ -444,6 +491,17 @@ report = checked.check(checked.root([checked.node('Slider', {label:'Rating', val
 assert.equal(report.ok, false, 'the checker activated an inverted slider range');
 assert.equal(report.tree, '', 'a refused slider candidate published a tree');
 assert.equal(report.diagnostics, 'CHECK_PROP: Slider.maximum range: maximum must not be below minimum', report.diagnostics);
+report = checked.check(checked.root([checked.node('NumberField', {label:'n', value:11, minimum:0, maximum:10, step:1})]));
+assert.equal(report.ok, false, 'the checker activated a number-field value outside its range');
+assert.equal(report.tree, '', 'a refused value candidate published a tree');
+assert.equal(report.diagnostics, 'CHECK_PROP: NumberField.value range: value must not be above maximum', report.diagnostics);
+report = checked.check(checked.root([checked.node('ListGroup', {}, [checked.node('Button', {text:'no'})])]));
+assert.equal(report.ok, false, 'the checker activated a child its container does not admit');
+assert.equal(report.tree, '', 'a refused child-set candidate published a tree');
+assert.equal(report.diagnostics, 'CHECK_PROP: ListGroup.children: child Button is not allowed', report.diagnostics);
+report = checked.check(checked.root([checked.node('Card', {}, [checked.node('Card', {}, [])])]));
+assert.equal(report.ok, false, 'the checker activated a card inside a card');
+assert.equal(report.diagnostics, 'CHECK_PROP: Card: Card is not allowed under Card', report.diagnostics);
 const checkedCard = lane('card');
 report = checkedCard.check(checkedCard.root([checkedCard.node('Surface', {width:10, height:10, shapes:shapes(61)})]));
 assert.equal(report.diagnostics, 'CHECK_CARD: Surface.shapes (60): shape limit per picture', report.diagnostics);
@@ -537,6 +595,21 @@ assert.deepEqual(stringsOf(body(admissionSource, 'const TARGETS = new Set([', ']
 assert.deepEqual(stringsOf(body(admissionSource, 'const ROOTS = new Set([', ']);')).sort(),
                  stringsOf(body(ingressSource, 'private val rootNames = setOf(', ')')).sort(),
                  'the root component names drifted from IngressValidation');
+assert.deepEqual(stringsOf(body(admissionSource, 'const SELF_BANNED = new Set([', ']);')).sort(),
+                 stringsOf(body(ingressSource, 'private val selfBanned = setOf(', ')')).sort(),
+                 'the banned self-descendant set drifted from IngressValidation');
+assert.deepEqual(stringsOf(body(admissionSource, 'const STAGE_BANNED_UNDER = new Set([', ']);')).sort(),
+                 stringsOf(body(ingressSource, 'private val stageBannedUnder = setOf(', ')')).sort(),
+                 'the banned Stage ancestors drifted from IngressValidation');
+// The allowed child sets are the issued pack's child blocks and never a second hand-maintained copy:
+// admission reads them from the projection, the projection is generated from the pack, and the
+// renderer's generated Kotlin table is the same data.
+assert.match(admissionSource, /declared\.children/, 'the admission validator reads the issued child blocks');
+const projectedChildren = new Map(rendererContract('screen').declarations.components.map(entry => [entry.component, entry.children]));
+assert.deepEqual(projectedChildren.get('ListGroup'), ['ActionBar', 'ListItem', 'NumberListItem', 'SectionHeader'], 'the list-group child block is not the issued one');
+assert.deepEqual(projectedChildren.get('Stage'), ['Transform'], 'the stage child block is not the issued one');
+assert.deepEqual(projectedChildren.get('Tabs'), [], 'a View-accepting child block must be present and empty');
+assert.equal(projectedChildren.get('Text'), undefined, 'a leaf must carry no child block');
 const variantTable = (text, open, close, pattern) => Object.fromEntries([...body(text, open, close).matchAll(pattern)]
   .map(match => [match[1], stringsOf(match[2]).sort()]));
 assert.deepEqual(variantTable(admissionSource, 'const VARIANTS = {', '\n  };', /(\w+): \[([^\]]*)\]/g),

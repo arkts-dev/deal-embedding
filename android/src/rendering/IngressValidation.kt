@@ -22,6 +22,10 @@ internal sealed interface IngressVerdict {
 internal object IngressValidation {
     private val targets = setOf("screen", "chat", "card")
     private val rootNames = setOf("root", "__root")
+    // The spec's banned descendant combinations (docs/spec-v0.8.md:628). The declared child blocks admit
+    // these layouts, so the ban is a tree rule stated here and mirrored by the Session's shared validator.
+    private val selfBanned = setOf("Card", "Motion", "Layers", "Tabs", "AppTheme")
+    private val stageBannedUnder = setOf("Stage", "Transform")
 
     private class Counters {
         var pictures = 0
@@ -34,16 +38,23 @@ internal object IngressValidation {
             return IngressVerdict.Rejected(IngressFault("ADMISSION_TARGET", "", detail = "issued target is absent or outside screen, chat and card"))
         }
         val counters = Counters()
-        val fault = walk(tree, target == "card", counters) ?: return IngressVerdict.Accepted
+        val fault = walk(tree, target == "card", counters, emptyList()) ?: return IngressVerdict.Accepted
         return IngressVerdict.Rejected(fault)
     }
 
-    private fun walk(node: UiNode, card: Boolean, counters: Counters): IngressFault? {
+    private fun walk(node: UiNode, card: Boolean, counters: Counters, ancestors: List<String>): IngressFault? {
         val name = node.component
         if (name in rootNames) {
-            for (child in node.children) walk(child, card, counters)?.let { return it }
+            for (child in node.children) walk(child, card, counters, ancestors)?.let { return it }
             return null
         }
+        // Banned descendants before the node's own rules: a Card, Motion, Layers, Tabs or AppTheme inside
+        // its own subtree, and a Stage under a Stage or Transform, is the silent structural degradation
+        // the admission contract refuses. The offending ancestor is named with the component.
+        val selfAncestor = if (name in selfBanned && name in ancestors) name else null
+        val stageAncestor = if (name == "Stage") ancestors.firstOrNull { it in stageBannedUnder } else null
+        val bannedUnder = selfAncestor ?: stageAncestor
+        if (bannedUnder != null) return IngressFault("PROP_FAULT", name, detail = "$name is not allowed under $bannedUnder")
         if (RenderComponent.entry(name) == null) return IngressFault("PROP_FAULT", name, detail = "undeclared")
         val resolved = when (val resolution = PropResolution.resolve(name, node.props)) {
             is Resolution.Fault -> return IngressFault("PROP_FAULT", name, resolution.prop, detail = resolution.reason)
@@ -143,7 +154,15 @@ internal object IngressValidation {
                 }
             }
         }
-        for (child in node.children) walk(child, card, counters)?.let { return it }
+        // The allowed child set is the issued pack's child block: an enumerated block names its
+        // components, an empty one admits any View and a component without a block admits no child at all.
+        val allowed = PackChildRules.of(name)
+        for (child in node.children) {
+            if (allowed == null || (allowed.isNotEmpty() && child.component !in allowed)) {
+                return IngressFault("PROP_FAULT", name, "children", detail = "child ${child.component} is not allowed")
+            }
+            walk(child, card, counters, ancestors + name)?.let { return it }
+        }
         return null
     }
 
@@ -192,11 +211,20 @@ internal object IngressValidation {
             }
             "range" -> {
                 // The declared numeric range of a numeric input: the upper bound is finite and is never
-                // below the node's own minimum. The Slider painter hands the pair to Compose's Slider,
-                // which refuses a start above its endInclusive, so the renderer refuses the tree here
-                // instead of composing a range that traps the surface.
+                // below the node's own minimum, and the widget's value stays inside the ordered pair.
+                // The Slider/NumberField painters hand the three to Compose, which refuses a start above
+                // its endInclusive, so the renderer refuses the tree here instead of composing a range
+                // that traps the surface.
                 if (number == null || !number.isFinite()) return fault()
                 val minimum = (values["minimum"] as? UiValue.Num)?.value
+                val maximum = (values["maximum"] as? UiValue.Num)?.value
+                if (prop == "value") {
+                    if (minimum != null && minimum.isFinite() && number < minimum)
+                        return fault("value must not be below minimum")
+                    if (maximum != null && maximum.isFinite() && number > maximum)
+                        return fault("value must not be above maximum")
+                    return null
+                }
                 return if (minimum != null && minimum.isFinite() && number < minimum)
                     fault("maximum must not be below minimum") else null
             }
