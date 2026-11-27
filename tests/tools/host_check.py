@@ -19,7 +19,15 @@ PIN_SECONDS = 10
 # measured 64 s at 2.4x host contention, and the Java fixture compile beside it is the same order of
 # javac work over the packaged library.
 JAVA_FIXTURE_SECONDS = 90
-DEAL_FIXTURE_SECONDS = 300
+# A DEAL fixture compile is the whole module graph of the harness that drives it, and the gate launches
+# one per sequence at once: the catalogue fixture's 30 modules measured 31.6 s (680 MB peak) and the
+# composer's widest, 49 modules, 37.7 s (1.2 GB peak) standing alone here, so the previous 300 s held
+# 8-9x a single compile and only ~1.06x five of them under a shared host. Five fixture DEAL compiles
+# then measured 271-283 s when they finished and were killed at 300.6-301.1 s when they did not, beside
+# four other checkouts' builds on the same eight cores; every one of those is a preparation timeout that
+# names no rule, so the bound is declared above that measured concurrent cost instead of just below it.
+# A runaway compile is still stopped, with its stage name, well inside the lane bound derived from this.
+DEAL_FIXTURE_SECONDS = 600
 # One assertion stage is one process tree that compiles and drives a fixture: a composer node group
 # measured 21 s on the reference host and 41-45 s on a host running four gates at once, so the shared
 # default contains twice the loaded cost. A runaway stage is still stopped, with its name, well inside

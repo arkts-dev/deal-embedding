@@ -889,13 +889,33 @@
       "status": "partial",
       "test": "node tests/tools/test-renderer-admission.js",
       "seam": "session-ingress",
-      "blocker": "The Session boundary is implemented and proven for the issued pack rules: android/assets/embedding/bindings/renderer-admission.js applies the generated constraint, card-profile and prop-declaration projections that android/src/rendering/RendererContract.kt delivers with the private host target, android/assets/embedding/bindings/ui-session.js validates the initial tree and every transition candidate before the pinned Session commits, a projection that lost a constraint row, a row's class or a declaration's kind is refused with ADMISSION_PACK instead of degrading to the default finite class, and a refusal keeps the prior business state, display tree and version, starts no effect and leaves the located PROP_FAULT/CARD_FAULT in the Session fault. The ordered NumberField/Slider bound rule is issued by the same table: ui/prop-constraints.json classes NumberField.maximum and Slider.maximum range, the projection carries those rows into android/assets/embedding/prop-constraints.json and the generated PackConstraints table, and both boundaries decide them - the Session/checking validator and android/src/rendering/IngressValidation.kt, which DealRenderer applies before it composes - so an inverted range is refused at initialization and on a transition with the prior state, tree and version retained, no effect started and PROP_FAULT: <component>.maximum [range] retained, and the candidate that traps Compose's Slider(valueRange = ...) at android/src/rendering/DealRenderer.kt:749 never reaches the painter any more. The table's class round trip is owned by the prop-predicates row, which now exercises range beside the other classes. What this row still does not claim are the two clauses its requirement names beyond the ordered bounds. A TextField minLength/maxLength ingress predicate is not owed: docs/spec-v0.8.md:610 makes the declared feedback a display rule that never suppresses input and never replaces DEAL validation, so the lengths stay android/src/rendering/TextFieldRules.kt feedback while the full-string Unicode pattern is the ingress rule. The issued range class orders the two bounds and does not also require the widget's value to lie inside them, because docs/spec-v0.8.md:655's UI ingress list names no value-containment rule and docs/spec-v0.8.md:183's 'bounds contain initial values' governs plan schemas; that clause is unimplemented rather than free, since core/catalogue.deal's points_ledger drafts start at 0 against a declared minimum of 1, so the rule first needs those initial values moved inside their own bounds. android/src/rendering/RendererContract.kt resolves the packaged projections through AssetManager, so the deterministic lane proves the assembled contract script and the missing/unparseable verdicts (tests/tools/fixtures/RendererRulesTest.kt) while the asset read and its cache execute only in the device lane.",
+      "blocker": "The Session boundary is implemented and proven for the issued pack rules: android/assets/embedding/bindings/renderer-admission.js applies the generated constraint, card-profile, prop-declaration and child-block projections that android/src/rendering/RendererContract.kt delivers with the private host target, android/assets/embedding/bindings/ui-session.js validates the initial tree and every transition candidate before the pinned Session commits, a projection that lost a constraint row, a row's class or a declaration's kind is refused with ADMISSION_PACK instead of degrading to the default finite class, and a refusal keeps the prior business state, display tree and version, starts no effect and leaves the located PROP_FAULT/CARD_FAULT in the Session fault. The ordered NumberField/Slider rule is issued by the same table: ui/prop-constraints.json classes NumberField.maximum, NumberField.value, Slider.maximum and Slider.value range, the projection carries those rows into android/assets/embedding/prop-constraints.json and the generated PackConstraints table, and both boundaries decide them - the Session/checking validator and android/src/rendering/IngressValidation.kt, which DealRenderer applies before it composes - so an inverted range or a widget value below its minimum or above its maximum is refused at initialization and on a transition with the prior state, tree and version retained, no effect started and the located PROP_FAULT: <component>.<prop> [range] retained. tools/pack-conformance.py derives the same requirement from the pack's own declared numeric value/minimum/maximum, so a constraint table that dropped the value row rejects with PACK_PROP naming it even when the inventory agrees, and core/catalogue.deal initializes the points_ledger task and reward point drafts at 1 inside the declared minimum of 1, so that section's first tree is admitted instead of faulting. What this row still does not claim is exactly the ingress minLength/maxLength clause its requirement names: docs/spec-v0.8.md:610 makes the declared feedback a display rule that never suppresses input and never replaces DEAL validation, so android/src/rendering/TextFieldRules.kt owns those lengths while the full-string Unicode pattern is the ingress rule this row proves. The child-block, banned-descendant, time/date-domain and pattern items execute beside these bounds in the same two validators and are owned by the child-sets-descendants and candidate-predicates rows. android/src/rendering/RendererContract.kt resolves the packaged projections through AssetManager, so the deterministic lane proves the assembled contract script and the missing/unparseable verdicts (tests/tools/fixtures/RendererRulesTest.kt) while the asset read and its cache execute only in the device lane.",
       "asserts": [
         "PROP_FAULT: Progress\\.maximum \\[positive\\]",
         "PROP_FAULT: Transform\\.durationMs \\[nonnegative\\]",
         "PROP_FAULT: Slider\\.maximum \\[range\\]: maximum must not be below minimum",
         "rejected candidate committed",
-        "valid sibling did not commit"
+        "valid sibling did not commit",
+        "PROP_FAULT: NumberField\\.value \\[range\\]: value must not be above maximum",
+        "PROP_FAULT: Slider\\.value \\[range\\]: value must not be below minimum"
+      ]
+    },
+    {
+      "id": "child-sets-descendants",
+      "family": "candidate-predicates",
+      "owner": "ui-vocabulary-pack-and-rendering",
+      "requirement": "The shared candidate and runtime validation refuse a child the issued child block does not admit, a child under a leaf component, and the spec's banned descendants - Card, Motion, Layers, Tabs and AppTheme self-descendants and Stage under a Stage or Transform - with a located CHECK_PROP/PROP_FAULT naming the component and the offending child or ancestor.",
+      "status": "covered",
+      "test": "node tests/tools/test-renderer-admission.js bash tests/tools/test-renderer-rules.sh",
+      "asserts": [
+        "PROP_FAULT: ListGroup\\.children: child Button is not allowed",
+        "PROP_FAULT: Card: Card is not allowed under Card",
+        "PROP_FAULT: Stage: Stage is not allowed under Transform",
+        "\"PROP_FAULT\", \"ListGroup\", \"children\"",
+        "\"PROP_FAULT\", \"AppTheme\""
+      ],
+      "sources": [
+        "tests/tools/fixtures/RendererRulesTest.kt"
       ]
     },
     {
@@ -2709,7 +2729,7 @@
         "the configured task seeds one row",
         "the added task is a row",
         "the added task awards its own points",
-        "a nonpositive reward draft commits no row",
+        "a below-minimum draft leaves the field on its own minimum",
         "the added reward is a row",
         "6 points cannot be spent from a 1 point balance",
         "undo steps back through the signed history"
@@ -2720,7 +2740,7 @@
         "tests/tools/fixtures/catalogue-runtime.deal",
         "tests/tools/test-catalogue-runtime.js"
       ],
-      "evidence": "The selected person, signed award history, insufficient-balance refusal, an affordable redemption, undo and the published balance ports run through the packaged runtime. Configured tasks and rewards seed one mutable nominal row each, and the ledger adds a task or a reward from bounded drafts: a nonblank label of at most 32 UTF-16 units and a positive integral points amount. Award and redeem resolve the tapped row by issued identity and post its own points, so a row added after the fact awards or redeems exactly its configured amount."
+      "evidence": "The selected person, signed award history, insufficient-balance refusal, an affordable redemption, undo and the published balance ports run through the packaged runtime. Configured tasks and rewards seed one mutable nominal row each, and the ledger adds a task or a reward from bounded drafts: a nonblank label of at most 32 UTF-16 units and a points amount the emitted NumberField declares as at least its minimum of 1, which is also the authoritative drafts' initial value, so the first tree is admitted and a below-minimum change never enters the field. Award and redeem resolve the tapped row by issued identity and post its own points, so a row added after the fact awards or redeems exactly its configured amount."
     },
     {
       "id": "catalogue-idea_deck",

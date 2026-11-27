@@ -121,6 +121,24 @@ internal enum class RenderComponent(val component: String) {
                 if (prop !in events) throw IllegalStateException("$PACK_MISMATCH card $event: card event is not declared by the pack")
             }
             verifyDisplay(pack, display)
+            verifyChildren(pack)
+        }
+
+        /** The generated child blocks agree with the pack: a lost, extra or changed block is a mismatch. */
+        private fun verifyChildren(pack: UiModel.PackModule) {
+            for ((name, component) in pack.components()) {
+                val declared = component.contracts().filterIsInstance<UiModel.Children>()
+                val projected = PackChildRules.of(name)
+                if (declared.isEmpty()) {
+                    if (projected != null) throw IllegalStateException("$PACK_MISMATCH children $name: metadata declares a child block the pack does not")
+                    continue
+                }
+                if (projected == null) throw IllegalStateException("$PACK_MISMATCH children $name: metadata carries no child block")
+                val expected = declared[0].componentType()?.split('|')?.filter { it.isNotEmpty() }?.sorted() ?: emptyList()
+                if (projected.sorted() != expected) {
+                    throw IllegalStateException("$PACK_MISMATCH children $name: allowed children $projected != $expected")
+                }
+            }
         }
 
         fun verifyDisplay(pack: UiModel.PackModule, display: Map<String, Set<String>>) {

@@ -869,11 +869,13 @@ for(const localGroup of localGroups) {
   // reward: an unaffordable redemption posts nothing at all.
   app.dispatch(must(app.slot('Button','Film','onClick'),'the ledger binds its reward row'),'0');
   assert.strictEqual(s().f_section_points_total,1,'an affordable reward posts its signed entry');
-  // An invalid draft stays visible and commits nothing.
+  // A draft below the field's declared minimum never reaches the field: the NumberField publishes
+  // minimum 1 and the shared ingress rule refuses an out-of-range value, so the reducer's refusal
+  // leaves the visible draft on that minimum and commits nothing.
   app.dispatch(must(app.slotBy('TextField','label','Reward','onChange'),'the ledger binds the reward label draft'),'Treat');
   app.dispatch(must(app.slotBy('NumberField','label','Reward points','onChange'),'the ledger binds the reward points draft'),'0');
-  app.dispatch(must(app.slot('Button','Add reward','onClick'),'the ledger binds Add reward'),'0');
-  assert.deepEqual(s().f_section_points_rewards.map(row=>row.label),['Film','Sticker'],'a nonpositive reward draft commits no row');
+  assert.strictEqual(s().f_section_points_reward_points_draft,1,'a below-minimum draft leaves the field on its own minimum');
+  assert.deepEqual(s().f_section_points_rewards.map(row=>row.label),['Film','Sticker'],'a below-minimum draft commits no row');
   app.dispatch(must(app.slotBy('NumberField','label','Reward points','onChange'),'the ledger binds the reward points draft again'),'6');
   app.dispatch(must(app.slot('Button','Add reward','onClick'),'the ledger binds Add reward again'),'0');
   assert.deepEqual(s().f_section_points_rewards.map(row=>row.label),['Film','Sticker','Treat'],'the added reward is a row');

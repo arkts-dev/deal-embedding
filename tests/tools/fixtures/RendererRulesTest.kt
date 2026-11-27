@@ -134,7 +134,7 @@ fun main(args: Array<String>) {
         listOf(text("label", "Rating"), number("value", value), number("minimum", minimum),
                number("maximum", maximum), action("onChange")))
     accepted(slider(1.0, 10.0))
-    accepted(slider(10.0, 10.0))
+    accepted(slider(10.0, 10.0, value = 10.0))
     accepted(slider(0.0, 10.0, value = 0.0))
     rejected(slider(10.0, 0.0), "PROP_FAULT", "Slider", "maximum", "range")
     rejected(slider(1.0, Double.NaN), "PROP_FAULT", "Slider", "maximum", "range")
@@ -145,6 +145,45 @@ fun main(args: Array<String>) {
     accepted(numberField(10.0))
     accepted(numberField(7.0, minimum = 7.0, value = 7.0))
     rejected(numberField(6.0, minimum = 7.0), "PROP_FAULT", "NumberField", "maximum", "range")
+    // The widget's own value stays inside the ordered pair it publishes: the painters refuse an
+    // out-of-range controller value, so ingress refuses it before a tree can be composed.
+    accepted(slider(0.0, 10.0, value = 10.0))
+    rejected(slider(1.0, 10.0, value = 0.0), "PROP_FAULT", "Slider", "value", "range")
+    rejected(slider(1.0, 10.0, value = 11.0), "PROP_FAULT", "Slider", "value", "range")
+    accepted(numberField(10.0, value = 10.0))
+    rejected(numberField(10.0, value = 11.0), "PROP_FAULT", "NumberField", "value", "range")
+    rejected(numberField(10.0, value = -1.0), "PROP_FAULT", "NumberField", "value", "range")
+    // The issued child blocks and the spec's banned descendants: a leaf admits no child, an enumerated
+    // container admits only its declared components, a View-accepting one admits any non-banned View,
+    // and a self-descendant or a Stage under a Stage or Transform is refused before composition.
+    val poseText = "[0,0,0,0,0,0,1,1]"
+    val plainText = node("Text", listOf(text("text", "x")))
+    accepted(node("ListGroup", listOf(text("title", "")),
+        listOf(node("ListItem", listOf(text("title", "row"))), node("SectionHeader", listOf(text("title", "head"))))))
+    accepted(node("Table", listOf(structured("headers", """["h"]"""), number("columns", 1.0)),
+        listOf(node("TableRow", listOf(structured("cells", """["c"]"""))))))
+    accepted(node("Column", emptyList(), listOf(node("Card", emptyList(), listOf(plainText)))))
+    accepted(node("Stage", emptyList(),
+        listOf(node("Transform", listOf(structured("pose", poseText), number("durationMs", 0.0)), listOf(plainText)))))
+    accepted(node("AppTheme", emptyList(), listOf(plainText)))
+    accepted(node("Layers", listOf(number("width", 1.0), number("height", 1.0)), listOf(plainText)))
+    rejected(node("Text", listOf(text("text", "x")), listOf(plainText)), "PROP_FAULT", "Text", "children")
+    val childButton = node("Button", listOf(text("text", "no")))
+    rejected(node("ListGroup", listOf(text("title", "")), listOf(childButton)), "PROP_FAULT", "ListGroup", "children")
+    rejected(node("Stage", emptyList(), listOf(plainText)), "PROP_FAULT", "Stage", "children")
+    rejected(node("Card", emptyList(), listOf(node("Card", emptyList(), listOf(plainText)))), "PROP_FAULT", "Card")
+    rejected(node("Motion", listOf(number("trigger", 1.0)),
+        listOf(node("Column", emptyList(), listOf(node("Motion", listOf(number("trigger", 1.0))))))), "PROP_FAULT", "Motion")
+    rejected(node("Layers", listOf(number("width", 1.0), number("height", 1.0)),
+        listOf(node("Layers", listOf(number("width", 1.0), number("height", 1.0))))), "PROP_FAULT", "Layers")
+    rejected(node("Tabs", listOf(structured("labels", """["outer"]"""), number("selected", 0.0)),
+        listOf(node("Tabs", listOf(structured("labels", """["inner"]"""), number("selected", 0.0)), listOf(plainText)))),
+        "PROP_FAULT", "Tabs")
+    rejected(node("AppTheme", emptyList(), listOf(node("AppTheme"))), "PROP_FAULT", "AppTheme")
+    rejected(node("Transform", listOf(structured("pose", poseText), number("durationMs", 0.0)), listOf(node("Stage"))),
+        "PROP_FAULT", "Stage")
+    rejected(node("Stage", emptyList(), listOf(node("Transform",
+        listOf(structured("pose", poseText), number("durationMs", 0.0)), listOf(node("Stage"))))), "PROP_FAULT", "Stage")
     accepted(node("Select", listOf(structured("labels", "[]"), number("selected", -1.0))))
     rejected(node("Select", listOf(structured("labels", """["a"]"""), number("selected", 3.0))),
         "PROP_FAULT", "Select", "selected", "integral-index")
