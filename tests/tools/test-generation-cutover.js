@@ -28,6 +28,56 @@ const emitted=[];
 // re-indented when it is assembled, so the pattern admits either spacing.
 const spotlight=message=>new RegExp('ui\\.Column\\(style: "accent"\\) \\{\\s*ui\\.Text\\(text: "'+message+'", style: "heading"\\)\\s*\\}');
 const vocabularyDigest=require('./fixtures/generation-digest.js').digest;
+// Modes whose repair loop is driven by a protocol-v3 source rejection.
+const syntaxModes=['syntax-stagnation','syntax-progress','syntax-nonsyntax','syntax-view','syntax-contract'];
+// The modes whose repair keeps repeating the same syntax diagnostics over unchanged offending source, so
+// recovery must stop its edits and end through the ordinary loop's one final increased-reasoning ask.
+const stallModes=['syntax-stagnation','syntax-view'];
+// The reported insertion places of this mode's checks, so a mode can assert that an unrelated edit moved
+// the reported offset without changing the place itself.
+let insertions=[];
+// One source rejection of the pair just compiled, in the compiler's own protocol v3: the report locates
+// its diagnostic by file index and exact UTF-16 offsets and carries the producer's own reason family, so
+// the same constraint is re-located in whatever pair the writer produced - the mock never supplies the
+// source the loop compares, only the place the compiler itself reported. Each producer reports in the
+// file it parsed: the DEAL parser's "syntax..." family names a module it compiled, the Deal UI
+// frontend's registered code names the view it parsed, and the framework merges both into this one
+// report. The second entry of a DEAL rejection is an insertion diagnostic at end of file: its range is
+// empty, as the compiler reports a demanded token it never found (the DEAL lexer gives its EOF token
+// zero length), and its reported offset moves with any length-changing edit before it.
+function syntaxRejection(deal,dealui,offending,family){
+ // A Deal UI rejection stamps its registered diagnostic code as the reason with the ui.check operation;
+ // the DEAL parser stamps its own reason family and the parse operation that raised it.
+ const owned=family.startsWith('UI');
+ const sources=[{file:'src/experience.deal',revision:'deal-revision',snapshot:'candidate'}];
+ if(owned)sources.push({file:'src/experience.dealui',revision:'ui-revision',snapshot:'candidate'});
+ const file=owned?1:0,source=owned?dealui:deal;
+ const at=source.indexOf(offending);
+ assert(at>=0,'the mock cannot locate its offending source in the file its producer parses: '+offending);
+ const reported=owned?{code:family,severity:'error',message:'Expected identifier',responsibility:'SOURCE_CONTRACT',reason:family,operation:'ui.check',range:{file,at:[4,7,4,9],offset:[at,at+offending.length]},evidence:{}}:{code:'E8001',severity:'error',message:'Expected an operand',responsibility:'SOURCE_CONTRACT',reason:family,operation:'parse.token',range:{file,at:[4,7,4,9],offset:[at,at+offending.length]},evidence:{}};
+ if(owned)return JSON.stringify({version:3,status:'rejected',files:sources,diagnostics:[reported]});
+ // The place an empty range still names: the bounded local window at the reported offset.
+ const demanded=source.length;
+ insertions.push({offset:demanded,place:source.slice(-80)});
+ return JSON.stringify({version:3,status:'rejected',files:sources,diagnostics:[reported,{code:'E1006',severity:'error',message:"Expected '}'",responsibility:'SOURCE_CONTRACT',reason:'syntax.unclosed-delimiter',operation:'parse.delimiter',range:{file,at:[9,1,9,1],offset:[demanded,demanded]},evidence:{}}]});
+}
+// The reported offending source of each mode's check, in the file its producer parses. The modes that
+// repeat a DEAL syntax family report the authored statement of the .deal module, the Deal UI modes report
+// the authored view text, and the progress mode's repair changes the reported statement itself, so its
+// second check reports the repaired one.
+function syntaxOffending(mode,checks){
+ if(mode==='syntax-progress')return checks===1?'{f_whole_value: 3.0}':'{f_whole_value: 4.0}';
+ if(mode==='syntax-view'||mode==='syntax-contract')return 'Retained authored text';
+ return '{f_whole_value: 3.0}';
+}
+// The five modes' check verdicts. A repair that renames unrelated source repeats the identical diagnostic
+// over the identical offending source and place; a repair of the offending source repeats the identical
+// diagnostic over a changed one; another family repeats over an unchanged one.
+function syntaxCheck(mode,checks,deal,dealui){
+ if(!stallModes.includes(mode)&&checks===3)return {accepted:true,candidateId:'checked-'+checks,diagnostics:''};
+ const family=mode==='syntax-nonsyntax'?'type.mismatch':mode==='syntax-contract'?'UI2001':mode==='syntax-view'?'UI1007':'syntax.expected-token';
+ return {accepted:false,candidateId:'',diagnostics:syntaxRejection(deal,dealui,syntaxOffending(mode,checks),family)};
+}
 // The digest of the generation sources the emitters are fed, sampled once with the module snapshot.
 const bundleDigest=vocabularyDigest(assets);
 // A missing content need nothing selected: the lookup mechanism is the only source of a section for it.
@@ -135,6 +185,7 @@ async function run(mode){
  const intent=mode.startsWith('classified-')?'Let the user draw freely on the canvas':mode==='chat-projection'||mode==='chat-omitted-whole'?'Show the disclosed messages as a chat':mode.startsWith('catalogue-body')?'Count down the disclosed span':'Double the edited value';
  vm.runInContext(`protocolContexts.fixture={value:${JSON.stringify(mode==='catalogue-readonly'?JSON.stringify(catalogueReadonlyFacts):mode==='catalogue-undisclosed'?JSON.stringify(catalogueUndisclosedFacts):mode==='catalogue-refused'?JSON.stringify(catalogueUndisclosedFacts):fixtureFacts)},schema:{kind:'record',fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0}};const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));runGeneration(factories,{intent:${JSON.stringify(mode==='catalogue-readonly'?'Double the edited value '+escapedCell:intent)},context:{id:'fixture'},target:frozenTarget,clockIntervalMs:1000,clockToleranceMs:2000,capabilities:${JSON.stringify(contracts)}});`,context);
  let asks=[],checks=0,issued=0,editSeen=false,discarded=0,isolatedStarts=0,acceptedSource=null,checkingContext=null,classificationAsks=0,surfaceAsks=0,alignmentAsks=0,alignmentQuestions=[],lookupBatches=[],catalogueBodyAsks=[],compiledPairs=[];
+ insertions=[];
  for(let turn=0;turn<2000;turn++){
   await new Promise(resolve=>setImmediate(resolve));
   const snapshot=JSON.parse(vm.runInContext('generationSnapshot()',context));
@@ -216,13 +267,63 @@ async function run(mode){
     }
    }
    else if(['retained','repeated','retained-operation-failure'].includes(mode)) {
-    if(mode==='retained-operation-failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.equal(checks,1);assert.equal(discarded,1);return {checks};}
+    if(mode==='retained-operation-failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.equal(checks,1);assert.equal(discarded,1);
+     // An operational failure ends the route as itself: it authorizes no further write, no increased
+     // reasoning ask and no source feedback the writer could repair.
+     assert.deepEqual(asks.filter(r=>r.stage.startsWith('custom')).map(r=>r.stage),['custom-whole','custom-edit'],'a provider failure was rewritten as repair feedback');
+     assert(!asks.some(r=>r.thinking),'a provider failure issued a reasoning ask');
+     return {checks};}
     assert.equal(snapshot.error,null);assert(snapshot.result.candidateId);assert(snapshot.result.diagnostics.includes('calculate'));
     assert(acceptedSource.dealui.includes('Missing or unchecked behavior: calculate'));assert(acceptedSource.dealui.includes('Retained authored text 😀'));
     assert(!acceptedSource.dealui.includes('Missing or unchecked behavior: requirement_preserve'));
     assert.equal(checks,mode==='repeated'?3:2);assert.equal(discarded,mode==='repeated'?2:1);
     assert.equal(asks.filter(r=>r.stage==='coverage').length,mode==='repeated'?2:1);
     assert.equal(asks.filter(r=>r.stage==='custom-edit').length,1);
+   }
+   else if(stallModes.includes(mode)){
+    // The unrelated rename leaves the reported offending source (and, for an insertion, the reported
+    // place) byte-identical, so the repair made no progress: the operation takes its one final
+    // increased-reasoning whole ask and the ordinary loop ends there. The shared operation's ask, edit,
+    // attempt and token accounting is never reset.
+    assert.equal(snapshot.error,null);assert.equal(snapshot.result.candidateId,'');
+    const writes=asks.filter(r=>r.stage.startsWith('custom-'));
+    assert.deepEqual(writes.map(r=>r.stage),['custom-whole','custom-edit','custom-whole'],'a repeated syntax diagnostic over unchanged offending source kept repairing');
+    assert.deepEqual(writes.map(r=>r.ask),[1,2,3],'the stall reset the ask numbering');
+    assert.equal(new Set(writes.map(r=>r.operation)).size,1,'the stall started a second inference operation');
+    assert.deepEqual(writes.map(r=>r.maxTokens),[8000,2000,24000],'the stall changed the issued token budgets');
+    assert.deepEqual(writes.map(r=>r.thinking),[false,false,true],'the final increased-reasoning ask was not the one reasoning ask');
+    assert.equal(writes.filter(r=>r.stage==='custom-edit').length,1,'the stalled repair kept asking for edits');
+    assert(writes[2].diagnostics.includes(mode==='syntax-view'?'"reason":"UI1007"':'"reason":"syntax.expected-token"'),'the final reasoning ask lost the repeated syntax diagnostic');
+    if(mode==='syntax-stagnation'){
+     // The unrelated .deal rename sits above the reported end of file, so the insertion's reported offset
+     // moved while the reported place itself did not: the rule is observed here instead of being fixed by
+     // a constant fixture offset.
+     assert(insertions.length>=2&&new Set(insertions.map(entry=>entry.offset)).size>1,'the unrelated rename did not move the reported insertion offset');
+     assert.equal(new Set(insertions.map(entry=>entry.place)).size,1,'an unrelated rename changed the reported place itself');
+    }
+    assert.equal(checks,3);assert.equal(snapshot.result.attempts,3,'candidate checks are counted as attempts');
+   }
+   else if(mode==='syntax-progress'){
+    // The second repair changed the offending source, so the identical diagnostic is progress and not
+    // stagnation: repair continues and the third check accepts the edited pair.
+    assert.equal(snapshot.error,null);assert.equal(snapshot.result.candidateId,'checked-3');
+    const writes=asks.filter(r=>r.stage.startsWith('custom-'));
+    assert.deepEqual(writes.map(r=>r.stage),['custom-whole','custom-edit','custom-edit'],'a repair of the offending source was mistaken for stagnation');
+    assert.deepEqual(writes.map(r=>r.ask),[1,2,3]);
+    assert.deepEqual(writes.map(r=>r.maxTokens),[8000,2000,2000]);
+    assert(!asks.some(r=>r.thinking),'changing the offending source escalated to a reasoning ask');
+    assert(writes[2].diagnostics.includes('"reason":"syntax.expected-token"'),'the repeated diagnostic was not carried to the next repair');
+    assert.equal(checks,3);assert.equal(snapshot.result.attempts,3,'candidate checks are counted as attempts');
+   }
+   else if(mode==='syntax-nonsyntax'||mode==='syntax-contract'){
+    // A repeated diagnostic of another family is not syntax stagnation: the same report over the same
+    // offending source authorizes repair until the source changes. The Deal UI contract and runtime
+    // families sit as far outside the bounded syntax repair as the DEAL type family.
+    assert.equal(snapshot.error,null);assert.equal(snapshot.result.candidateId,'checked-3');
+    const writes=asks.filter(r=>r.stage.startsWith('custom-'));
+    assert.deepEqual(writes.map(r=>r.stage),['custom-whole','custom-edit','custom-edit'],'a repeated non-syntax diagnostic was read as syntax stagnation');
+    assert(!asks.some(r=>r.thinking),'a repeated non-syntax diagnostic escalated to a reasoning ask');
+    assert.equal(checks,3);assert.equal(snapshot.result.attempts,3,'candidate checks are counted as attempts');
    }
    else if(mode.startsWith('events')) {
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));assert(snapshot.result.candidateId);assert.equal(checks,1,mode+' checked '+checks+': '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
@@ -825,6 +926,35 @@ async function run(mode){
       const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nReturn only ')[0]);
       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'Retained authored text 😀',replace:'Worse replacement'}]}),finish:'stop',refusal:''};break;
      }
+     if(syntaxModes.includes(mode)&&r.stage==='custom-whole'){
+      // The first whole draft and the stagnation route's final increased-reasoning whole ask both retain
+      // the offending source, so the repeated diagnostic is still the same constraint.
+      assert.equal(r.maxTokens,r.thinking?24000:8000,mode+' whole write budget: '+r.ask);
+      value={content:regions,finish:'stop',refusal:''};break;
+     }
+     if(syntaxModes.includes(mode)&&r.stage==='custom-edit'){
+      const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nReturn only ')[0]);
+      assert.equal(r.maxTokens,2000);
+      // The exact report the prior check returned is the repair's diagnostics, not a rewritten summary.
+      const family=mode==='syntax-nonsyntax'?'type.mismatch':mode==='syntax-contract'?'UI2001':mode==='syntax-view'?'UI1007':'syntax.expected-token';
+      assert(r.diagnostics.includes('"reason":"'+family+'"'),'the '+family+' diagnostic did not reach the repair: '+r.diagnostics);
+      const editIndex=asks.filter(ask=>ask.stage==='custom-edit').length;
+      // The progress mode repairs the statement its check reported, so the repeated diagnostic is over
+      // changed offending source. Every other mode renames source the diagnostic did not report: a .deal
+      // local declared above the reported place for the DEAL family, which moves the reported insertion
+      // offset at end of file while leaving the place and the reported statement byte-identical, and a
+      // view label for the Deal UI family. The fresh name each time keeps every edit applicable.
+      const labels=['Value','Amount','Total','Sum','Figure','Result'];
+      const locals=['capturedTime','capturedSeconds','capturedMillis','capturedNanos'];
+      const local=position=>'let '+locals[position]+': number = embeddingClock';
+      let file='deal',search,replace;
+      if(mode==='syntax-progress'){
+       search=editIndex===1?'{f_whole_value: 3.0}':'{f_whole_value: 4.0}';
+       replace=editIndex===1?'{f_whole_value: 4.0}':'{f_whole_value: 5.0}';
+      } else if(family.startsWith('UI')){file='dealui';search='label: "'+labels[editIndex-1]+'"';replace='label: "'+labels[editIndex]+'"';}
+      else {search=local(editIndex-1);replace=local(editIndex);}
+      value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file,search,replace}]}),finish:'stop',refusal:''};break;
+     }
      if(['store-reducer','assembly-imports'].includes(mode)&&r.stage==='coverage') {
       const questions=JSON.parse(r.questions);const missed=q=>q.id==='coverage_calculate';value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:missed(q)?'missing':'covered',probabilities:[{id:'covered',p:missed(q)?0:1},{id:'missing',p:missed(q)?1:0}]}))}),finish:'stop',refusal:''};break;
      }
@@ -1039,7 +1169,7 @@ async function run(mode){
      if(RETAINED.has(mode)){const kept=path.join(root,'build/v08-cutover/emitted',mode);fs.rmSync(kept,{recursive:true,force:true});fs.cpSync(path.join(root,'build/v08-cutover/composed-executable'),kept,{recursive:true});
       // The runtime item refuses a stale pair; its recorded digest is written once every mode passed.
       emitted.push(kept);}
-     value=mode==='structural-check-failed'&&checks===1?{accepted:false,candidateId:'',diagnostics:'FIXTURE_CHECK: the rebuilt record did not check'}:mode==='catalogue-body-recheck-failed'?{accepted:false,candidateId:'',diagnostics:checks===1?'CHECK_EXECUTION: the authored body traps on its first frame':'CHECK_EXECUTION: the reverted composition still traps'}:mode==='catalogue-body-authority'?{accepted:checks===2,candidateId:checks===2?'checked-'+checks:'',diagnostics:'CHECK_PROVIDER: provider access during checking'}:mode==='catalogue-body-rejected'?{accepted:checks===2,candidateId:checks===2?'checked-'+checks:'',diagnostics:'CHECK_EXECUTION: the authored body traps on its first frame'}:['retained','repeated','retained-operation-failure'].includes(mode)?{accepted:true,candidateId:'retained-'+checks,diagnostics:''}:['repair','assembled-recovery'].includes(mode)?{accepted:checks===2,candidateId:checks===2?'repaired':'',diagnostics:'FIXTURE_CHECK: source repair required'}:['gap-ownership','truncated','ordinary','catalogue','catalogue-empty','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','catalogue-refused','scalar-read','provider-text','text-generation','text-generation-sections','mixed','partial','units-rejected'].includes(mode)||mode.startsWith('events')||mode.startsWith('classified-')||mode.startsWith('region-')||mode.startsWith('alignment-')||mode.startsWith('structural-')||mode==='lookup-found'||mode==='lookup-refused'||mode==='lookup-undisclosed'||mode==='lookup-deduped'||mode.startsWith('catalogue-body')||mode==='chat-projection'||mode==='chat-omitted-whole'||mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:mode==='budget'?{accepted:true,candidateId:'discard-me',diagnostics:''}:{accepted:checks===2,candidateId:checks===2?'checked-2':'',diagnostics:checks===1?'FIXTURE_CHECK: retain exact pair and revise label':''};
+     value=syntaxModes.includes(mode)?syntaxCheck(mode,checks,request.args[0],request.args[1]):mode==='structural-check-failed'&&checks===1?{accepted:false,candidateId:'',diagnostics:'FIXTURE_CHECK: the rebuilt record did not check'}:mode==='catalogue-body-recheck-failed'?{accepted:false,candidateId:'',diagnostics:checks===1?'CHECK_EXECUTION: the authored body traps on its first frame':'CHECK_EXECUTION: the reverted composition still traps'}:mode==='catalogue-body-authority'?{accepted:checks===2,candidateId:checks===2?'checked-'+checks:'',diagnostics:'CHECK_PROVIDER: provider access during checking'}:mode==='catalogue-body-rejected'?{accepted:checks===2,candidateId:checks===2?'checked-'+checks:'',diagnostics:'CHECK_EXECUTION: the authored body traps on its first frame'}:['retained','repeated','retained-operation-failure'].includes(mode)?{accepted:true,candidateId:'retained-'+checks,diagnostics:''}:['repair','assembled-recovery'].includes(mode)?{accepted:checks===2,candidateId:checks===2?'repaired':'',diagnostics:'FIXTURE_CHECK: source repair required'}:['gap-ownership','truncated','ordinary','catalogue','catalogue-empty','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','catalogue-refused','scalar-read','provider-text','text-generation','text-generation-sections','mixed','partial','units-rejected'].includes(mode)||mode.startsWith('events')||mode.startsWith('classified-')||mode.startsWith('region-')||mode.startsWith('alignment-')||mode.startsWith('structural-')||mode==='lookup-found'||mode==='lookup-refused'||mode==='lookup-undisclosed'||mode==='lookup-deduped'||mode.startsWith('catalogue-body')||mode==='chat-projection'||mode==='chat-omitted-whole'||mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:mode==='budget'?{accepted:true,candidateId:'discard-me',diagnostics:''}:{accepted:checks===2,candidateId:checks===2?'checked-2':'',diagnostics:checks===1?'FIXTURE_CHECK: retain exact pair and revise label':''};
      value.manifest=JSON.parse(fs.readFileSync(path.join(stage,'../composed-executable/js/admission.json'),'utf8'));
      // A declared frozen provider module is part of the permitted import surface: the composed
      // manifest of the provider mode imports it and lists it among its providers, and that candidate
@@ -1065,7 +1195,7 @@ async function run(mode){
  }
  throw Error('Production generation did not settle');
 }
-const MODES=[['gapOwnership','gap-ownership'],['regionRepair','region-repair'],['regionInvalid','region-invalid'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['retained','retained'],['repeated','repeated'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['alignmentRounds','alignment-rounds'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['scalarRead','scalar-read'],['providerText','provider-text'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsOpen','events-open'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];
+const MODES=[['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['alignmentRounds','alignment-rounds'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['scalarRead','scalar-read'],['providerText','provider-text'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsOpen','events-open'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];
 // A seam control breaks one production rule and reruns this item to observe that rule's assertion.
 // `--mode=<name>` runs only the named modes, so a control pays for the rule it breaks instead of the
 // whole matrix; an unfiltered run stays the gate item and is the only one that records pair digests.

@@ -311,12 +311,16 @@ export async function run(input: Input): Promise<Result> {
   let metadata: string = ""; let fresh: boolean = true;
   let draft: revisions.Revision | null = null; let raw: revisions.RegionRevision | null = null; let edits: number = 0; let wholes: number = 0; let thinkingUsed: boolean = false;
   let repairGoal: string = ""; let behaviorEdit: boolean = false; let truncated: boolean = false;
+  // Repair stagnation: the signature of the syntax diagnostics the last repair was asked to resolve.
+  // A stalled repair stops the edit route and takes this loop's one final increased-reasoning ask
+  // instead of returning to unchanged offending source (docs/spec-v0.8.md:523).
+  let syntaxGoal: string = ""; let stalled: boolean = false;
   let best: revisions.Source | null = null; let bestMissing: string[] = []; let bestMetadata: string = ""; let bestFresh: boolean = false; let seenMissing: string[] = [];
   while (operation.used < operation.cap) {
     // A complete, nontruncated draft stays editable before its parsing and assembly succeed: an internal
     // draft is repaired through region edits, an assembled pair through DEAL/Deal UI edits.
-    let edit: boolean = (draft !== null || raw !== null) && edits < 3;
-    let thinking: boolean = !edit && (edits >= 3 || wholes > 2);
+    let edit: boolean = (draft !== null || raw !== null) && edits < 3 && !stalled;
+    let thinking: boolean = !edit && (edits >= 3 || wholes > 2 || stalled);
     if (thinkingUsed) { break; }
     let stage: string = "custom-whole"; let prompt: string = instructions(input); let tokens: number = 8000;
     // An ordinary section is 6000 and an ordinary scene 7000; the larger whole budget already covers
@@ -431,6 +435,9 @@ export async function run(input: Input): Promise<Result> {
         if (judged.diagnostics === "") { return {candidateId:checked.candidateId as string,attempts:attempts,diagnostics:""}; }
         await checker.discard(checked.candidateId as string);
         diagnostics = judged.diagnostics; repairGoal = diagnostics; behaviorEdit = true;
+        // The accepted pair carried no outstanding syntax repair, so a rejection after this edit is
+        // compared with the next syntax diagnostics, never with the ones that stopped applying.
+        syntaxGoal = "";
         // Keep the best checked runnable draft without converting unchecked judgments to success.
         // Whole-screen zero coverage still rejects; no operational failure reaches this fallback.
         if (judged.covered > 0 && (best === null || judged.missing.length < bestMissing.length)) { best = value; bestMissing = judged.missing; bestMetadata = metadata; bestFresh = fresh; }
@@ -442,6 +449,13 @@ export async function run(input: Input): Promise<Result> {
         // An admission or authority verdict is not source feedback: the writer is never asked to
         // repair an unauthorized import, pack identity or provider access.
         if (!checking.repairable(diagnostics)) { break; }
+        // The same syntax diagnostics over the same offending source are no progress: the repair repeats
+        // what it was already asked to fix, so the operation stops its edits and takes this loop's one
+        // final increased-reasoning ask. Ask, edit, attempt and token accounting stay the shared
+        // operation's own; a changed offending source or another diagnostic family is never stagnation.
+        let repeated: string = checking.syntaxSignature(diagnostics,value.deal,value.dealui);
+        if (repeated !== "" && repeated === syntaxGoal) { stalled = true; }
+        syntaxGoal = repeated;
       }
     }
   }
