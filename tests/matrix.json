@@ -873,6 +873,8 @@
       "asserts": [
         "CHECK_PROP: Progress.maximum positive",
         "CHECK_CARD: Surface.shapes (60): shape limit per picture",
+        "CHECK_CARD: Sparkline.series (60): shape limit per picture",
+        "the checker refused a 61-point line chart",
         "the checker activated an invalid progress candidate",
         "a synthetic frame step activated an invalid candidate",
         "a synthetic pointer step activated an invalid candidate",
@@ -1336,18 +1338,20 @@
       "id": "card-profile",
       "family": "card-profile",
       "owner": "ui-vocabulary-pack-and-rendering",
-      "requirement": "The card profile admits only its components, events, props and limits: five pictures of 60 shapes, five Motion, three native Timer; a violation faults with CARD_FAULT and nothing truncates.",
+      "requirement": "The card profile admits only its components, events, props and limits: five pictures of 60 shapes each, counted as the shapes the chart or shape painter draws (one bar per point, one path per nonempty series), five Motion, three native Timer; a violation faults with CARD_FAULT and nothing truncates.",
       "status": "covered",
       "test": "bash tests/tools/test-renderer-rules.sh",
       "seam": "card-limits",
-      "evidence": "Card membership, picture shape counts, Motion/Timer limits, Path rotation and static Surface frame targeting are exercised by the shipped rule modules; the `card-limits` seam probe raises the projected native Timer limit to four and this test fails.",
+      "evidence": "Card membership, picture shape counts, Motion/Timer limits, Path rotation and static Surface frame targeting are exercised by the shipped rule modules; the `card-limits` seam probe raises the projected native Timer limit to four and this test fails. A picture's shapes are the ones the painter draws, so the bar mode's one bar per point bounds the chart while the line mode's one path per nonempty series admits a 61-point line chart and the same points as bars fault.",
       "sources": [
         "tests/tools/fixtures/RendererRulesTest.kt"
       ],
       "asserts": [
         "\"CARD_FAULT\", \"Surface\"",
         "\"CARD_FAULT\", \"Surface\", \"onFrame\"",
-        "cardTree(5, 61)"
+        "cardTree(5, 61)",
+        "chart(61, second = 1)",
+        "chart(61, bars = true)"
       ]
     },
     {
