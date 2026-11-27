@@ -1,9 +1,5 @@
 import deal.ui.UiModel;
 
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
 /** A payload event must consume its payload in at least one declared action field.
  * Checked over the compiled candidate so an action that ignores the payload never dispatches. */
 public final class PayloadConsumption {
@@ -18,16 +14,21 @@ public final class PayloadConsumption {
             String name = call.name().substring(call.name().lastIndexOf('.') + 1);
             UiModel.Component component = pack.components().get(name);
             if (component != null) {
-                Set<String> events = new HashSet<>();
+                var events = new java.util.LinkedHashMap<String, UiModel.TypeRef>();
                 for (UiModel.Contract contract : component.contracts()) {
-                    if (contract instanceof UiModel.Event event && event.payload() != null) events.add(event.prop());
+                    if (contract instanceof UiModel.Event event && event.payload() != null) events.put(event.prop(), event.payload());
                 }
                 for (var argument : call.arguments().entrySet()) {
-                    if (!events.contains(argument.getKey())) continue;
+                    if (!events.containsKey(argument.getKey())) continue;
                     if (argument.getValue() instanceof UiModel.Action action
                             && action.fields().values().stream().noneMatch(PayloadConsumption::containsPayload)) {
                         throw new IllegalStateException("PAYLOAD_UNCONSUMED " + component.name() + "." + argument.getKey()
-                                + ": at least one action field must consume the declared payload");
+                                + ": at least one action field must consume the declared payload. This event supplies "
+                                + events.get(argument.getKey()).sourceType(events.get(argument.getKey()).name())
+                                + "; bind it to a compatible declared field of " + action.name()
+                                + " using " + argument.getKey() + ": action " + action.name()
+                                + " {field: payload}. Replace field with the intended action field; retain other required fields."
+                                + " The event payload is not a row identifier: bind row identity separately when needed, or choose a control whose declared payload matches the intended action.");
                     }
                 }
             }
