@@ -211,6 +211,16 @@ export function schemas(): null {
   insist(coverage.judge(independent,emptyScreen,judged).requirements[0].status === "covered","Explicit original exclusion judgment lost");
   let parsed: custom.Parsed = custom.parse("<classes></classes><fields></fields><functions></functions><view>export view Main(state: app.AppState): View { ui.Text(text: state.label) }</view>");
   insist(parsed.accepted,"Full custom fragment regions");
+  const rawRegions: string = "<classes></classes><fields></fields><functions></functions><view>export view Panel(state: app.AppState): View { ui.Column() {} }</view>";
+  for (const wrapper of ["```deal\n"+rawRegions+"\n```","Here is the source.\n"+rawRegions,rawRegions+"\nDone."]) {
+    const rejected: custom.Parsed = custom.parse(wrapper);
+    insist(!rejected.accepted && rejected.diagnostics.includes("Unexpected text outside response regions"),"Wrapper was admitted or misdiagnosed");
+    insist(rejected.regions.view === "","Rejected wrapper exposed a usable draft");
+  }
+  const emptyView: custom.Parsed = custom.parse("<classes></classes><fields></fields><functions></functions><view> </view>");
+  insist(!emptyView.accepted && emptyView.diagnostics.includes("Empty view region"),"Empty view diagnostic lost");
+  insist(custom.parse(rawRegions).regions.view === "export view Panel(state: app.AppState): View { ui.Column() {} }","Parser changed authored view bytes");
+  insist(!custom.parse(rawRegions+"<classes></classes>").accepted,"Duplicate classes admitted");
   insist(!custom.parse("<view>x").accepted && !custom.parse("<view>x</view><view>y</view>").accepted,"Malformed/truncated fragment admitted");
   let prerequisites: operations.Prerequisites = {ready:true,unexpired:true,revision:0,lifetime:"session",epoch:1};
   let operation: operations.Operation = operations.begin(operations.idle("load","owner"),"read",prerequisites,{},["call1","call2"],100,200);
