@@ -697,6 +697,25 @@
       ]
     },
     {
+      "id": "repair-stagnation",
+      "family": "fill-coverage-budgets",
+      "owner": "generation-recovery-and-source-editing",
+      "requirement": "A repair that repeats syntax diagnostics without changing the offending source stops recovery or issues the loop's final increased-reasoning ask within the existing caps; the evidence is the producers' own syntax families - the DEAL parser's \"syntax...\" reasons and the Deal UI frontend's registered UI1xxx syntax codes - read over the source or the place the report locates, so an unrelated edit is no progress, a changed offending source is not stagnation, another diagnostic family is never syntax stagnation, and the shared ask, edit, attempt and token accounting is unchanged.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js",
+      "evidence": "core/isolated-check.deal reads the compiler's own protocol-v3 report. Only a producer's syntax family is syntax repair evidence: the DEAL parser's reason (deal DiagnosticFacts \"syntax...\") and, for the view half of the pair, the Deal UI frontend's registered UI1xxx UI_SYNTAX codes (dependencies/deal-ui/src/main/java/deal/ui/UiDiagnostic.java stamps the code as the reason), while UI_CONTRACT (UI2xxx), RUNTIME (UI3xxx), PROTOCOL (CP2xxx), DEAL type/return families and every other family yield no signature. Each diagnostic's offending source is the issued pair's bytes at the exact file index and UTF-16 offset the report names, and an insertion range is empty, so its evidence is the issued source's bounded window at the reported place (80 units before, 240 in total; the window the compiler itself retains as the diagnostic's excerpt) rather than the absolute offset, which any unrelated edit moves. core/custom-writing.deal compares that signature with the one the previous repair was asked to resolve; a repeat stops the edit route and takes the ordinary loop's one final increased-reasoning whole ask (three times its base budget), after which the ordinary loop ends. An accepted candidate check clears that goal, and the operation, its ask numbering, its candidate-check attempts and every issued budget are the shared ones and are never reset. The packaged entry drives five mocked protocol-v3 cases: each report names the file its producer parses, the DEAL parser its `.deal` module and the Deal UI frontend its `.dealui` view; an unrelated `.deal` rename sitting above the reported end of file repeats the identical DEAL syntax diagnostics - including an insertion at end of file whose reported offset moved with the rename while the place itself did not - and terminates through the final reasoning ask; a repeated Deal UI view-syntax rejection (UI1007 over an unchanged .dealui slice) terminates the same way; a repair of the offending source repeats the identical diagnostic over changed offending source and the repair continues to an accepted check; a repeated DEAL non-syntax family and a repeated Deal UI contract family are never read as syntax stagnation; and an operational provider failure at a repair ends the route as PROVIDER_HTTP with no further write, no reasoning ask and no repair feedback. The repeated-missed-need stopping requirement keeps its own row and is unchanged: `repeated` still ends on the repeated missed-need set with the least-missing draft.",
+      "asserts": [
+        "a repeated syntax diagnostic over unchanged offending source kept repairing",
+        "the final increased-reasoning ask was not the one reasoning ask",
+        "the stall changed the issued token budgets",
+        "a repair of the offending source was mistaken for stagnation",
+        "a repeated non-syntax diagnostic was read as syntax stagnation",
+        "the unrelated rename did not move the reported insertion offset",
+        "an unrelated rename changed the reported place itself",
+        "a provider failure was rewritten as repair feedback"
+      ]
+    },
+    {
       "id": "lookup-refusals",
       "family": "lookup-refusals",
       "owner": "generation-recovery-and-source-editing",

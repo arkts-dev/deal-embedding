@@ -93,6 +93,68 @@ export function repairable(diagnostics: string): boolean {
   if (diagnostics.startsWith("CHECK_PROVIDER:")) { return false; }
   return true;
 }
+// One diagnostic's offending source. The compiler's protocol-v3 range names the file index and the
+// exact UTF-16 offsets it reported (dependencies/deal/docs/diagnostics-protocol-v3.md DiagnosticJson),
+// so the issued pair's own bytes at that range are the offending source: an edit anywhere else in the
+// pair leaves them unchanged, while an edit of that range is progress even when the same diagnostic
+// repeats. An insertion diagnostic reports an empty range - the DEAL lexer gives the EOF token it names
+// zero length, and Deal UI reports a demanded token it never found the same way - so its own bytes are no
+// evidence at all. Its evidence is the place: the issued source's bounded text around the reported offset,
+// the local window the compiler itself retains as the diagnostic's excerpt
+// (dependencies/deal/deal/diagnostics/DiagnosticExcerpt.java: 80 UTF-16 units before the range, 240 in
+// total). An edit elsewhere in the pair leaves that window unchanged however far it moves the absolute
+// offset, while an edit of the reported place changes it.
+function offending(range: unknown, files: Record<string, unknown>[], deal: string, dealui: string): string {
+  const location: Record<string, unknown> = range as Record<string, unknown>;
+  const index: number = s.integral(location.file);
+  const path: string = s.text(files[index].file);
+  const offsets: number[] = decoded.numbers(location.offset);
+  if (offsets.length !== 2) { s.reject("Expected one diagnostic offset range"); }
+  const start: number = s.integral(offsets[0]); const end: number = s.integral(offsets[1]);
+  let source: string = "";
+  if (path.endsWith(".dealui")) { source = dealui; } else if (path.endsWith(".deal")) { source = deal; }
+  else { s.reject("Diagnostic names no issued source: "+path); }
+  if (start < 0 || end < start || end > source.length) { s.reject("Diagnostic range is outside the issued source"); }
+  if (start !== end) { return path+"\n"+source.substring(start,end); }
+  const before: string = source.substring(Math.max(0,start-80),start);
+  const after: string = source.substring(start,Math.min(source.length,start+160));
+  return path+"\n@"+before+"\n@"+after;
+}
+// Whether one rejection error is syntax repair evidence. The DEAL parser stamps the diagnostic with its
+// own "syntax..." reason family (deal DiagnosticFacts), and the Deal UI frontend - which parses and checks
+// the view half of the pair - stamps the registered diagnostic code as the reason
+// (dependencies/deal-ui/src/main/java/deal/ui/UiDiagnostic.java facts, operation "ui.parse"/"ui.check").
+// Its UiRepairDiagnostics registers the UI1xxx codes as UI_SYNTAX, while UI_CONTRACT (UI2xxx), RUNTIME
+// (UI3xxx) and PROTOCOL (CP2xxx) are other families. A type, return, contract, runtime or protocol
+// diagnostic is therefore never syntax stagnation: it is not the repair the spec bounds.
+function syntaxFamily(item: Record<string, unknown>): boolean {
+  if (s.optionalText(item,"reason").startsWith("syntax")) { return true; }
+  const code: string = s.text(item.code);
+  return code.length === 6 && code.startsWith("UI1");
+}
+// The signature a repair is compared against: every error of a protocol-v3 source rejection that the
+// producer stamps as its syntax family, paired with the offending source it reports. A report that is not
+// a version-3 source rejection, carries an error of another family, or leaves an offending range
+// unresolvable yields no signature, so unverifiable evidence never ends recovery. A repeated signature
+// over unchanged offending source is the stagnation docs/spec-v0.8.md:523 bounds.
+export function syntaxSignature(diagnostics: string, deal: string, dealui: string): string {
+  try {
+    const report: Record<string, unknown> = JSON.parse(diagnostics) as Record<string, unknown>;
+    const version: unknown = report.version; const status: unknown = report.status;
+    if (typeof version !== "number" || version !== 3) { return ""; }
+    if (typeof status !== "string" || status !== "rejected") { return ""; }
+    const files: Record<string, unknown>[] = decoded.records(report.files);
+    let parts: string[] = [];
+    for (let item of decoded.records(report.diagnostics)) {
+      if (s.oneOf(item.severity,["error","warning"]) !== "error") { continue; }
+      if (!syntaxFamily(item)) { return ""; }
+      const reported: string = offending(item.range,files,deal,dealui);
+      parts[parts.length] = s.text(item.code)+"\n"+s.text(item.message)+"\n"+reported;
+    }
+    if (parts.length === 0) { return ""; }
+    return s.encode(parts);
+  } catch (unknownError) { let error: Error = unknownError as Error; return ""; }
+}
 // The manifest import surface and the permitted store module are the one policy generation also
 // applies before emission (admission.modules), never a second rule set.
 function manifestAdmission(manifest: Record<string, unknown>): string {
