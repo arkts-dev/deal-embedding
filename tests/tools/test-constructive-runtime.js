@@ -122,7 +122,7 @@ const plan=JSON.parse(await step('plan'));
 const negatives=JSON.parse(await step('negatives'));
 
 // ---- the committed-value paths and an uninspectable callee stay refused, each with its reason.
-assert.strictEqual(negatives.length,44,'every constructive purity control ran, none silently dropped');
+assert.strictEqual(negatives.length,51,'every constructive purity control ran, none silently dropped');
 // A write to the state parameter, a field write to that parameter after rebinding it to a container the
 // helper allocated, a write through a local that borrows a state array, an indirect callee, an asserted
 // state element, a loop binding that shadows a fresh local, a write through a local whose borrow an early
@@ -172,9 +172,21 @@ for(const index of [36,37,38,39])assert.notEqual(negatives[index],'ACCEPTED','un
 for(const index of [40,41])assert.equal(negatives[index],'ACCEPTED','direct read-only intrinsic rejected: '+negatives[index]);
 assert.notEqual(negatives[42],'ACCEPTED','direct effectful comparator admitted');
 assert.notEqual(negatives[43],'ACCEPTED','comparator rebinding a captured fresh container retained false freshness');
+// A method call reads the value it is invoked on and a local that borrows the state parameter names the
+// state value it borrows, so both are declared reads: each rejects with no dependency and assembles with
+// the array its computation declares. A nested element write through a borrowed alias still mutates the
+// committed record, while writing the copy's own slots - directly, through an alias of the copy and on a
+// checked `concat` result - is the fresh local computation the spec admits.
+assert(/Undeclared computation read: state\.menu$/.test(negatives[44]),'a method receiver read escaped the declared dependencies: '+negatives[44]);
+assert.strictEqual(negatives[45],'ACCEPTED','a declared method receiver read was refused: '+negatives[45]);
+assert(/Undeclared computation read: state\.menu\.length$/.test(negatives[46]),'a read through a state alias escaped the declared dependencies: '+negatives[46]);
+assert.strictEqual(negatives[47],'ACCEPTED','a declared read through a state alias was refused: '+negatives[47]);
+assert(/Borrowed state is written: gap\.probe rows\[\]/.test(negatives[48]),'a nested element write through a borrowed alias was admitted: '+negatives[48]);
+assert.strictEqual(negatives[49],'ACCEPTED','an element write into a fresh copy reached through its alias was refused: '+negatives[49]);
+assert.strictEqual(negatives[50],'ACCEPTED','an element write into a checked concat result was refused: '+negatives[50]);
 const copyPlan=JSON.parse(await step('localCopyPlan'));
 const copied=open('local-copy',{deal:copyPlan.source.deal,dealui:copyPlan.source.dealui,metadata:copyPlan.metadata});
-assert.equal(copied.state().f_gap_probe_display,4,'copy-and-update and safe length helper did not execute');
+assert.equal(copied.state().f_gap_probe_display,7,'copy-and-update, alias and concat helpers did not execute');
 assert.equal(copied.state().f_gap_menu[0].get('id'),'original','local copy mutation reached committed input');
 
 // ---- the emitted pair carries the constructive calculations and no ordering or booking surface.

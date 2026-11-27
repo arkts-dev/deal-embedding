@@ -142,6 +142,24 @@ public final class FragmentAnalysis {
         String base=value.endsWith("[]")?value.substring(0,value.length()-2):value;
         return base.contains(".")?base.substring(0,base.indexOf('.')):base;
     }
+    /** The path a read names, with a state alias replaced by the value it borrows: `let own = state`
+     *  followed by `own.ns.length` is the same read of `state.ns` as the direct spelling, so the declared
+     *  dependency set is checked for it too. An element access reads the resource its element comes from,
+     *  so the element markers a borrow records (`state.rows[]`) name no separate read. A borrow the
+     *  analysis can no longer name - a branch that replaced it, a loop or try exit the block disagrees
+     *  about - may be that state value or a container of this helper's own, so the read keeps the local
+     *  spelling and names no state resource, while a write through it stays the borrowed write the
+     *  ownership policy refuses. */
+    private String readPath(ExpressionNode node){
+        String value=path(node);
+        if(value==null)return null;
+        String name=root(value);
+        if(!name.equals("state")){
+            String borrowed=aliases.get(name);
+            if(borrowed!=null&&!borrowed.equals("?"))value=borrowed+value.substring(name.length());
+        }
+        return value.replace("[]","");
+    }
     private String elementPath(IndexExpr index){String base=path(index.array());return base==null?null:base+"[]";}
     /** Forget every allocation and borrow fact about a name: a rebinding, a loop variable and a catch
      *  variable each replace what the name meant, so no container proof and no borrow survives them, and
@@ -278,16 +296,22 @@ public final class FragmentAnalysis {
         if(name!=null&&fresh.contains(root(name)))return;
         leaveTry();
     }
-    /** Fresh outer storage only. Array slice is shallow: no element or nested field acquires freshness.
-     *  Compiler receiver types distinguish the intrinsic from same-spelled user methods. Another local
-     *  is never itself a new allocation; aliases cannot turn its borrowed contents into fresh values. */
+    /** Fresh outer storage only: a literal, a checked nonmutating array copy, or a local that still holds
+     *  one. Array slice, concat and toSorted copy shallowly: no element or nested field acquires freshness,
+     *  so a write into an element of the copy reaches the committed element it carries. Compiler receiver
+     *  types distinguish the intrinsic from a same-spelled user method. A local that borrows a state value
+     *  is never itself an allocation, so an alias cannot turn its borrowed contents into fresh values. */
     private boolean allocated(ExpressionNode node){
         if(node instanceof ArrayLiteralExpr||node instanceof ObjectLiteralExpr)return true;
         if(node instanceof CallExpr call&&call.callee() instanceof MemberAccessExpr member
-            &&Set.of("slice","toSorted").contains(member.field())&&types.get(member.object()) instanceof Type.Array)return true;
+            &&Set.of("slice","toSorted","concat").contains(member.field())&&types.get(member.object()) instanceof Type.Array)return true;
         if(node instanceof AssertionExpr a)return allocated(a.value());
         if(node instanceof OptionalGuardExpr g)return allocated(g.value());
-        return false;
+        // A local that holds a fresh outer container keeps naming that same outer storage through an
+        // alias: its own element or field writes reach no committed value either, while the elements it
+        // carries are still the borrowed ones.
+        return node instanceof IdentifierExpr i&&fresh.contains(i.name())&&!aliases.containsKey(i.name())
+            &&!stateParameters.contains(i.name());
     }
     /** A declared local's initializer borrows a state value (directly, through an element access or
      *  through another borrowed local). This is a fact about the binding, never a decision. */
@@ -455,7 +479,10 @@ public final class FragmentAnalysis {
     }
     private boolean intrinsic(CallExpr call,Set<String> scope){
         if(!(call.callee() instanceof MemberAccessExpr member))return false;
-        if(member.field().equals("toSorted")&&types.get(member.object()) instanceof Type.Array)return true;
+        // Checked nonmutating array operations: `toSorted` sorts a copy and `concat` joins into a new
+        // array, so neither writes the receiver the compiler typed as an array. A same-spelled member of a
+        // declared class or of a value the checker could not type stays an ordinary, unverified call.
+        if(Set.of("toSorted","concat").contains(member.field())&&types.get(member.object()) instanceof Type.Array)return true;
         return member.field().equals("keys")&&member.object() instanceof IdentifierExpr id&&id.name().equals("Object")
             &&!scope.contains("Object")&&types.get(member) instanceof Type.Func&&types.get(call) instanceof Type.Array;
     }
@@ -478,7 +505,7 @@ public final class FragmentAnalysis {
             case LiteralExpr l->{}
             // A field read admits its receiver and the field at run time; a field of a record nothing
             // validated may be absent, so the read is a possible unwind.
-            case MemberAccessExpr m->{boolean length=m.field().equals("length")&&(types.get(m.object()) instanceof Type.Array||types.get(m.object())==Type.String.INSTANCE);String name=path(m);if(name!=null)reads.add(name);else if(!length)indirect=true;expression(m.object(),scope);if(!length)checkedRead(m.object());}
+            case MemberAccessExpr m->{boolean length=m.field().equals("length")&&(types.get(m.object()) instanceof Type.Array||types.get(m.object())==Type.String.INSTANCE);String name=path(m);if(name!=null)reads.add(readPath(m));else if(!length)indirect=true;expression(m.object(),scope);if(!length)checkedRead(m.object());}
             // An element read admits an element at a position the array may not hold, and an element
             // write admits both the position and the stored value: either one throws on a committed or
             // short array, so the access is a possible unwind wherever it appears.
@@ -511,8 +538,15 @@ public final class FragmentAnalysis {
                 if(through || name==null)indirect=true;
                 else {if(borrowedPath(name)!=null||root(name).equals("state"))borrowedWrites.add("call:"+name);calls.add(name);if(builtin)intrinsics.add(name);else unverifiedCalls.add(name);}
                 if(targets!=null){for(String value:targets){if(!value.equals(UNNAMED))calls.add(value);}}
+                // A call reads the value it is invoked on, exactly as a field access reads its receiver:
+                // `state.ns.slice().length` reads `state.ns`, and a borrowed local reads the state resource
+                // it borrows. A receiver that names no state value adds no declared read.
+                if(c.callee() instanceof MemberAccessExpr receiver){
+                    expression(receiver.object(),scope);
+                    String receiverPath=readPath(receiver.object());
+                    if(receiverPath!=null&&root(receiverPath).equals("state"))reads.add(receiverPath);
+                }
                 if(builtin&&c.callee() instanceof MemberAccessExpr member&&member.field().equals("toSorted")){
-                    expression(member.object(),scope);
                     for(var argument:c.args())comparator(argument,scope);
                 }else c.args().forEach(e->expression(e,scope));
                 leaveTry();

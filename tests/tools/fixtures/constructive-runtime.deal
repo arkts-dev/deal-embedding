@@ -214,14 +214,21 @@ async function rejection(helper: string, value: string, dependencies: string[]):
 // a checked call that can throw or a runtime check that fails leaves in place, a write at the top of a loop
 // body whose previous iteration left the local naming the state array it borrowed, a loop binding that
 // shadows a fresh local, an asserted state element and an indirect callee the summary cannot inspect stay
-// refused with their own located reasons, an undeclared state read inside an assignment is still a read,
-// while building an array this helper allocated itself is admitted, and so are the two early-exit helpers
+// refused with their own located reasons, an undeclared state read inside an assignment, in a method
+// receiver or through a local that borrows the state parameter is still a read, a nested element write
+// through a borrowed alias mutates committed state, while building an array this helper allocated itself,
+// keeping that freshness through an alias of the copy and writing the slots of a checked `concat` result
+// are admitted, and so are the two early-exit helpers
 // once what they contain can no longer skip the allocation the block ends with, and the same holds for a
 // body that always ends on its own allocation before the loop runs again.
 export async function localCopyPlan(): Promise<string> {
   let instance: screens.Instance = rejectedSource("export function probe(state: AppState): number { let own = state.menu.slice(); own[0] = {id: \"replaced\"}; let held: Record<string, unknown>[] = []; try { held = state.menu; let n = held.length; held = []; } catch(e) {} held[0] = {}; return own.length + held.length; }");
   instance.fragment.helpers = instance.fragment.helpers + " export function sorted(state: AppState): number { let keys = Object.keys(state.menu[0]); let own = state.menu.toSorted((a: Record<string, unknown>, b: Record<string, unknown>): number => 0); own[0] = {}; return keys.length + own.length; }";
-  instance.fragment.helpers = instance.fragment.helpers.replace("return own.length + held.length;", "return own.length + held.length + sorted(state);");
+  // Freshness is shallow and follows the name: an alias of a copy this helper made writes the copy's own
+  // element slots, and a checked `concat` over a state array allocates a new outer array the same way.
+  // Neither write reaches the committed record the copy carries, which the runtime item proves below.
+  instance.fragment.helpers = instance.fragment.helpers + " export function aliasCopy(state: AppState): number { let own = state.menu.slice(); let alias = own; alias[0] = {id: \"alias\"}; let merged = state.menu.concat([]); merged[0] = {id: \"merged\"}; return own.length + alias.length + merged.length; }";
+  instance.fragment.helpers = instance.fragment.helpers.replace("return own.length + held.length;", "return own.length + held.length + sorted(state) + aliasCopy(state);");
   instance.fragment.fields[0].initial = "[{id: \"original\"}]";
   let composition: screens.Composition = {screen:{title:"Copies",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[instance]},bindings:{},actions:{},connections:[]};
   let computation: composer.Computation = {instance:"gap",field:"probe",value:"probe(state)",ready:"true",reason:"\"Unavailable\"",dependencies:["f_gap_menu"]};
@@ -302,5 +309,17 @@ export async function negatives(): Promise<string> {
   results[results.length] = await rejection("","state.menu.toSorted((a: Record<string, unknown>, b: Record<string, unknown>): number => 0).length",["f_gap_menu"]);
   results[results.length] = await rejection("","state.menu.toSorted((a: Record<string, unknown>, b: Record<string, unknown>): number => Date.now()).length",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let own = state.menu.slice(); let sorted = state.menu.toSorted((a: Record<string, unknown>, b: Record<string, unknown>): number => { own = state.menu; return 0; }); own[0] = {}; return own.length; }","probe(state)",["f_gap_menu"]);
+  // A call reads the value it is invoked on, and a local that borrows the state parameter names the state
+  // value it borrows: `state.menu.slice().length` and `own.menu.length` through `let own = state` are both
+  // declared-read obligations, so each rejects with no dependency and assembles with the array declared.
+  results[results.length] = await rejection("export function probe(state: AppState): number { return state.menu.slice().length; }","probe(state)",[]);
+  results[results.length] = await rejection("export function probe(state: AppState): number { return state.menu.slice().length; }","probe(state)",["f_gap_menu"]);
+  results[results.length] = await rejection("export function probe(state: AppState): number { let own = state; return own.menu.length; }","probe(state)",[]);
+  results[results.length] = await rejection("export function probe(state: AppState): number { let own = state; return own.menu.length; }","probe(state)",["f_gap_menu"]);
+  // Shallow freshness stays shallow: an element write into a borrowed array mutates committed state, and
+  // an element of a copy still carries the committed record, so only the copy's own slots are writable.
+  results[results.length] = await rejection("export function probe(state: AppState): number { let rows: Record<string, unknown>[] = state.menu; rows[0].id = \"x\"; return rows.length; }","probe(state)",["f_gap_menu"]);
+  results[results.length] = await rejection("export function probe(state: AppState): number { let own = state.menu.slice(); let alias = own; alias[0] = {}; return own.length; }","probe(state)",["f_gap_menu"]);
+  results[results.length] = await rejection("export function probe(state: AppState): number { let merged = state.menu.concat([]); merged[0] = {}; return merged.length; }","probe(state)",["f_gap_menu"]);
   return s.encode(results);
 }
