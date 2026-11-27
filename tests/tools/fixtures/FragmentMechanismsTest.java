@@ -83,6 +83,10 @@ public final class FragmentMechanismsTest {
         if(!answered[3].equals("{\"ok\":true,\"value\":"+quote(appended)+"}"))throw new AssertionError("Line transport framed a multiline result wrongly: "+answered[3]);
         if(!answered[4].equals("{\"ok\":true,\"value\":"+quote(second)+"}"))throw new AssertionError("Line transport lost the last result: "+answered[4]);
         if(!appended.replace("\n"+nodes,"").equals(view) || !appended.contains(nodes+"} }\r\n// trailing"))throw new AssertionError("Root insertion changed original bytes: "+appended);
+        String delegated="// 😀 preserved\r\nimport * as widgets from \"./platform.dealui-pack\";\r\nexport view Panel(): View { widgets.Column() {} }\r\n// @ui-root\r\nexport view Main(): View { Panel() }\r\n// after";
+        String wrapped=FragmentRegions.appendViewNodes(delegated,"widgets.Text(text: \"Missing\")\n");
+        if(!wrapped.contains("widgets.Column() {\nPanel()\nwidgets.Text(text: \"Missing\")\n}"))throw new AssertionError("Delegated root not wrapped: "+wrapped);
+        if(!wrapped.startsWith(delegated.substring(0,delegated.indexOf("Panel() }"))) || !wrapped.endsWith(" }\r\n// after"))throw new AssertionError("Unrelated delegated source changed");
         try {FragmentRegions.appendViewNodes("export view Main(): View {}",nodes);throw new AssertionError("Unrooted view accepted");}catch(IllegalArgumentException expected) { }
         System.out.println("syntax transport: batch equals individual results, per-item failure ordering, binding-sensitive memo, both process entries and multiline line framing passed");
     }

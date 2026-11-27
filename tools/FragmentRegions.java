@@ -17,19 +17,33 @@ public final class FragmentRegions {
         var roots = module.views().stream().filter(UiModel.View::root).toList();
         if (roots.size()!=1) throw new IllegalArgumentException("Expected one root view");
         var root=roots.getFirst();
-        if (root.nodes().size()!=1 || !(root.nodes().getFirst() instanceof UiModel.Call call) || call.childBlock()==null) throw new IllegalArgumentException("Expected root container child block");
-        var span = call.childBlock();
-        int offset=0;
-        for (int line=1;line<span.endLine();line++) {
-            int next=source.indexOf('\n',offset);
-            if (next<0) throw new IllegalArgumentException("Invalid root view range");
-            offset=next+1;
+        if (root.nodes().size()!=1 || !(root.nodes().getFirst() instanceof UiModel.Call call)) throw new IllegalArgumentException("Expected one root view call");
+        // Composer may delegate its root to a fragment view. Add a sibling notice in a new
+        // container rather than treating that valid call as an absent child block.
+        if (call.childBlock()==null) {
+            String alias=module.imports().stream().filter(i -> i.specifier().equals("./platform.dealui-pack"))
+                    .map(UiModel.Import::alias).findFirst().orElseThrow(() -> new IllegalArgumentException("Missing UI pack import"));
+            int start=offset(source,call.span().line(),call.span().column());
+            int end=offset(source,call.span().endLine(),call.span().endColumn())+1;
+            String result=source.substring(0,start)+alias+".Column() {\n"+source.substring(start,end)+"\n"+nodes+"}\n"+source.substring(end);
+            UiParser.parseViews(Path.of("experience.dealui"),result);
+            return result;
         }
-        offset+=span.endColumn()-1;
+        var span = call.childBlock();
+        int offset=offset(source,span.endLine(),span.endColumn());
         if (offset>=source.length() || source.charAt(offset)!='}') throw new IllegalArgumentException("Invalid root view terminator");
         String result=source.substring(0,offset)+"\n"+nodes+source.substring(offset);
         UiParser.parseViews(Path.of("experience.dealui"),result);
         return result;
+    }
+    private static int offset(String source, int line, int column) {
+        int offset=0;
+        for(int current=1;current<line;current++) {
+            int next=source.indexOf('\n',offset);
+            if(next<0)throw new IllegalArgumentException("Invalid view range");
+            offset=next+1;
+        }
+        return offset+column-1;
     }
     private static void viewElements(UiModel.Node node, List<String> all, List<String> top, boolean direct) {
         switch (node) {
