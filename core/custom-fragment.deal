@@ -4,6 +4,10 @@ import * as syntax from "embedding/fragment-syntax";
 export class Regions { classes: string; fields: string; functions: string; view: string; }
 export class Parsed { accepted: boolean; regions: Regions; diagnostics: string; }
 function empty(): Regions { return {classes:"",fields:"",functions:"",view:""}; }
+// The transport shape and view grammar, not an application example or a recovery strategy.
+export function responseContract(): string {
+  return "RESPONSE FORMAT\nReturn only <classes>...</classes><fields>...</fields><functions>...</functions><view>...</view>, each once. No Markdown fences, preamble or trailing commentary. Only view must be nonempty.\nThe view region uses Deal UI declarations: import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Name(state: app.AppState): View { ... }. Inside the view, components use ui.Component(prop: expression) { children }, with When(condition) { ... } Else { ... } for branches. This is not JSX, an arrow or a DEAL function returning components.\nOnly the fields region uses name: Type = expression; composer notation. Class fields in classes use name: Type; with values supplied at construction sites. Implement the original task, not this grammar notation.";
+}
 export function parse(response: string): Parsed {
   let result: Regions = empty(); let names: string[] = ["classes","fields","functions","view"];
   let consumed: string = response;
@@ -24,7 +28,8 @@ export function parse(response: string): Parsed {
       consumed = starts[0]+ends[1];
     }
   }
-  if (result.view.trim() === "" || consumed.trim() !== "") { return {accepted:false,regions:empty(),diagnostics:"Expected only response regions and a nonempty view"}; }
+  if (consumed.trim() !== "") { return {accepted:false,regions:empty(),diagnostics:"Unexpected text outside response regions. Remove Markdown fences, preamble and trailing commentary; return only the four regions."}; }
+  if (result.view.trim() === "") { return {accepted:false,regions:empty(),diagnostics:"Empty view region. Supply one exported Deal UI view over AppState inside <view>...</view>."}; }
   return {accepted:true,regions:result,diagnostics:""};
 }
 export async function describe(regions: Regions): Promise<string> {
