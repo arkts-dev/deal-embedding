@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Host-configured containment and deadlines of spec v0.8 "Execution and provider workflows".
 
-The item compiles the production ``ExecutionLimits`` with its fixture and runs the bound matrix on a
-JDK, then asserts the production call sites that have to consume those bounds instead of an adapter
-literal. It needs Kotlin (``KOTLIN_HOME``, default ``/snap/kotlin/current``) and a JDK ``java``.
+The item compiles the production ``ExecutionLimits`` and the production on-device inference wait with
+their fixture and runs the bound matrix on a JDK, then asserts the production call sites that have to
+consume those bounds instead of an adapter literal. It needs Kotlin (``KOTLIN_HOME``, default
+``/snap/kotlin/current``) and a JDK ``java``.
 """
 import importlib.util
 import os
@@ -17,17 +18,23 @@ import unittest
 root = pathlib.Path(__file__).resolve().parents[2]
 kotlin = pathlib.Path(os.environ.get('KOTLIN_HOME', '/snap/kotlin/current'))
 limits_source = root / 'android/src/ExecutionLimits.kt'
+wait_source = root / 'android/src/discovery/InferenceWait.kt'
+failure_source = root / 'android/src/ProtocolFailure.kt'
 fixture = root / 'tests/tools/fixtures/ResourceBoundsTest.kt'
+nano_source = root / 'android/src/discovery/NanoDiscovery.kt'
 out = root / 'build/resource-bounds'
 # A deadline numeral inside an adapter is the defect itself, however it is spelled.
 DEADLINE_NUMERAL = re.compile(r'\b5_?000L?\b')
+# A wait that decides its own deadline carries one as its own argument; the configured wait takes none.
+WAIT_NUMERAL = re.compile(r'await\((?:[^()]|\([^()]*\))*,\s*\d')
 
 
 def compile_and_run():
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
+    sources = [limits_source, failure_source, wait_source, fixture]
     build = subprocess.run([str(kotlin / 'bin/kotlinc'), '-jvm-target', '21', '-no-reflect',
-                            '-d', str(out), str(limits_source), str(fixture)],
+                            '-d', str(out)] + [str(source) for source in sources],
                            capture_output=True, text=True)
     if build.returncode != 0:
         raise AssertionError('the bounds fixture did not compile: ' + build.stderr.strip())
@@ -208,6 +215,29 @@ class ProductionCallSiteTest(unittest.TestCase):
         embedding = self.read('android/src/Embedding.kt')
         self.assertTrue('EmbeddingLog(this.context,executionLimits)' in embedding, 'the embedding must configure the logger it issues per request')
         self.assertTrue('EmbeddingLog.traced(context,trace,executionLimits)' in embedding, 'the embedding must configure the trace logger')
+
+    def test_the_on_device_inference_wait_is_the_configured_bound(self):
+        # The local discovery inference holds a discovery lane thread while AICore answers, so its one
+        # wait is host configuration like every other bound: both calls take it and neither carries a
+        # literal. The wait mechanism itself is compiled and executed by this item's other half.
+        wait = self.read('android/src/discovery/InferenceWait.kt')
+        self.assertTrue('limits.inferenceTimeoutMs' in wait, 'the on-device wait must read the configured inference bound')
+        self.assertTrue('TimeUnit.MILLISECONDS' in wait, 'the configured inference bound must be consumed as a millisecond deadline')
+        self.assertNotIn('TimeUnit.SECONDS', wait, 'the on-device wait must not decide a seconds deadline of its own')
+        nano = self.read('android/src/discovery/NanoDiscovery.kt')
+        self.assertTrue('awaitInference(limits,future)' in nano, 'the on-device inference wait must consume the configured bound')
+        # Both local inference calls run through that one wait, so neither decides a deadline of its own.
+        self.assertTrue('check(await(version,client.checkStatus())' in nano, 'the on-device status check must wait under the configured bound')
+        self.assertTrue('await(version,client.generateContent(request))' in nano, 'the on-device generation call must wait under the configured bound')
+        self.assertIsNone(WAIT_NUMERAL.search(nano_source.read_text()), 'the on-device waits must not carry an adapter literal deadline')
+        discovery = self.read('android/src/discovery/Discovery.kt')
+        self.assertTrue('NanoDiscovery(context.applicationContext,api.resourceLimits)' in discovery, 'the local discovery inference must take the host-configured block')
+        # Exhaustion keeps its own operational code: the classifier answers a ProtocolFailure with the
+        # code it carries before any branch that could read the failure as a rejected reply.
+        own_code = discovery.find('errorisProtocolFailure->error.code')
+        rejected_reply = discovery.find('errorisIllegalArgumentException->"INVALID_REPLY"')
+        self.assertGreaterEqual(own_code, 0, 'the discovery evidence no longer keeps a classified failure code')
+        self.assertLess(own_code, rejected_reply, 'an on-device exhaustion must keep its own operational code')
 
     def test_the_block_has_one_owner_and_stays_host_configuration(self):
         config = self.read('android/src/EmbeddingConfig.kt')

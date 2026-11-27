@@ -72,7 +72,7 @@ class DiscoverySuggestion internal constructor(
 class Discovery private constructor(private val api: ApplicationProtocol, private val inference: DiscoveryInference, private val context: Context, private val catalogue: () -> List<CapabilityContract>) : AutoCloseable {
     /** Null selects local inference. Remote selection is explicit native bootstrap configuration. */
     internal constructor(context: Context, api: ApplicationProtocol, gateway: GenerationGatewayConfig? = null) : this(api,
-        if (gateway == null) NanoDiscovery(context.applicationContext) else GatewayDiscovery(gateway), context.applicationContext, { api.refresh() })
+        if (gateway == null) NanoDiscovery(context.applicationContext, api.resourceLimits) else GatewayDiscovery(gateway), context.applicationContext, { api.refresh() })
     private val policy = DiscoveryPolicy(context, api.resourceLimits)
     private val worker = Executors.newSingleThreadExecutor()
     private var revision = 0L

@@ -345,6 +345,14 @@ SEAMS = [
      'new': 'now + 5000',
      'expect': 'the provider deadline must not be an adapter literal',
      'command': ['python3', 'tests/tools/test-resource-bounds.py', '--call-sites']},
+    # AC-11 on the on-device path: the local discovery inference takes its one wait from the
+    # host-configured block; an adapter that decides its own deadline again is the defect this control
+    # reintroduces, and the item's call-site half is what observes it.
+    {'id': 'inference-bound', 'family': 'provider-invocation', 'path': 'android/src/discovery/NanoDiscovery.kt',
+     'old': 'awaitInference(limits, future)',
+     'new': 'future.get(90, TimeUnit.SECONDS)',
+     'expect': 'the on-device inference wait must consume the configured bound',
+     'command': ['python3', 'tests/tools/test-resource-bounds.py', '--call-sites']},
     # A provider failure answers the invocation that issued the call: both terminal callbacks correlate their
     # reply with the call this lane issued and still holds, so a callback that answered some other call could
     # retire it. Dropping that correlation is the defect this control observes.
