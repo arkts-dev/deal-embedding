@@ -73,11 +73,14 @@ public final class FragmentSyntax {
         String type(TypeNode node){return switch(node){
             case NamedType t->name(t.name());
             case QualifiedType t->name(t.moduleName())+"."+name(t.typeName());
-            case ArrayType t->t.readonly()?"readonly ("+type(t.elementType())+")[]":(t.elementType() instanceof ArrayType inner && inner.readonly()?"("+type(t.elementType())+")[]":type(t.elementType())+"[]");
+            case ArrayType t->t.readonly()?"readonly ("+type(t.elementType())+")[]":element(t.elementType())+"[]";
             case NullableType t->"("+type(t.innerType())+(t.undefinedMember()?" | undefined)":" | null)");
             case FunctionType t->"("+t.params().stream().map(p->name(p.name())+":"+type(p.type())).collect(Collectors.joining(","))+") => "+result(t.returnType(),t.isAsync());
         };}
         String result(TypeNode type, boolean async){return async?"Promise<"+type(type)+">":type(type);}
+        /** An element type that is not atomic syntax: without the group the brackets would attach to a
+         *  function's result, and a nested readonly keyword to the outer array. */
+        String element(TypeNode type){return type instanceof FunctionType || type instanceof ArrayType inner && inner.readonly()?"("+type(type)+")":type(type);}
         String parameters(List<Parameter> params){return params.stream().map(p->name(p.name())+(p.type()==null?"":":"+type(p.type()))).collect(Collectors.joining(","));}
         String statement(StatementNode node){return switch(node){
             case ExportDeclaration e->"export "+statement(e.declaration());

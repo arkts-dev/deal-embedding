@@ -72,7 +72,17 @@ public final class FragmentAnalysis {
     }
     /** Compiler types are evidence for intrinsic operations, never inferred from a method spelling. */
     private Map<ExpressionNode,Type> types=Map.of();
-    private static Map<ExpressionNode,Type> checkedTypes(ProgramNode program){
+    /** The AppState declaration the composition owns and the fragment therefore does not declare: the
+     *  issued field types of the owner, spelled exactly as the emitted composition declares them. */
+    static String appStateDeclaration(Map<String,String> stateTypes){
+        StringBuilder declaration=new StringBuilder("class AppState {");
+        for(var field:stateTypes.entrySet())declaration.append(field.getKey()).append(": ").append(field.getValue()).append("; ");
+        return declaration.append('}').toString();
+    }
+    /** The compiler's type of every expression of these declarations and helpers. A fragment can name an
+     *  external module this pass cannot resolve; those expressions stay unproven, because final project
+     *  compilation still checks the complete program before execution. */
+    static Map<ExpressionNode,Type> checkedTypes(ProgramNode program){
         var resolver=new NameResolver("fragment.deal",new deal.checker.ModuleResolver(){
             public Map<String,Type> resolveModule(String module,String from,Set<String> active){return Map.of();}
             public deal.checker.Symbol.ClassSymbol resolveClassSymbol(String name,String module,String from){return null;}
@@ -96,7 +106,7 @@ public final class FragmentAnalysis {
     public static Map<String,Object> functions(String source,Map<String,String> stateTypes){
         var original=FragmentSyntax.parse(source);
         boolean hasState=original.statements().stream().map(FragmentAnalysis::unwrap).anyMatch(s->s instanceof ClassDeclaration c&&c.name().equals("AppState"));
-        if(!hasState&&!stateTypes.isEmpty())source+="\nclass AppState {"+stateTypes.entrySet().stream().map(e->e.getKey()+": "+e.getValue()+";").collect(java.util.stream.Collectors.joining())+"}\n";
+        if(!hasState&&!stateTypes.isEmpty())source+="\n"+appStateDeclaration(stateTypes)+"\n";
         var program=FragmentSyntax.parse(source);var types=checkedTypes(program);
         Map<String,Object> result=new LinkedHashMap<>();
         for(var statement:program.statements())if(unwrap(statement) instanceof FunctionDeclaration f){
@@ -109,8 +119,7 @@ public final class FragmentAnalysis {
     }
     public static Map<String,Object> expression(String source){return expression(source,Map.of());}
     public static Map<String,Object> expression(String source,Map<String,String> stateTypes){
-        String fields=stateTypes.entrySet().stream().map(e->e.getKey()+": "+e.getValue()+";").collect(java.util.stream.Collectors.joining());
-        var program=FragmentSyntax.parse("class AppState {"+fields+"} function expression(state: AppState): unknown { return "+source+"; }");
+        var program=FragmentSyntax.parse(appStateDeclaration(stateTypes)+" function expression(state: AppState): unknown { return "+source+"; }");
         var function=(FunctionDeclaration)program.statements().getLast();
         var analysis=new FragmentAnalysis();analysis.types=checkedTypes(program);analysis.stateParameters.add("state");
         analysis.expression(((ReturnStatement)function.body().statements().getFirst()).expr().orElseThrow(),new HashSet<>(Set.of("state")));

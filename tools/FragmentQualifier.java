@@ -1,4 +1,5 @@
 import deal.ast.*;
+import deal.types.Type;
 import deal.ui.UiModel;
 import deal.ui.UiParser;
 import java.nio.file.Path;
@@ -18,6 +19,10 @@ public final class FragmentQualifier {
     private final List<String> preserved = new ArrayList<>();
     private final Set<String> writable = new HashSet<>();
     private final Set<String> unissued = new LinkedHashSet<>();
+    /** The compiler's type of every expression of the checked fragment: an AppState member is read from
+     *  the resolved receiver type, so an alias, a conditional and a container operation name the same
+     *  owner field a declared annotation does. */
+    private Map<ExpressionNode,Type> compilerTypes = Map.of();
     /** Root views the fragment declares: reported as a fact, never rejected here. */
     private final List<String> roots = new ArrayList<>();
     /** Action names the fragment view binds; a handler no view, effect or composite reaches rejects. */
@@ -41,6 +46,7 @@ public final class FragmentQualifier {
         });
         var first = FragmentSyntax.parse(declarations);
         var second = FragmentSyntax.parse(helpers);
+        printer.compilerTypes = FragmentAnalysis.checkedTypes(checkedProgram(first,second,stateTypes));
         for (var program : List.of(first,second)) for (var statement : program.statements()) {
             StatementNode node = unwrap(statement);
             if (node instanceof ClassDeclaration c) printer.classes.put(c.name(),c);
@@ -59,8 +65,16 @@ public final class FragmentQualifier {
         var printer = new FragmentQualifier(names,fields);
         stateTypes.forEach((key,value) -> printer.stateTypes.put(key,parseType(value)));
         var scope = new LinkedHashMap<String,TypeNode>(); variables.forEach((key,value) -> scope.put(key,parseType(value)));
-        var declaration = (VariableDeclaration)FragmentSyntax.parse("let value = " + source + ";").statements().getFirst();
-        printer.source = "let value = " + source + ";";
+        // The expected type and the caller's bindings are declared beside the expression, so the evidence
+        // pass resolves the receiver of a contextual parameter exactly as the emitted declaration does.
+        StringBuilder program = new StringBuilder();
+        if (!stateTypes.isEmpty()) program.append(FragmentAnalysis.appStateDeclaration(stateTypes)).append('\n');
+        variables.forEach((name,type) -> program.append("let ").append(name).append(": ").append(type).append(" = null;\n"));
+        program.append("let value: ").append(expected).append(" = ").append(source).append(";\n");
+        var parsed = FragmentSyntax.parse(program.toString());
+        var declaration = (VariableDeclaration)parsed.statements().getLast();
+        printer.source = program.toString();
+        printer.compilerTypes = FragmentAnalysis.checkedTypes(parsed);
         return printer.expression(declaration.initializer(),scope,parseType(expected));
     }
     public static String qualifiedType(String value, Map<String,String> names) {
@@ -70,6 +84,25 @@ public final class FragmentQualifier {
         return ((VariableDeclaration)FragmentSyntax.parse("let value: " + value + " = null;").statements().getFirst()).typeAnnotation().orElseThrow();
     }
     private static StatementNode unwrap(StatementNode node) { return node instanceof ExportDeclaration e ? e.declaration() : node; }
+    /** The program the compiler's evidence pass reads: the fragment's own declarations and helpers plus,
+     *  when the fragment does not declare it, the AppState the composition owns. Every statement is the
+     *  authored node itself, so each printed expression keeps the type resolved for it here. */
+    private static ProgramNode checkedProgram(ProgramNode declarations, ProgramNode helpers, Map<String,String> stateTypes) {
+        List<StatementNode> statements = new ArrayList<>(declarations.statements());
+        statements.addAll(helpers.statements());
+        boolean declared = statements.stream().anyMatch(statement -> unwrap(statement) instanceof ClassDeclaration owner && owner.name().equals("AppState"));
+        if (!declared && !stateTypes.isEmpty()) statements.add((ClassDeclaration)FragmentSyntax.parse(FragmentAnalysis.appStateDeclaration(stateTypes)).statements().getFirst());
+        return new ProgramNode(declarations.span(),statements);
+    }
+    /** Whether a member is read from the composition's AppState: the compiler's type of the value it is
+     *  read from decides, whichever way that value was reached. A receiver the evidence pass left
+     *  untyped keeps the declared shape, which is all the fragment's own syntax can still prove. */
+    private boolean appState(ExpressionNode receiver, Map<String,TypeNode> scope) {
+        Type type = compilerTypes.get(receiver);
+        while (type instanceof Type.Nullable nullable) type = nullable.inner();
+        if (type instanceof Type.Class owner) return owner.name().equals("AppState");
+        return state(resolved(receiver,scope));
+    }
     private String name(String name) { return names.getOrDefault(name,name); }
     private static TypeNode unnull(TypeNode type) { while(type instanceof NullableType nullable) type = nullable.innerType(); return type; }
     private static boolean state(TypeNode type) { return unnull(type) instanceof NamedType n && n.name().equals("AppState"); }
@@ -78,12 +111,17 @@ public final class FragmentQualifier {
         return switch(type) {
             case NamedType n -> name(n.name());
             case QualifiedType q -> name(q.moduleName()) + "." + (view && !q.typeName().equals("AppState") ? name(q.typeName()) : q.typeName());
-            case ArrayType a -> a.readonly() ? "readonly (" + type(a.elementType(),view) + ")[]" : (a.elementType() instanceof ArrayType inner && inner.readonly() ? "(" + type(a.elementType(),view) + ")[]" : type(a.elementType(),view) + "[]");
+            case ArrayType a -> a.readonly() ? "readonly (" + type(a.elementType(),view) + ")[]" : element(a.elementType(),view) + "[]";
             case NullableType n -> "(" + type(n.innerType(),view) + (n.undefinedMember() ? " | undefined)" : " | null)");
             case FunctionType f -> "(" + f.params().stream().map(p -> p.name()+": "+type(p.type(),view)).collect(Collectors.joining(", ")) + ") => " + (f.isAsync() ? "Promise<" + type(f.returnType(),view) + ">" : type(f.returnType(),view));
         };
     }
     private String result(TypeNode type, boolean async) { return async ? "Promise<" + type(type) + ">" : type(type); }
+    /** An element type that is not atomic syntax: without the group the brackets would attach to a
+     *  function's result, and a nested readonly keyword to the outer array. */
+    private String element(TypeNode type, boolean view) {
+        return type instanceof FunctionType || type instanceof ArrayType inner && inner.readonly() ? "(" + type(type,view) + ")" : type(type,view);
+    }
     private String parameters(List<Parameter> parameters) {
         return parameters.stream().map(p -> p.name() + (p.type()==null ? "" : ": " + type(p.type()))).collect(Collectors.joining(", "));
     }
@@ -159,7 +197,7 @@ public final class FragmentQualifier {
                 case LiteralValue.BooleanLiteral b -> Boolean.toString(b.value());
                 case LiteralValue.NullLiteral n -> "null";
             };
-            case MemberAccessExpr m -> expression(m.object(),scope,null) + (m.object() instanceof OptionalGuardExpr ? "?." : ".") + (state(resolved(m.object(),scope)) ? stateField(m.field()) : m.field());
+            case MemberAccessExpr m -> expression(m.object(),scope,null) + (m.object() instanceof OptionalGuardExpr ? "?." : ".") + (appState(m.object(),scope) ? stateField(m.field()) : m.field());
             case IndexExpr i -> expression(i.array(),scope,null) + (i.array() instanceof OptionalGuardExpr ? "?.[" : "[") + expression(i.index(),scope,null) + "]";
             case AssertionExpr a -> "(" + expression(a.value(),scope,a.target()) + " as " + type(a.target()) + ")";
             case InstanceofExpr i -> "(" + expression(i.value(),scope,null) + " instanceof " + type(i.target()) + ")";
@@ -214,7 +252,7 @@ public final class FragmentQualifier {
                 }
                 yield (f.isAsync()?"async ":"") + "function(" + parameters(f.params()) + "): " + result(f.returnType(),f.isAsync()) + " " + block(f.body(),local,f.returnType(),0);
             }
-            case HasExpr h -> "Object.hasOwn(" + expression(h.object(),scope,null) + ", " + (h.key() instanceof LiteralExpr l && l.value() instanceof LiteralValue.StringLiteral text && state(resolved(h.object(),scope)) ? quote(stateField(text.value())) : expression(h.key(),scope,null)) + ")";
+            case HasExpr h -> "Object.hasOwn(" + expression(h.object(),scope,null) + ", " + (h.key() instanceof LiteralExpr l && l.value() instanceof LiteralValue.StringLiteral text && appState(h.object(),scope) ? quote(stateField(text.value())) : expression(h.key(),scope,null)) + ")";
             case TemplateLiteralExpr t -> {
                 List<String> pieces = t.parts().stream().map(e -> "${"+expression(e,scope,null)+"}").toList();
                 yield "`" + String.join("",pieces) + "`";

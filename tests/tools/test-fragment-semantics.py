@@ -17,13 +17,21 @@ classes = stage / 'classes'
 classes.mkdir(exist_ok=True)
 run(['javac', '--release', '21', '-cp', str(compiler), '-d', str(classes),
                 str(root / 'tools/FragmentSyntax.java'), str(root / 'tools/FragmentQualifier.java'),
+                str(root / 'tools/FragmentAnalysis.java'),
                 str(root / 'tests/tools/fixtures/FragmentSemanticsTest.java')], check=True)
 source = stage / 'src'
 run(['java', '-cp', str(classes) + ':' + str(compiler), 'FragmentSemanticsTest', str(source)], check=True)
 (stage / 'deal.json').write_text(json.dumps({'languageVersion': '1.6', 'backend': 'js', 'moduleRoots': ['src']}))
 for case, expected in [('templates', 'value 4  `:outer inner 3 😀:'),
                        ('updates', '😀 1:1:3:3:1:10:2:11:24:9:value 4'),
-                       ('inferred', '3:1:3:row:2:true')]:
+                       ('inferred', '3:1:3:row:2:true'),
+                       # An array of functions keeps its grouping in both printers, so the element type is
+                       # not reprinted as a function whose result is an array.
+                       ('grouping', '3:4:2'),
+                       # AppState receivers reached through a conditional alias, a direct conditional and a
+                       # container operation name the same owner field as a typed or indexed read, while a
+                       # record field of another class keeps its authored name.
+                       ('receivers', '1:1:1:1:1:15')]:
     results = {}
     for variant in ['original', 'syntax', 'qualified']:
         name = case + '_' + variant
@@ -35,4 +43,4 @@ for case, expected in [('templates', 'value 4  `:outer inner 3 😀:'),
             str(output / (name + '.js'))], capture_output=True, text=True, check=True).stdout
     assert len(set(results.values())) == 1, results
     assert json.loads(results['original']) == expected, results
-print('fragment semantics: templates, updates, stable loop refinements, unknown-context literals and imported push; original == structural printer == contextual qualifier')
+print('fragment semantics: templates, updates, stable loop refinements, unknown-context literals and imported push, function-array grouping, and contextual receivers through conditional aliases, direct conditionals and container operations; original == structural printer == contextual qualifier')

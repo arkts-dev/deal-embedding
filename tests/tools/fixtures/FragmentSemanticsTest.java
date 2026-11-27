@@ -51,21 +51,73 @@ export function run(): string {
   return `${visits}:${empty.length}:${mixed.length}:${rows[0].id as string}:${length}:${rejected ? "true" : "false"}`;
 }
 """;
+        String grouping="""
+export function run(): string {
+  let handlers: ((x: number) => number)[] = [(x: number): number => x + 1, (x: number): number => x * 2];
+  let readonlyHandlers: readonly ((x: number) => number)[] = handlers;
+  let first: (x: number) => number = handlers[0]; let second: (x: number) => number = readonlyHandlers[1];
+  return `${first(2)}:${second(2)}:${readonlyHandlers.length}`;
+}
+""";
+        String receivers="""
+export class Row { ns: number; other: number; }
+export function run(): string {
+  let direct: AppState = {ns: 1};
+  let rows: AppState[] = [direct, direct];
+  let flag: boolean = true;
+  let alias = flag ? direct : direct;
+  let fromAlias: number = alias.ns;
+  let fromChoice: number = (flag ? direct : direct).ns;
+  let fromSlice: number = rows.slice()[0].ns;
+  let fromIndex: number = rows[0].ns;
+  let typed: AppState = direct;
+  let fromTyped: number = typed.ns;
+  let row: Row = {ns: 7, other: 8};
+  let unrelated: number = row.ns + row.other;
+  return `${fromAlias}:${fromChoice}:${fromSlice}:${fromIndex}:${fromTyped}:${unrelated}`;
+}
+""";
         Files.writeString(output.resolve("append.deal"),"export function add(values: number[]): number { return values.push(2); }\n");
-        emit(output,"templates",templates);
-        emit(output,"updates",updates);
-        emit(output,"inferred",inferred);
+        emit(output,"templates","",templates,Map.of());
+        emit(output,"updates","export class AppState { value: number; }\n",updates,Map.of("value","qualified_value"));
+        emit(output,"inferred","",inferred,Map.of());
+        emit(output,"grouping","",grouping,Map.of());
+        emit(output,"receivers","export class AppState { ns: number; }\n",receivers,Map.of("ns","qualified_ns"));
     }
-    private static void emit(Path output,String name,String source) throws Exception {
+    /** The exact syntax facts both printers must keep, independent of the layout they choose. */
+    private static String compact(String source) { return source.replaceAll("\\s+",""); }
+    private static void emit(Path output,String name,String declarations,String source,Map<String,String> fields) throws Exception {
         source+="\nexport function noop(value: number): void { return; }\nexport function main(): void { return; }\n";
-        String declarations=name.equals("updates")?"export class AppState { value: number; }\n":"";
         String view="import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Text(text:\"probe\") }";
-        Map<String,String> fields=Map.of("value","qualified_value");
-        var qualified=FragmentQualifier.qualify("",source,view,Map.of(),fields,Map.of("value","number"));
-        // AppState is composer-owned; qualify only its issued fields in the test declaration.
+        // AppState is composer-owned; every issued field of a case is a number the qualifier renames.
+        Map<String,String> types=new TreeMap<>(); fields.keySet().forEach(field -> types.put(field,"number"));
+        var qualified=FragmentQualifier.qualify("",source,view,Map.of(),fields,types);
+        String renamed=declarations;
+        for(var entry:fields.entrySet())renamed=renamed.replace(entry.getKey()+": number",entry.getValue()+": number");
+        String qualifiedSource=(String)qualified.get("helpers"),syntaxSource=FragmentSyntax.qualify(declarations+source,Map.of());
         Files.writeString(output.resolve(name+"_original.deal"),declarations+source);
-        Files.writeString(output.resolve(name+"_syntax.deal"),FragmentSyntax.qualify(declarations+source,Map.of()));
-        Files.writeString(output.resolve(name+"_qualified.deal"),(name.equals("inferred")?"import * as append from \"./append\";\n":"")+declarations.replace("value: number","qualified_value: number")+qualified.get("helpers"));
+        Files.writeString(output.resolve(name+"_syntax.deal"),syntaxSource);
+        Files.writeString(output.resolve(name+"_qualified.deal"),(name.equals("inferred")?"import * as append from \"./append\";\n":"")+renamed+qualifiedSource);
+        if(name.equals("grouping")) {
+            // An array of functions keeps its grouping: without it the brackets attach to the function's
+            // result, so `((x: number) => number)[]` would print as a function returning `number[]`.
+            for(String printed:List.of(syntaxSource,qualifiedSource)) {
+                if(!compact(printed).contains("handlers:((x:number)=>number)[]"))throw new AssertionError("Lost function array grouping: "+printed);
+                if(!compact(printed).contains("readonly((x:number)=>number)[]"))throw new AssertionError("Lost readonly function array grouping: "+printed);
+            }
+        }
+        if(name.equals("receivers")) {
+            // Every AppState receiver is rewritten, whichever way the value was reached.
+            for(String expected:List.of("alias.qualified_ns","(flag ? direct : direct).qualified_ns","rows.slice()[0.0].qualified_ns","rows[0.0].qualified_ns","typed.qualified_ns","row.ns + row.other"))
+                if(!compact(qualifiedSource).contains(compact(expected)))throw new AssertionError("Missed AppState receiver: "+expected+"\n"+qualifiedSource);
+            // A record field of another class keeps its authored identity.
+            if(qualifiedSource.contains("row.qualified_ns")||qualifiedSource.contains("row.qualified_other"))throw new AssertionError("Retagged a foreign record field: "+qualifiedSource);
+            // The same receivers through the initializer-entry point.
+            String conditional=FragmentQualifier.expression("(flag ? state : state).ns",Map.of(),fields,types,"number",Map.of("flag","boolean","state","AppState"));
+            if(!compact(conditional).contains("(flag?state:state).qualified_ns"))throw new AssertionError("Missed conditional receiver: "+conditional);
+            String sliced=FragmentQualifier.expression("rows.slice()[0].ns",Map.of(),fields,Map.of("ns","number","rows","AppState[]"),"number",Map.of("rows","AppState[]"));
+            if(!compact(sliced).contains("rows.slice()[0.0].qualified_ns"))throw new AssertionError("Missed container receiver: "+sliced);
+        }
         if(name.equals("updates")) {
             String expression=FragmentQualifier.expression("(state): number => state.value",Map.of(),fields,Map.of("value","number"),"(state: AppState) => number",Map.of());
             if(!expression.contains("state.qualified_value"))throw new AssertionError(expression);
