@@ -1,16 +1,36 @@
 import * as s from "./construction-schema";
 import * as data from "embedding/policy-data";
 import * as identity from "embedding/construction-identity";
+// The internal draft is the response region set itself, so its type is the region parser's own: a
+// second same-named declaration would be a distinct nominal class in DEAL v1.6.
+import * as fragments from "./custom-fragment";
 
 export class Source { readonly deal: string; readonly dealui: string; }
 export class Revision { readonly revision: string; readonly digest: string; readonly source: Source; }
 export class Edit { readonly file: string; readonly search: string; readonly replace: string; readonly start: number; readonly end: number; }
 export class Applied { accepted: boolean; current: Revision; diagnostics: string; }
+// An internal draft is the four response regions before assembly, so its edits name regions and its
+// digest binds them in the issued order (docs/spec-v0.8.md "Source edits").
+export class RegionRevision { readonly revision: string; readonly digest: string; readonly regions: fragments.Regions; }
+export class RegionApplied { accepted: boolean; current: RegionRevision; diagnostics: string; }
 class WireEdit { file:string; search:string; replace:string; }
 class EditRequest { revision:string; digest:string; edits:WireEdit[]; }
 export async function issue(source: Source): Promise<Revision> {
   let encoded: string = s.encode({deal:source.deal,dealui:source.dealui});
   return {revision:await identity.issue(),digest:await data.sha256(encoded),source:{deal:source.deal,dealui:source.dealui}};
+}
+function serialized(regions: fragments.Regions): string {
+  return s.encode({classes:regions.classes,fields:regions.fields,functions:regions.functions,view:regions.view});
+}
+export async function issueRegions(regions: fragments.Regions): Promise<RegionRevision> {
+  let encoded: string = serialized(regions);
+  return {revision:await identity.issue(),digest:await data.sha256(encoded),regions:{classes:regions.classes,fields:regions.fields,functions:regions.functions,view:regions.view}};
+}
+function region(regions: fragments.Regions, name: string): string {
+  if (name === "classes") { return regions.classes; }
+  if (name === "fields") { return regions.fields; }
+  if (name === "functions") { return regions.functions; }
+  return regions.view;
 }
 function match(source: string, search: string): number {
   if (search.length === 0) { s.reject("Empty edit search"); }
@@ -56,9 +76,38 @@ export async function apply(current: Revision, response: string): Promise<Applie
   // Identity/hash failures are operational; they never authorize another model edit.
   return {accepted:true,current:await issue(next as Source),diagnostics:""};
 }
+export async function applyRegions(current: RegionRevision, response: string): Promise<RegionApplied> {
+  let next: fragments.Regions | null = null;
+  try {
+    const raw: EditRequest = JSON.parse(response);
+    if (raw.revision !== current.revision || raw.digest !== current.digest) { s.reject("Unissued source revision or digest"); }
+    if (raw.edits.length === 0) { s.reject("Empty source edit set"); }
+    const names: string[] = ["classes","fields","functions","view"];
+    let edits: Edit[] = [];
+    for (let value of raw.edits) {
+      let file: string = s.oneOf(value.file,names); const search = value.search;
+      let start: number = match(region(current.regions,file),search);
+      let edit: Edit = {file:file,search:search,replace:s.text(value.replace),start:start,end:start+search.length};
+      for (let prior of edits) { if (prior.file === edit.file && edit.start < prior.end && prior.start < edit.end) { s.reject("Overlapping source edits"); } }
+      edits[edits.length] = edit;
+    }
+    next = {classes:edited(current.regions.classes,"classes",edits),fields:edited(current.regions.fields,"fields",edits),functions:edited(current.regions.functions,"functions",edits),view:edited(current.regions.view,"view",edits)};
+  } catch (unknownError) {
+    let error: Error = unknownError as Error;
+    if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
+    return {accepted:false,current:current,diagnostics:error.message};
+  }
+  return {accepted:true,current:await issueRegions(next as fragments.Regions),diagnostics:""};
+}
 // Rejection changes feedback, never the issued pair. Keep the original repair goal distinct from
 // exact applier feedback so retries cannot repeat a format/search failure without seeing its cause.
+function rejection(goal: string, diagnostics: string): string {
+  return "REPAIR GOAL\n"+goal+"\nEDIT REJECTED (source/revision unchanged)\n"+diagnostics;
+}
 export function rejectedFeedback(goal: string, applied: Applied): string {
-  return "REPAIR GOAL\n"+goal+"\nEDIT REJECTED (source/revision unchanged)\n"+applied.diagnostics;
+  return rejection(goal,applied.diagnostics);
+}
+export function rejectedRegionFeedback(goal: string, applied: RegionApplied): string {
+  return rejection(goal,applied.diagnostics);
 }
 export function main(): void { return; }
