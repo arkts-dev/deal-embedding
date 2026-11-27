@@ -266,6 +266,18 @@ globalThis.validateRendererValues = (function () {
     for (const child of childrenOf(node)) walk(childNode(name, child), card, counters, pack);
   }
 
+  /**
+   * The shapes one chart picture draws: the bar painter draws one bar per point and the line painter
+   * one path per nonempty series, so a point total is never the shape count of a long line chart.
+   */
+  function chartShapes(values) {
+    const points = (arrayValue(values, 'series') || []).length;
+    const second = (arrayValue(values, 'series2') || []).length;
+    const bars = values.get('bars');
+    if (bars !== undefined && bars.kind === 'boolean' && bars.value) return points + second;
+    return (points === 0 ? 0 : 1) + (second === 0 ? 0 : 1);
+  }
+
   /** The card profile's picture, Motion and native Timer bounds; a violation faults, never truncates. */
   function cardLimits(name, values, counters, pack) {
     if (name === 'Surface' || name === 'Sparkline') {
@@ -277,9 +289,9 @@ globalThis.validateRendererValues = (function () {
         if (count > pack.limits.shapesPerPicture)
           fail('CARD_FAULT', name, 'shapes', null, 'shape limit per picture', pack.limits.shapesPerPicture);
       } else {
-        const points = (arrayValue(values, 'series') || []).length;
-        const second = (arrayValue(values, 'series2') || []).length;
-        if (points + second > pack.limits.shapesPerPicture)
+        // The picture's bound counts the shapes its painter draws, which chartShapes decides from the
+        // declared mode and the series, never from the point totals alone.
+        if (chartShapes(values) > pack.limits.shapesPerPicture)
           fail('CARD_FAULT', name, 'series', null, 'shape limit per picture', pack.limits.shapesPerPicture);
       }
     }

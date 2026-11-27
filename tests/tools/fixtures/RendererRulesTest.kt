@@ -356,6 +356,18 @@ fun main(args: Array<String>) {
     rejected(cardTree(6), "CARD_FAULT", "Surface", target = "card")
     val sparkline = node("Sparkline", listOf(structured("series", "[1]"), number("maximum", 2.0)))
     rejected(cardTree(5, extra = listOf(sparkline)), "CARD_FAULT", "Sparkline", target = "card")
+    // A picture's bound counts the shapes the chart painter draws: one bar per point, and one path per
+    // nonempty series in line mode. A line chart's point total is never its shape count, so a long line
+    // chart is one picture of at most two shapes, while the same points as bars each draw a shape.
+    fun chart(points: Int, second: Int = 0, bars: Boolean = false) = node("Sparkline", listOf(
+        structured("series", "[" + (0 until points).joinToString(",") { "$it" } + "]"),
+        structured("series2", "[" + (0 until second).joinToString(",") { "$it" } + "]"),
+        flag("bars", bars), number("maximum", 70.0)))
+    accepted(cardTree(0, extra = listOf(chart(61, second = 1))), "card")
+    accepted(cardTree(0, extra = listOf(chart(60, bars = true))), "card")
+    rejected(cardTree(0, extra = listOf(chart(61, bars = true))), "CARD_FAULT", "Sparkline", "series", target = "card")
+    // Both series draw bars, so the second series' points are shapes of the same picture too.
+    rejected(cardTree(0, extra = listOf(chart(40, second = 40, bars = true))), "CARD_FAULT", "Sparkline", "series", target = "card")
     accepted(cardTree(6), "screen")
     rejected(cardTree(5, 61), "CARD_FAULT", "Surface", target = "card")
     rejected(cardTree(5, 60, 6), "CARD_FAULT", "Motion", target = "card")

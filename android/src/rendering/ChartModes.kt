@@ -30,6 +30,14 @@ internal object ChartModes {
     /** The number of points the shared x axis carries. */
     fun count(series: List<Double>, second: List<Double>): Int = maxOf(series.size, second.size)
 
+    /**
+     * The number of shapes this chart actually draws: one bar per point in bar mode and one path per
+     * nonempty series in line mode. A picture's declared bound counts what is drawn, so a point total is
+     * never a shape count and a long line chart stays two shapes at most.
+     */
+    fun shapeCount(series: Int, second: Int, bars: Boolean): Int =
+        if (bars) series + second else (if (series == 0) 0 else 1) + (if (second == 0) 0 else 1)
+
     /** Whether a scale can place points: a finite ordered domain and at least one point. */
     fun plottable(minimum: Double, maximum: Double): Boolean =
         minimum.isFinite() && maximum.isFinite() && maximum > minimum

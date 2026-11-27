@@ -389,8 +389,16 @@ refused(card, cardBaseline, card.root([card.node('Text', {text:'card'}), card.no
   ...Array.from({length: 4}, () => card.node('Timer', {millis:0, down:true}))]), 'four native Timers');
 refused(card, cardBaseline, card.root([card.node('Text', {text:'card'}), card.node('Button', tap),
   ...Array.from({length: 6}, () => card.node('Sparkline', {series:[1, 2], maximum:3}))]), 'six pictures');
+// A picture's bound counts the shapes the painter draws. Bars are one bar per point, so 61 bars exceed
+// the 60-shape bound; a line is one path per nonempty series, so the same points are one shape.
 refused(card, cardBaseline, card.root([card.node('Text', {text:'card'}), card.node('Button', tap),
-  card.node('Sparkline', {series:Array.from({length: 61}, (_, index) => index), maximum:70})]), 'past the shape bound on one picture');
+  card.node('Sparkline', {series:Array.from({length: 61}, (_, index) => index), bars:true, maximum:70})]),
+  'past the shape bound with 61 bars on one picture');
+const charts = card.root([card.node('Text', {text:'card'}), card.node('Button', tap),
+  card.node('Sparkline', {series:Array.from({length: 61}, (_, index) => index), series2:[1, 2], maximum:70}),
+  card.node('Sparkline', {series:Array.from({length: 60}, (_, index) => index), bars:true, maximum:70})]);
+const charted = committedLane(card, charts, 'a 61-point line chart and a 60-bar chart on one card');
+const chartEffects = card.effects();
 
 const fullCard = card.root([
   card.node('Text', {text:'card'}),
@@ -402,8 +410,8 @@ const fullCard = card.root([
 card.next(fullCard);
 card.dispatch(1);
 snapshot = card.snapshot();
-assert.equal(snapshot.version, cardBaseline.version + 1, 'a card at every declared limit did not commit');
-assert.equal(card.effects(), cardBaseline.effects + 1, 'an at-limit card scheduled no effect');
+assert.equal(snapshot.version, charted.version + 1, 'a card at every declared limit did not commit');
+assert.equal(card.effects(), chartEffects + 1, 'an at-limit card scheduled no effect');
 
 // The same content is admitted on the screen and chat targets: the card profile comes from host
 // configuration, and a 'chat' Experience must not be refused at its first mount.
@@ -439,6 +447,12 @@ assert.equal(report.diagnostics, 'CHECK_PROP: Slider.maximum range: maximum must
 const checkedCard = lane('card');
 report = checkedCard.check(checkedCard.root([checkedCard.node('Surface', {width:10, height:10, shapes:shapes(61)})]));
 assert.equal(report.diagnostics, 'CHECK_CARD: Surface.shapes (60): shape limit per picture', report.diagnostics);
+// The line chart's shapes, not its points, decide the same rule in the checker: 61 points are one path
+// and activate, while 61 bars are 61 shapes and report the located diagnostic.
+report = checkedCard.check(checkedCard.root([checkedCard.node('Sparkline', {series:Array.from({length: 61}, (_, index) => index), maximum:70})]));
+assert.equal(report.ok, true, 'the checker refused a 61-point line chart: ' + report.diagnostics);
+report = checkedCard.check(checkedCard.root([checkedCard.node('Sparkline', {series:Array.from({length: 61}, (_, index) => index), bars:true, maximum:70})]));
+assert.equal(report.diagnostics, 'CHECK_CARD: Sparkline.series (60): shape limit per picture', report.diagnostics);
 report = checked.check(checked.root([checked.node('Progress', {label:'done', value:1, maximum:2})]));
 assert.equal(report.ok, true, 'the checker refused a valid candidate: ' + report.diagnostics);
 report = checked.check(null);

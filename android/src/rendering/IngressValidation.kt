@@ -119,9 +119,13 @@ internal object IngressValidation {
                     if (counters.pictures > PackCardProfile.pictures) {
                         return IngressFault("CARD_FAULT", name, "series", count = PackCardProfile.pictures, detail = "picture limit")
                     }
+                    // A picture's shape bound counts the shapes the chart painter draws: one bar per point
+                    // in bar mode and one path per nonempty series in line mode. The point totals are not a
+                    // shape count, so a long line chart is one picture of at most two shapes.
                     val points = ((resolved["series"] as? UiValue.Json)?.value as? JsonValue.Arr)?.items?.size ?: 0
                     val second = ((resolved["series2"] as? UiValue.Json)?.value as? JsonValue.Arr)?.items?.size ?: 0
-                    if (points + second > PackCardProfile.shapesPerPicture) {
+                    val bars = (resolved["bars"] as? UiValue.Flag)?.value == true
+                    if (ChartModes.shapeCount(points, second, bars) > PackCardProfile.shapesPerPicture) {
                         return IngressFault("CARD_FAULT", name, "series", count = PackCardProfile.shapesPerPicture, detail = "shape limit per picture")
                     }
                 }
