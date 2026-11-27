@@ -60,6 +60,22 @@ export async function rejects(): Promise<null> {
   instance.fragment.helpers = instance.fragment.helpers+" export function indirect(candidate: AppState): number { return clock.nowMillis() + candidate.value; }"; calculation.value = "indirect(state)";
   rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Transitive clock read admitted");
   calculation.value = "state.value * 2";
+  // A call reads the value it is invoked on, and a local that borrows the state parameter names the state
+  // value it borrows: both spell out a declared read, so each is refused with no dependency and admitted
+  // once the array it reads is declared.
+  instance.fragment.fields[instance.fragment.fields.length] = {name:"steps",type:"number[]",role:"authoritative",dependencies:[],initial:"[]",owner:instance.id};
+  instance.fragment.helpers = instance.fragment.helpers+" export function aliasRead(state: AppState): number { let own = state; return own.steps.length; }";
+  let reading: composer.Computation = {instance:"calculation",field:"double",value:"state.steps.slice().length",ready:"true",reason:"\"Unavailable\"",dependencies:[]};
+  let located: string = "";
+  rejected = false; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && strings.contains(located,"Undeclared computation read: state.steps"),"A method receiver read escaped the declared dependencies: "+located);
+  reading.dependencies = ["f_calculation_steps"];
+  let declared: composer.Result = await composer.assemble(composition([instance]),[reading]);
+  insist(declared.source.deal.includes("export function recompute(candidate: AppState): AppState"),"The declared receiver read emitted no recomputation");
+  reading.value = "aliasRead(state)"; reading.dependencies = [];
+  rejected = false; located = ""; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && strings.contains(located,"Undeclared computation read: state.steps.length"),"A read through a state alias escaped the declared dependencies: "+located);
+  reading.dependencies = ["f_calculation_steps"];
+  declared = await composer.assemble(composition([instance]),[reading]);
+  insist(declared.source.deal.includes("export function recompute(candidate: AppState): AppState"),"The declared alias read emitted no recomputation");
   rejected = false; try { await composer.assemble(composition([instance]),[]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Missing producer admitted");
   // A fragment may not shadow the composer-owned persistence roles.
   let shadowed: screens.Instance = fragment("shadow","3"); cleanView(shadowed);
