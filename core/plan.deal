@@ -432,6 +432,20 @@ export function decode(raw: string, factIds: string[], issuedSourceIds: string[]
   if (s.contains(ids,"request")) { s.reject("Plan identifier conflicts with the issued request source: request"); }
   sourceIds[sourceIds.length] = "request";
   for (let entry of result.needs) { for (let read of entry.reads) { if (!s.contains(sourceIds,read)) { s.reject("need "+entry.id+": Unissued dependency "+read); } } visit(entry.id,result.needs,[]); }
+  // An action argument maps a parameter name to an issued source identifier, never an expression, a
+  // path or a literal. Resolving it here rejects an invented reference with the need and the argument
+  // key, so the bounded re-plan receives the located rejection. The Bind stage resolves the operation
+  // against the frozen contracts and returns before it reads any argument when that operation resolves
+  // to zero or several functions, so an argument it never reads would otherwise name a source no
+  // emitted resource can satisfy without any stage reporting the reference.
+  for (let entry of result.needs) {
+    if (entry.type !== "action" || !Object.hasOwn(entry.spec,"arguments")) { continue; }
+    let argumentsByName: Record<string, unknown> = record(entry.spec.arguments,"need "+entry.id+".arguments");
+    for (let key of tables.keys(argumentsByName)) {
+      let target: string = s.identifier(argumentsByName[key]);
+      if (!s.contains(sourceIds,target)) { s.reject("need "+entry.id+".arguments."+key+": unissued source "+target); }
+    }
+  }
   for (let entry of result.needs) {
     if (entry.type === "countdown") { entry.duration = durationSource(s.identifier(entry.spec.length),result.inputs,result.constants,result.needs,entry.id); }
     if (entry.type === "entries") { admitSeeds(entry,original,facts); }
