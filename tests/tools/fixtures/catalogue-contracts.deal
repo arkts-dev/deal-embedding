@@ -524,8 +524,12 @@ export async function registryRefusals(): Promise<number> {
   // it was started for (never the live one) and the issued revision the admission captured.
   let refusal: boolean = guardedEvent.fragment.helpers.includes("refused_event(action.id, -1, -1, 0, \"NOT_ADMITTED\", \"Not admitted\")");
   let refusalCtor: boolean = guardedEvent.fragment.helpers.includes("export function refused_event(id: string, sequence: number, revision: number, at: number, code: string, message: string): CompletedEvent");
+  // A refusal is a classified failure carrying its located code and message: never the idle outcome an
+  // untapped control keeps and never the unknown outcome of an undecidable external mutation.
+  let refusalOutcome: boolean = guardedEvent.fragment.helpers.includes("ok: false, outcome: \"failure\", code: code, message: message");
   insist(readiness,"a dispatch admitted an unready argument");
   insist(refusal && refusalCtor,"a refused attempt claimed the live attempt identity");
+  insist(refusalOutcome,"a refused attempt carried no classified failure with its code and message");
   // The emitted admission is the compiled send and reply policy of core/execution.deal, and it reads the
   // issued operation the section dispatches rather than a private copy of it.
   let admission: boolean = guardedEvent.fragment.helpers.includes("session.granted(\"host/calendar\")") && guardedEvent.fragment.helpers.includes("session.classification(\"host/calendar\",\"propose\")") && guardedEvent.fragment.helpers.includes("session.confirmation(\"host/calendar\",\"propose\"") && guardedEvent.fragment.helpers.includes("let revision:number = state.revision_cal_3;") && guardedEvent.fragment.helpers.includes("let sequence:number = state.sequence_cal_3;") && guardedEvent.fragment.helpers.includes("invocationCurrent(state,\"cal_3\",sequence,phase,revision)") && guardedEvent.fragment.helpers.includes("state.expires_cal_3");
