@@ -24,7 +24,9 @@ internal interface CapabilitySession : AutoCloseable {
 }
 
 internal interface CapabilityHost {
-    fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String = "supplied", request: dev.deal.embedding.FrozenRequest? = null): CapabilitySession
+    /** One Session for one Experience: its origin and the frozen request it consumed, absent for a
+     *  supplied, catalogue or cold-restored Experience that holds none. */
+    fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String = "supplied", request: FrozenRequest? = null): CapabilitySession
 }
 
 /** Discovery and grants are shared; each isolate owns an independent request/reply session. */
@@ -82,16 +84,17 @@ internal class CapabilityRegistry(private val context: Context, private val disc
         confirmations[module + "/" + function + "#" + arguments.toString()] = Confirmation(module, function, arguments.toString(), status, epoch(module))
     }
     /** The facts of one Session: classification of every accepted function, live confirmation statuses,
-     * the Experience origin and the frozen-request determination. The determination is the one exact
-     * mutation target the host bound to the request this Experience consumed, issued once per Session
-     * from the consumed request and the accepted contracts: nothing here mints authority from a model
-     * quote, a title or the source, and an Experience without a frozen request publishes none, so a
-     * mutation it makes needs the host confirmation. */
-    private fun facts(origin: String, determination: String): CapabilityFacts {
+     * the Experience origin and the frozen-request determination the host issued for this Experience. The
+     * determination is the one exact mutation target and validated argument snapshot the host bound to the
+     * request this Experience consumed, issued once per Session from the consumed request and the accepted
+     * contracts: nothing here mints authority from a model quote, a title or the source, and an Experience
+     * without a frozen request publishes none, so a mutation it makes needs the host confirmation. */
+    private fun facts(origin: String, determination: FrozenDetermination): CapabilityFacts {
         val classes = acceptedClasses(providers.values.map { it.contract to it.classes })
         val confirmation = mutableMapOf<String, String>()
         for ((key, approval) in confirmations) { confirmation[key] = approval.status(epoch(approval.module)) }
-        return CapabilityFacts(classes, confirmation, origin, determination.isNotEmpty(), determination)
+        val request = requestAuthorityFact(origin, determination)
+        return CapabilityFacts(classes, confirmation, origin, request.authorizes, request.target, request.arguments)
     }
     /** The exact mutation targets the accepted contracts disclose, keyed `module/function`. */
     private fun disclosedTargets(): Set<String> {
@@ -102,7 +105,7 @@ internal class CapabilityRegistry(private val context: Context, private val disc
     @Synchronized override fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String, request: dev.deal.embedding.FrozenRequest?): CapabilitySession {
         check(!closed) { "Capability registry is closed" }
         val determination = requestDetermination(origin, request, authority, disclosedTargets())
-        return Session(log, origin, determination, request).also { sessions.add(it) }
+        return Session(log, origin, determination).also { sessions.add(it) }
     }
     /** One explicit trusted read through the same grant/provider/schema boundary as UI calls.
      * The caller selects disclosed data; this method adds no model or write authority. */
@@ -122,13 +125,13 @@ internal class CapabilityRegistry(private val context: Context, private val disc
     private fun cancelRemote(item: Pending) { io.execute { try { item.provider.endpoint?.remote?.cancel(item.key); log.event("transport", "cancelled", operation = item.key, target = item.provider.contract.module) } catch (_: Exception) { log.event("transport", "failed", operation = item.key, code = "CANCEL_FAILED") } } }
 
     /** Session operations and callbacks serialize; permission queries read trusted isolate epochs. */
-    private inner class Session(private val log: dev.deal.embedding.EmbeddingLog, private val origin: String, private val determination: String, private val request: dev.deal.embedding.FrozenRequest?) : CapabilitySession {
+    private inner class Session(private val log: dev.deal.embedding.EmbeddingLog, private val origin: String, private val determination: FrozenDetermination) : CapabilitySession {
         // The Session clock period. A suspend and a resume each advance it, so a relative expiry an
         // invocation captured under the previous period is never re-trusted by a later matched reading.
         private var trustPeriod = 0L
         override fun periodChanged() { synchronized(this@CapabilityRegistry) { trustPeriod++ } }
         override val identity = UUID.randomUUID().toString()
-        private val calls = CapabilityCall({ facts(origin, determination) }, { target, arguments -> requestSnapshotDetermined(origin, request, authority, target, arguments) })
+        private val calls = CapabilityCall { facts(origin, determination) }
         private val pending = mutableMapOf<Int, Pending>()
         private val replies = mutableListOf<JSONObject>()
         private var nextId = 1L
@@ -280,7 +283,7 @@ internal class CapabilityRegistry(private val context: Context, private val disc
             JSONObject().put("lifetime", if (closed || ended) "" else identity).put("epochs", epochs).put("granted", granted)
                 .put("classification", classification).put("confirmation", confirmation).put("clockTrusted", !(closed || ended))
                 .put("period", trustPeriod)
-                .put("origin", facts.origin).put("requestAuthorizes", facts.requestAuthorizes).put("requestTarget", facts.requestTarget)
+                .put("origin", facts.origin).put("requestAuthorizes", facts.requestAuthorizes).put("requestTarget", facts.requestTarget).put("requestArguments", facts.requestArguments)
                 .put("now", android.os.SystemClock.elapsedRealtime()).put("expiry", expiry).toString()
         }
         override fun close(): Unit = synchronized(this@CapabilityRegistry) {

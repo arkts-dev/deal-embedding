@@ -52,6 +52,7 @@ function authorityFacts(granted: string[], epoch: number, currentEpoch: number, 
   facts["lifetime"] = "session-1"; facts["sessionLifetime"] = "session-1";
   facts["argumentsValid"] = argumentsValid; facts["origin"] = origin;
   facts["requestAuthorizes"] = requestAuthorizes; facts["requestTarget"] = requestAuthorizes ? "host/probe/write" : "";
+  facts["requestArguments"] = requestAuthorizes ? "[]" : "";
   facts["confirmation"] = confirmation;
   facts["confirmationTarget"] = target;
   facts["confirmationArguments"] = "";
@@ -64,9 +65,16 @@ function approvedFor(target: string, argumentsJson: string): execution.Authority
   return execution.authority(JSON.stringify(facts) as string);
 }
 function generated(): execution.Authority { return authorityFacts(["host/probe"],4,4,"generated",false,"","",true); }
-function generatedWithRequest(target: string): execution.Authority {
+function generatedWithRequest(target: string, argumentsJson: string): execution.Authority {
   let facts: Record<string, unknown> = JSON.parse(JSON.stringify(authorityFacts(["host/probe"],4,4,"generated",true,"","",true)) as string) as Record<string, unknown>;
-  facts["requestTarget"] = target;
+  facts["requestTarget"] = target; facts["requestArguments"] = argumentsJson;
+  return execution.authority(JSON.stringify(facts) as string);
+}
+// A request determination beside a host approval of another payload for the same target: the request
+// binds its own validated snapshot and a confirmation binds the one it approved.
+function generatedWithRequestAndApproval(target: string, requestArguments: string, approvedArguments: string): execution.Authority {
+  let facts: Record<string, unknown> = JSON.parse(JSON.stringify(authorityFacts(["host/probe"],4,4,"generated",true,"approved",target,true)) as string) as Record<string, unknown>;
+  facts["requestTarget"] = target; facts["requestArguments"] = requestArguments; facts["confirmationArguments"] = approvedArguments;
   return execution.authority(JSON.stringify(facts) as string);
 }
 function textRequest(owner: string, scope: string, prompt: string, words: number, consent: string, cancelled: boolean, now: number): string {
@@ -387,49 +395,68 @@ export function authority(): null {
   let unclassified: execution.Decision = execution.readAuthority(facts,"host/probe","unclassified");
   insist(!unclassified.admitted && unclassified.kind === "mutating","Unclassified function admitted as a read");
   // A host classification that is not a record is a typed refusal, never a coerced default.
-  rejects((): void => { execution.authority("{\"disclosed\":[\"host/probe/read\"],\"classification\":null,\"granted\":[\"host/probe\"],\"epoch\":4,\"currentEpoch\":4,\"lifetime\":\"session-1\",\"sessionLifetime\":\"session-1\",\"argumentsValid\":true,\"origin\":\"generated\",\"requestAuthorizes\":false,\"requestTarget\":\"\",\"confirmation\":\"\",\"confirmationTarget\":\"\",\"confirmationArguments\":\"\"}"); },"A null host classification was coerced");
-  rejects((): void => { execution.authority("{\"disclosed\":[\"host/probe/read\"],\"classification\":[\"read\"],\"granted\":[\"host/probe\"],\"epoch\":4,\"currentEpoch\":4,\"lifetime\":\"session-1\",\"sessionLifetime\":\"session-1\",\"argumentsValid\":true,\"origin\":\"generated\",\"requestAuthorizes\":false,\"requestTarget\":\"\",\"confirmation\":\"\",\"confirmationTarget\":\"\",\"confirmationArguments\":\"\"}"); },"An array host classification was coerced");
+  rejects((): void => { execution.authority("{\"disclosed\":[\"host/probe/read\"],\"classification\":null,\"granted\":[\"host/probe\"],\"epoch\":4,\"currentEpoch\":4,\"lifetime\":\"session-1\",\"sessionLifetime\":\"session-1\",\"argumentsValid\":true,\"origin\":\"generated\",\"requestAuthorizes\":false,\"requestTarget\":\"\",\"requestArguments\":\"\",\"confirmation\":\"\",\"confirmationTarget\":\"\",\"confirmationArguments\":\"\"}"); },"A null host classification was coerced");
+  rejects((): void => { execution.authority("{\"disclosed\":[\"host/probe/read\"],\"classification\":[\"read\"],\"granted\":[\"host/probe\"],\"epoch\":4,\"currentEpoch\":4,\"lifetime\":\"session-1\",\"sessionLifetime\":\"session-1\",\"argumentsValid\":true,\"origin\":\"generated\",\"requestAuthorizes\":false,\"requestTarget\":\"\",\"requestArguments\":\"\",\"confirmation\":\"\",\"confirmationTarget\":\"\",\"confirmationArguments\":\"\"}"); },"An array host classification was coerced");
   let loaded: execution.Authority = authorityFacts(["host/probe"],4,4,"supplied",false,"","",true);
   let loadedRead: execution.Decision = execution.readAuthority(loaded,"host/probe","read");
   insist(loadedRead.admitted,"Supplied Experience read refused");
   // A mutation disclosed by the frozen request runs without a confirmation surface.
-  let disclosedMutation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"generated",true,"","",true),"host/probe","write");
+  let disclosedMutation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"generated",true,"","",true),"host/probe","write","[]");
   insist(disclosedMutation.admitted && disclosedMutation.kind === "mutation","Request-disclosed mutation refused");
   // The determination binds one operation and target: it never authorizes another disclosed function.
-  let retargeted: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/read"),"host/probe","write");
+  let retargeted: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/read","[]"),"host/probe","write","[]");
   insist(!retargeted.admitted && retargeted.code === "DENIED","A request determination authorized another target");
+  // The determination also binds the validated argument snapshot: the same operation and target with an
+  // edited payload is not the request-disclosed mutation, while the snapshot it binds is admitted.
+  let editedPayload: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/write","[2]"),"host/probe","write","[3]");
+  insist(!editedPayload.admitted && editedPayload.code === "DENIED","A request determination authorized another argument snapshot");
+  let boundPayload: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/write","[2]"),"host/probe","write","[2]");
+  insist(boundPayload.admitted,"The request determination refused the argument snapshot it binds");
+  // The host records the validated snapshot through its own JSON codec and the generated source publishes
+  // the text its own JSON.stringify produces, so the same value arrives in another key order or number
+  // spelling. The comparison is structural: a record or an exponent keeps the identity its values define,
+  // while a different value is still another snapshot.
+  let recordOrder: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/write","[{\"a\":2,\"b\":1}]"),"host/probe","write","[{\"b\":1,\"a\":2}]");
+  insist(recordOrder.admitted,"A record argument of the request determination was refused by its spelling");
+  let recordChange: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/write","[{\"a\":2,\"b\":1}]"),"host/probe","write","[{\"b\":2,\"a\":2}]");
+  insist(!recordChange.admitted && recordChange.code === "DENIED","An edited record argument was admitted by the request determination");
+  let exponentSpelling: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/write","[1E-7]"),"host/probe","write","[1e-7]");
+  insist(exponentSpelling.admitted,"An exponent argument of the request determination was refused by its spelling");
+  let exponentChange: execution.Decision = execution.mutationAuthority(generatedWithRequest("host/probe/write","[1E-7]"),"host/probe","write","[2e-7]");
+  insist(!exponentChange.admitted && exponentChange.code === "DENIED","An edited exponent argument was admitted by the request determination");
   // A loaded Experience has no frozen request, so it needs a correlated confirmation.
-  let loadedMutation: execution.Decision = execution.mutationAuthority(loaded,"host/probe","write");
+  let loadedMutation: execution.Decision = execution.mutationAuthority(loaded,"host/probe","write","[]");
   insist(!loadedMutation.admitted && loadedMutation.code === "DENIED","Loaded mutation admitted without confirmation");
-  let approved: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"approved","host/probe/write",true),"host/probe","write");
+  let approved: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"approved","host/probe/write",true),"host/probe","write","[]");
   insist(approved.admitted,"Approved mutation refused");
-  let misdirected: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"approved","host/probe/read",true),"host/probe","write");
+  let misdirected: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"approved","host/probe/read",true),"host/probe","write","[]");
   insist(!misdirected.admitted && misdirected.code === "DENIED","An approval for another target authorized a mutation");
-  let denied: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"generated",true,"denied","host/probe/write",true),"host/probe","write");
+  let denied: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"generated",true,"denied","host/probe/write",true),"host/probe","write","[]");
   insist(!denied.admitted && denied.code === "DENIED","Request authority overrode a denial");
   // A determination is never authority minted for another Experience: a loaded or catalogue
   // Experience that claims the request flag still needs confirmation.
-  let inherited: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",true,"absent","",true),"host/probe","write");
+  let inherited: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",true,"absent","",true),"host/probe","write","[]");
   insist(!inherited.admitted && inherited.code === "DENIED","Loaded Experience inherited request authority");
-  let catalogue: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"catalogue",true,"absent","",true),"host/probe","write");
+  let catalogue: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"catalogue",true,"absent","",true),"host/probe","write","[]");
   insist(!catalogue.admitted && catalogue.code === "DENIED","Catalogue Experience inherited request authority");
-  let staleConfirmation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"stale","host/probe/write",true),"host/probe","write");
+  let staleConfirmation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"stale","host/probe/write",true),"host/probe","write","[]");
   insist(!staleConfirmation.admitted && staleConfirmation.code === "DENIED","Stale approval dispatched");
-  let ambiguous: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"generated",false,"absent","",true),"host/probe","write");
+  let ambiguous: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"generated",false,"absent","",true),"host/probe","write","[]");
   insist(!ambiguous.admitted && ambiguous.code === "DENIED","Ambiguous mutation dispatched without confirmation");
-  let unclassifiedMutation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"approved","host/probe/unclassified",true),"host/probe","unclassified");
+  let unclassifiedMutation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,4,"supplied",false,"approved","host/probe/unclassified",true),"host/probe","unclassified","[]");
   insist(unclassifiedMutation.admitted && unclassifiedMutation.kind === "mutation","Unclassified approved mutation refused");
   // Permission revocation still rejects before authority is considered.
-  let revokedMutation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,5,"generated",true,"approved","host/probe/write",true),"host/probe","write");
+  let revokedMutation: execution.Decision = execution.mutationAuthority(authorityFacts(["host/probe"],4,5,"generated",true,"approved","host/probe/write",true),"host/probe","write","[]");
   insist(!revokedMutation.admitted && revokedMutation.code === "REVOKED","Revoked epoch mutation admitted");
-  let readAtMutation: execution.Decision = execution.mutationAuthority(loaded,"host/probe","read");
+  let readAtMutation: execution.Decision = execution.mutationAuthority(loaded,"host/probe","read","[]");
   insist(!readAtMutation.admitted && readAtMutation.kind === "read","A read was admitted as a mutation");
   // The approval covers one argument snapshot: the same operation and target with another payload is
   // not the operation the host approved. A request determination binds the frozen request instead.
   let snapshotApproval: execution.Authority = approvedFor("host/probe/write","{\"value\":1}");
   insist(execution.confirmationCovers(snapshotApproval,"host/probe","write","{\"value\":1}"),"An approval of this argument snapshot was refused");
   insist(!execution.confirmationCovers(snapshotApproval,"host/probe","write","{\"value\":2}"),"An approval of another argument snapshot covered this call");
-  insist(execution.confirmationCovers(authorityFacts(["host/probe"],4,4,"generated",true,"","",true),"host/probe","write","{\"value\":2}"),"A request determination was narrowed to one argument snapshot");
+  insist(execution.confirmationCovers(generatedWithRequestAndApproval("host/probe/write","{\"value\":1}","{\"value\":9}"),"host/probe","write","{\"value\":1}"),"The argument snapshot the request binds was narrowed by a host approval");
+  insist(!execution.confirmationCovers(generatedWithRequestAndApproval("host/probe/write","{\"value\":1}","{\"value\":9}"),"host/probe","write","{\"value\":2}"),"A request determination covered an argument snapshot it does not bind");
   return null;
 }
 

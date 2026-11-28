@@ -12,6 +12,7 @@ import * as formula from "./formula";
 import * as construction from "./construction";
 import * as decoded from "./decoded";
 import * as writing from "./custom-writing";
+import * as fragments from "./custom-fragment";
 import * as scalar from "./scalar-read";
 import * as disclosure from "./disclosure";
 import * as checking from "./isolated-check";
@@ -373,7 +374,22 @@ export async function descriptorDraft(): Promise<string> {
   insist(result.metadata.operations.length === 1 && s.contains(result.metadata.operations[0].dependencies,"draft_memo") && s.contains(result.metadata.operations[0].dependencies,"ready_memo"),"the descriptor operation lost its draft dependency set");
   return s.encode(result);
 }
+// A publisher of the exact port name and type a reader asks for, covering one issued need.
+function portOwner(id: string, cover: string): screens.Instance {
+  let instance: screens.Instance = fragment(id,"0");
+  instance.fragment.ports = [{name:"published",type:"number",direction:"publish",getter:"value",optional:false}];
+  instance.fragment.covers = [cover];
+  return instance;
+}
+// A reader of that port, covering the need whose reads decide which publisher it may take.
+function portReader(id: string, cover: string): screens.Instance {
+  let instance: screens.Instance = fragment(id,"0");
+  instance.fragment.ports = [{name:"published",type:"number",direction:"read",getter:"incoming",optional:false}];
+  instance.fragment.covers = [cover];
+  return instance;
+}
 // A catalogue reader wired to a part publication resolves the publisher's declared getter: the
+
 // connection is recorded and the dependency the reader derives names the resource the composition
 // emits, never the publisher's port name.
 export async function readerConnection(): Promise<null> {
@@ -422,6 +438,39 @@ export async function readerConnection(): Promise<null> {
   let narrow: plans.Plan = plans.decode("{\"title\":\"Summary\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"done\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"quote\":\"log\",\"spec\":{\"label\":\"Log\",\"fields\":[]}},{\"id\":\"progress\",\"type\":\"content\",\"words\":\"Progress\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"log","");
   let narrowComposition: screens.Composition = {screen:{title:"Summary",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]};
   let narrowFailure: string = construction.connect(narrowComposition,reader,registry,narrow); insist(narrowFailure === "Reader port is not a requested dependency: done","a reader obtained a publication its need did not read: "+narrowFailure);
+  // Among several publishers of the same exact port the reader takes the first in screen order, and a
+  // publisher whose covers its need does not read is skipped for a later one.
+  let bothPlan: plans.Plan = plans.decode("{\"title\":\"Ports\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"first\",\"type\":\"content\",\"words\":\"First\",\"reads\":[],\"spec\":{}},{\"id\":\"second\",\"type\":\"content\",\"words\":\"Second\",\"reads\":[],\"spec\":{}},{\"id\":\"joined\",\"type\":\"content\",\"words\":\"Joined\",\"reads\":[\"first\",\"second\"],\"spec\":{}}],\"questions\":[]}",[],[],"","");
+  let onlySecond: plans.Plan = plans.decode("{\"title\":\"Ports\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"first\",\"type\":\"content\",\"words\":\"First\",\"reads\":[],\"spec\":{}},{\"id\":\"second\",\"type\":\"content\",\"words\":\"Second\",\"reads\":[],\"spec\":{}},{\"id\":\"joined\",\"type\":\"content\",\"words\":\"Joined\",\"reads\":[\"second\"],\"spec\":{}}],\"questions\":[]}",[],[],"","");
+  let p1: screens.Instance = portOwner("p1","first"); let p2: screens.Instance = portOwner("p2","second");
+  let portReaderInstance: screens.Instance = portReader("joined","joined");
+  let portRegistry: bindings.Registry = bindings.create([]);
+  bindings.reserve(portRegistry,{id:"p1_published",type:"number",schema:null,dependencies:[],owner:"p1",payloadOwner:"",getter:"f_p1_value",ready:"true"});
+  bindings.reserve(portRegistry,{id:"p2_published",type:"number",schema:null,dependencies:[],owner:"p2",payloadOwner:"",getter:"f_p2_value",ready:"true"});
+  let bothPorts: screens.Composition = {screen:{title:"Ports",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[p1,p2]},bindings:{},actions:{},connections:[]};
+  let bothFailure: string = construction.connect(bothPorts,portReaderInstance,portRegistry,bothPlan);
+  insist(bothFailure === "","a reader with two exact publishers was not connected: "+bothFailure);
+  insist(bothPorts.connections.length === 1 && bothPorts.connections[0].writerInstance === "p1","a reader did not take the first publisher in screen order: "+s.encode(bothPorts.connections));
+  let unreadPorts: screens.Composition = {screen:{title:"Ports",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[p1,p2]},bindings:{},actions:{},connections:[]};
+  let unreadFailure: string = construction.connect(unreadPorts,portReaderInstance,portRegistry,onlySecond);
+  insist(unreadFailure === "","a reader whose need read only the later publisher was not connected: "+unreadFailure);
+  insist(unreadPorts.connections.length === 1 && unreadPorts.connections[0].writerInstance === "p2","a publisher its reader never read was taken over the later one: "+s.encode(unreadPorts.connections));
+  // A required reader port a composition publishes nothing for refuses the placement and leaves the
+  // reader's need visibly missing with that located reason, so no instance that reads nothing is emitted.
+  let unserved: screens.Composition = {screen:{title:"Ports",target:"screen",layout:{kind:"stack",positions:[]},slots:[{id:"joined",need:"joined",reads:["first","second"],writes:[],provider:false,allowedKinds:[],valueType:"",status:"open",instance:null,reason:""}],instances:[]},bindings:{},actions:{},connections:[]};
+  let unservedFailure: string = construction.place(unserved,portReaderInstance,portRegistry,bothPlan);
+  insist(unservedFailure === "Required reader port has no publisher: published","a required reader port without a publisher kept no located refusal: "+unservedFailure);
+  insist(unserved.connections.length === 0,"an unserved required reader recorded a connection");
+  insist(unserved.screen.slots[0].status === "missing" && unserved.screen.slots[0].reason === unservedFailure,"a required reader without a publisher did not leave its need open with the located reason: "+s.encode(unserved.screen.slots));
+  // An optional reader keeps its declared fallback: a port no publisher declares is never connected and
+  // the placement admits it without claiming coverage of the missing publication.
+  let optionalReader: screens.Instance = portReader("joined","joined");
+  optionalReader.fragment.ports = [{name:"published",type:"number",direction:"read",getter:"incoming",optional:true,fallback:"0"}];
+  let fallbackComposition: screens.Composition = {screen:{title:"Ports",target:"screen",layout:{kind:"stack",positions:[]},slots:[{id:"joined",need:"joined",reads:["first","second"],writes:[],provider:false,allowedKinds:[],valueType:"",status:"open",instance:null,reason:""}],instances:[]},bindings:{},actions:{},connections:[]};
+  let fallbackFailure: string = construction.place(fallbackComposition,optionalReader,portRegistry,bothPlan);
+  insist(fallbackFailure === "","an optional reader port without a publisher refused its declared fallback: "+fallbackFailure);
+  insist(fallbackComposition.connections.length === 0,"an optional reader without a publisher claimed a connection");
+  insist(fallbackComposition.screen.slots[0].status === "open","an optional reader fallback claimed coverage of a missing publication");
   return null;
 }
 // An asynchronous consequence must resolve to an exported update handler of the same owner.
@@ -694,6 +743,73 @@ export async function entryAggregateCases(): Promise<string> {
   return s.encode(result);
 }
 export function main(): void { return; }
+
+// The compiled scene policy admits a written scene against the issued lifecycle identities: one snapshot
+// per read input taken by a guarded start, one one-way settle guarded by the settled marker, and no
+// snapshot outside the start. Each case below is the production `writing.assembleRegions` call the
+// generation route makes, so a scene that would not implement the lifecycle leaves the need open with the
+// located reason instead of assembling.
+function scenePlan(): plans.Plan {
+  return plans.decode("{\"title\":\"Scene\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3},{\"id\":\"active\",\"label\":\"Active\",\"kind\":\"toggle\",\"measure\":\"count\",\"value\":false}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"scene\",\"type\":\"scene\",\"words\":\"Draw freely on the canvas\",\"quote\":\"\",\"reads\":[\"value\",\"active\"],\"required\":true,\"spec\":{}}],\"questions\":[]}",[],[],"","");
+}
+function sceneInput(plan: plans.Plan): writing.Input {
+  return {original:"Draw freely on the canvas",facts:"",contracts:"",specification:"",language:"",pack:"",target:"screen",plan:plan,answers:[],providers:[],clockIntervalMs:1000,clockToleranceMs:2000};
+}
+function sceneFields(): string { return "value: number = 0; value_ready: boolean = false; active: boolean = false; snapshot_scene_value: number = 0; snapshot_scene_active: boolean = false; started_scene: boolean = false; settled_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];"; }
+function sceneFunctions(): string {
+  let source: string = "export function shapesAt(frame: number): graphics.Shape[] {let shapes: graphics.Shape[] = [{tag: \"rect\", x: frame, y: 0, width: 20, height: 20, color: \"#3366ff\"}]; return shapes;}";
+  source = source+" export function start(state: AppState, action: Start): AppState {if (state.started_scene && !state.settled_scene) {return {};} if (state.value_ready) { return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)}; } return {};}";
+  source = source+" export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};}";
+  return source;
+}
+function sceneView(): string {
+  return "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Surface(width: 200, height: 200, shapes: state.scene_shapes, onFrame: action app.Frame {delta: payload}) ui.Button(text: \"Start\", onClick: action app.Start {value: payload})}}";
+}
+function sceneRegions(fields: string, functions: string, view: string): fragments.Regions {
+  return {classes:"import * as graphics from \"embedding/graphics\"; export class Start {value: number;} export class Frame {delta: number;}",fields:fields,functions:functions,view:view};
+}
+async function sceneRefusal(subject: string, fields: string, functions: string, view: string): Promise<string> {
+  let reason: string = "";
+  try { await writing.assembleRegions(sceneRegions(fields,functions,view),sceneInput(scenePlan())); }
+  catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { insist(false,subject+": unexpected "+error.name+": "+error.message); } reason = error.message; }
+  insist(reason !== "",subject+": the written scene was admitted with no located reason");
+  return reason;
+}
+async function sceneRejection(subject: string, fields: string, functions: string): Promise<string> {
+  return await sceneRefusal(subject,fields,functions,sceneView());
+}
+export async function sceneRejects(): Promise<string> {
+  let reason: string = await sceneRejection("a read input without its snapshot field","snapshot_scene_value: number = 0; started_scene: boolean = false; settled_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];",sceneFunctions());
+  insist(strings.contains(reason,"Scene read input without a snapshot field: scene active"),"a scene read input without a snapshot field kept no located reason: "+reason);
+  reason = await sceneRejection("a second settle transition",sceneFields(),sceneFunctions()+" export function late(state: AppState, action: Frame): AppState {return {settled_scene: true};}");
+  insist(strings.contains(reason,"Scene settle transition is reachable twice for one start: scene"),"a settle transition reachable twice kept no located reason: "+reason);
+  reason = await sceneRejection("a snapshot taken outside the start",sceneFields(),sceneFunctions()+" export function reset(state: AppState, action: Start): AppState {return {snapshot_scene_value: 0};}");
+  insist(strings.contains(reason,"Scene snapshot is taken outside its start: scene value"),"a snapshot outside the start kept no located reason: "+reason);
+  reason = await sceneRejection("a start that does not copy its read input",sceneFields(),sceneFunctions().replace("snapshot_scene_value: (state.value as number), ","snapshot_scene_value: 0, "));
+  insist(strings.contains(reason,"Scene start does not copy read input value: scene"),"a start that copies no read input kept no located reason: "+reason);
+  reason = await sceneRejection("a start that takes no snapshot",sceneFields(),sceneFunctions().replace("snapshot_scene_value: (state.value as number), ","").replace("if (state.value_ready) { return {","if (state.value_ready) { let copy: number = (state.value as number); return {"));
+  insist(strings.contains(reason,"Scene start does not take a snapshot of value: scene"),"a start that takes no snapshot kept no located reason: "+reason);
+  reason = await sceneRejection("a scene without its settled marker","snapshot_scene_value: number = 0; snapshot_scene_active: boolean = false; started_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];",sceneFunctions());
+  insist(strings.contains(reason,"Scene without its settled_scene marker: scene"),"a scene without its settled marker kept no located reason: "+reason);
+  reason = await sceneRejection("a scene without a start action",sceneFields(),"export function shapesAt(frame: number): graphics.Shape[] {let shapes: graphics.Shape[] = [{tag: \"rect\", x: frame, y: 0, width: 20, height: 20, color: \"#3366ff\"}]; return shapes;} export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};}");
+  insist(strings.contains(reason,"Scene without a start action: scene"),"a scene without a start action kept no located reason: "+reason);
+  reason = await sceneRefusal("a scene without a Surface",sceneFields(),sceneFunctions(),"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Text(text: \"No surface\")}}");
+  insist(strings.contains(reason,"Scene without a Surface: scene"),"a scene without a Surface kept no located reason: "+reason);
+  // A start that snapshots its read input without checking that input's readiness starts a scene on a
+  // value the input does not hold, so the admission rejects it and the need stays open.
+  reason = await sceneRejection("a start that checks no readiness",sceneFields(),sceneFunctions().replace("if (state.value_ready) { return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)}; } return {};","return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)};"));
+  insist(strings.contains(reason,"Scene start does not check read input readiness: scene value"),"a start that checks no input readiness kept no located reason: "+reason);
+  // A frame that keeps advancing scene-owned state after the settled marker holds is not a one-way
+  // settle: the admission reads the parsed branch guard and rejects the state change.
+  reason = await sceneRejection("a frame that changes state after settling",sceneFields(),sceneFunctions().replace("export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};}","export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {frames_scene: state.frames_scene+1};}"));
+  insist(strings.contains(reason,"Scene changes state after settling: scene frames_scene"),"a frame that changes state after settling kept no located reason: "+reason);
+  // A frame that advances in the else branch of its settled test records that advance under no branch atom,
+  // so the admission reads the parsed guards and rejects the post-settle state change instead of admitting it
+  // as part of the settle transition. The branch the analysis cannot negate is never proven one-way.
+  reason = await sceneRejection("a frame that advances in the else branch of its settled test",sceneFields(),sceneFunctions().replace("export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};}","export function frame(state: AppState, action: Frame): AppState {let next: number = state.frames_scene+1; if (!state.settled_scene) {return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};} else {return {frames_scene: next};}}"));
+  insist(strings.contains(reason,"Scene changes state after settling: scene frames_scene"),"a frame that advances in the else branch of its settled test kept no located reason: "+reason);
+  return "";
+}
 function clockConfig(): parts.Clock { return {intervalMs:1000,toleranceMs:2000}; }
 function definition(kind: string): catalogue.Definition { for (let candidate of catalogue.definitions()) { if (candidate.kind === kind) { return candidate; } } throw {name:"TEST_FAILED",message:"Missing definition: "+kind}; }
 // The catalogue call site replays every decision of the one shared disclosure predicate.

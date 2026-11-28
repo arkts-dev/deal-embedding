@@ -2,6 +2,7 @@ package dev.deal.embedding.capabilities
 
 import dev.deal.embedding.CapabilityContract
 import dev.deal.embedding.CapabilityFunction
+import dev.deal.embedding.FrozenDetermination
 import dev.deal.embedding.FrozenRequest
 import dev.deal.embedding.InvocationContext
 import dev.deal.embedding.Parameter
@@ -236,9 +237,10 @@ fun main() {
     // contributes its contract beside its class map and a discovered endpoint contributes the contract it
     // disclosed, so neither shape is hand-written here.
     var dispatched = 0
-    val staged = nativeCapabilities(contract(functions = listOf(function(name = "read"), function(name = "stage"), function(name = "write", parameters = listOf(Parameter("value", scalar)), result = WireType("boolean")))),
-        mapOf("read" to { _: JSONArray -> dispatched++; 7 }, "stage" to { _: JSONArray -> dispatched++; 8 }, "write" to { _: JSONArray -> dispatched++; true }),
-        mapOf("read" to "read", "stage" to "mutating", "write" to "mutating"))
+    val item = WireType("record", fields = listOf(WireField("a", scalar), WireField("b", scalar)))
+    val staged = nativeCapabilities(contract(functions = listOf(function(name = "read"), function(name = "stage"), function(name = "write", parameters = listOf(Parameter("value", scalar)), result = WireType("boolean")), function(name = "submit", parameters = listOf(Parameter("item", item)), result = WireType("boolean")))),
+        mapOf("read" to { _: JSONArray -> dispatched++; 7 }, "stage" to { _: JSONArray -> dispatched++; 8 }, "write" to { _: JSONArray -> dispatched++; true }, "submit" to { _: JSONArray -> dispatched++; true }),
+        mapOf("read" to "read", "stage" to "mutating", "write" to "mutating", "submit" to "mutating"))
     fun sources(vararg entries: Pair<CapabilityContract, Map<String, String>>) = entries.toList()
     fun local(vararg providers: NativeCapabilities) = providers.map { it.contract to it.classification() }
     fun facts(
@@ -247,18 +249,20 @@ fun main() {
         origin: String = "generated",
         requestAuthorizes: Boolean = false,
         requestTarget: String = "",
-    ) = CapabilityFacts(acceptedClasses(providers), confirmation, origin, requestAuthorizes, requestTarget)
+        requestArguments: String = "",
+    ) = CapabilityFacts(acceptedClasses(providers), confirmation, origin, requestAuthorizes, requestTarget, requestArguments)
     var live = facts()
     fun snapshot(vararg values: Any) = JSONArray(values.toList()).toString()
-    // The host's determination of the consumed request: one exact target and the argument snapshot it
-    // binds. The published fact is the target; the dispatch boundary asks the same surface for the exact
-    // snapshot the call will send, so a determination names one mutation and not every payload of a target.
+    // The host's determination of the consumed request: one exact target and the validated argument
+    // snapshot it binds. Only the host answers it; the Session publishes the determination the one
+    // production rule derives from it, and both compiled admission and the dispatch boundary decide with
+    // that published fact.
     val consumed = FrozenRequest("Record the value", "Record the value the operator entered", "{}")
     val named = object : RequestAuthority {
-        override fun determine(request: FrozenRequest): String = if (request.intent.contains("Record")) "host/probe/write" else ""
-        override fun authorizes(request: FrozenRequest, target: String, argumentsJson: String): Boolean = determine(request) == target && argumentsJson == snapshot(3.0)
+        override fun determine(request: FrozenRequest): FrozenDetermination =
+            if (request.intent.contains("Record")) FrozenDetermination("host/probe/write", snapshot(3.0)) else FrozenDetermination.NONE
     }
-    val calls = CapabilityCall({ live }, { target, arguments -> requestSnapshotDetermined("generated", consumed, named, target, arguments) })
+    val calls = CapabilityCall { live }
     val approved = "host/probe/write#" + snapshot(1.0)
 
     // A host-classified read is admitted and dispatched exactly once.
@@ -293,55 +297,76 @@ fun main() {
     check(calls.admit("host/probe", "write", snapshot(1.0), granted = true)?.reason == "Approval names another operation or target") { "another module's approval admitted this module's call" }
     check(dispatched == 2) { "a refused mutation issued a provider call" }
 
-    // The frozen request's determination binds one exact operation and target, and only a generated
-    // Experience holds one; it admits that operation with no confirmation and nothing else.
-    live = facts(origin = "generated", requestAuthorizes = true, requestTarget = "host/probe/write")
+    // The frozen request's determination binds one exact operation, target and validated argument
+    // snapshot, and only a generated Experience holds one; it admits that call with no confirmation and
+    // nothing else, so another target or another payload is not the request-disclosed mutation.
+    live = facts(origin = "generated", requestAuthorizes = true, requestTarget = "host/probe/write", requestArguments = snapshot(3.0))
     check(calls.admit("host/probe", "write", snapshot(3.0), granted = true) == null) { "the frozen-request determination did not admit its operation" }
-    live = facts(origin = "generated", requestAuthorizes = true, requestTarget = "host/probe/stage")
+    check(calls.admit("host/probe", "write", snapshot(4.0), granted = true)?.reason == "Mutation requires host confirmation") { "a determination of another argument snapshot dispatched" }
+    live = facts(origin = "generated", requestAuthorizes = true, requestTarget = "host/probe/stage", requestArguments = snapshot(3.0))
     check(calls.admit("host/probe", "write", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "a determination of another target admitted the call" }
-    live = facts(origin = "supplied", requestAuthorizes = true, requestTarget = "host/probe/write")
+    live = facts(origin = "supplied", requestAuthorizes = true, requestTarget = "host/probe/write", requestArguments = snapshot(3.0))
     check(calls.admit("host/probe", "write", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "a supplied Experience inherited request authority" }
     check(dispatched == 2) { "a refused determination issued a provider call" }
 
-    // The determination the Session publishes is issued from the consumed request through the host's own
+    // The determination the Session publishes is derived from the consumed request through the host's own
     // determination surface, so a generated Experience performs the mutation its frozen request discloses
-    // with no confirmation surface configured at all: `requestDetermination` is the one producer of the
-    // fact the boundary above reads, and every case below publishes false, leaving the confirmation the
-    // only authority. The targets are the accepted contracts' own `module/function` identities.
-    val targets = setOf("host/probe/read", "host/probe/stage", "host/probe/write")
+    // with no confirmation surface configured at all: `requestDetermination` is the one producer and
+    // `requestAuthorityFact` the one publication rule the Session facts use, and every other case below
+    // publishes no authority, leaving the confirmation the only one. The targets are the accepted
+    // contracts' own `module/function` identities.
+    val targets = setOf("host/probe/read", "host/probe/stage", "host/probe/write", "host/probe/submit")
+    fun published(origin: String, determination: FrozenDetermination): CapabilityFacts {
+        val fact = requestAuthorityFact(origin, determination)
+        return facts(origin = origin, requestAuthorizes = fact.authorizes, requestTarget = fact.target, requestArguments = fact.arguments)
+    }
     val determined = requestDetermination("generated", consumed, named, targets)
-    check(determined == "host/probe/write") { "the consumed request's determination was not issued" }
-    live = facts(origin = "generated", requestAuthorizes = determined.isNotEmpty(), requestTarget = determined)
+    check(determined.target == "host/probe/write" && determined.argumentsJson.isNotEmpty()) { "the consumed request's determination was not issued" }
+    live = published("generated", determined)
+    check(live.requestAuthorizes && live.requestTarget == "host/probe/write" && live.requestArguments == snapshot(3.0)) { "the production publication rule refused a generated determination" }
     check(calls.admit("host/probe", "write", snapshot(3.0), granted = true) == null) { "an unambiguous request-disclosed mutation did not admit without a confirmation surface" }
     check(calls.invoke(staged, write, JSONArray().put(3.0), InvocationContext(null)) == true && dispatched == 3) { "the request-disclosed mutation did not dispatch exactly once" }
-    check(calls.admit("host/probe", "stage", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "the determination authorized a target other than the one it names" }
-    // The determination binds the validated argument snapshot too: another payload of the one target it
-    // names is not the mutation the request disclosed, so it follows the confirmation path.
-    check(calls.admit("host/probe", "write", snapshot(4.0), granted = true)?.reason == "Mutation requires host confirmation") { "a determination authorized another argument snapshot" }
+    check(calls.admit("host/probe", "stage", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "a request determination authorized another target" }
+    check(calls.admit("host/probe", "write", snapshot(4.0), granted = true)?.reason == "Mutation requires host confirmation") { "a request determination authorized another argument snapshot" }
     check(calls.admit("host/probe", "write", snapshot(3.0), granted = false)?.reason == "Capability access not granted") { "a request-disclosed mutation skipped its grant" }
+    // The two codecs spell one snapshot differently: the host records it through org.json's canonical
+    // writer while the generated source publishes the text its own JSON.stringify produces, so a record in
+    // another key order and an exponent in another spelling are the same validated argument and admit,
+    // while an edited value follows the confirmation path.
+    val record = object : RequestAuthority {
+        override fun determine(request: FrozenRequest): FrozenDetermination = FrozenDetermination("host/probe/submit", "[{\"b\":1,\"a\":2}]")
+    }
+    live = published("generated", requestDetermination("generated", consumed, record, targets))
+    check(calls.admit("host/probe", "submit", "[{\"b\":1,\"a\":2}]", granted = true) == null) { "a record argument of the request determination was refused by its spelling" }
+    check(calls.admit("host/probe", "submit", "[{\"a\":2,\"b\":1}]", granted = true) == null) { "the same record argument in another key order was refused by its spelling" }
+    check(calls.admit("host/probe", "submit", "[{\"b\":2,\"a\":2}]", granted = true)?.reason == "Mutation requires host confirmation") { "an edited record argument was admitted by the request determination" }
+    val exponent = object : RequestAuthority {
+        override fun determine(request: FrozenRequest): FrozenDetermination = FrozenDetermination("host/probe/write", snapshot(0.0000001))
+    }
+    live = published("generated", requestDetermination("generated", consumed, exponent, targets))
+    check(calls.admit("host/probe", "write", "[1e-7]", granted = true) == null) { "an exponent argument of the request determination was refused by its spelling" }
+    check(calls.admit("host/probe", "write", "[2e-7]", granted = true)?.reason == "Mutation requires host confirmation") { "an edited exponent argument was admitted by the request determination" }
+    check(dispatched == 3) { "a refused determination issued a provider call" }
     // An ambiguous request (the host names no single target) issues no determination, and neither does a
     // loaded or catalogue Experience, which holds no frozen request at all.
     val abstaining = object : RequestAuthority {
-        override fun determine(request: FrozenRequest): String = ""
-        override fun authorizes(request: FrozenRequest, target: String, argumentsJson: String): Boolean = false
+        override fun determine(request: FrozenRequest): FrozenDetermination = FrozenDetermination.NONE
     }
-    val ambiguous = requestDetermination("generated", consumed, abstaining, targets)
-    live = facts(origin = "generated", requestAuthorizes = ambiguous.isNotEmpty(), requestTarget = ambiguous)
-    check(calls.admit("host/probe", "write", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "an ambiguous request authority admitted a mutation" }
+    live = published("generated", requestDetermination("generated", consumed, abstaining, targets))
+    check(calls.admit("host/probe", "write", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "an ambiguous request authorized a mutation" }
     for (loaded in listOf(requestDetermination("supplied", null, named, targets), requestDetermination("catalogue", null, named, targets), requestDetermination("generated", null, named, targets))) {
-        live = facts(origin = "supplied", requestAuthorizes = loaded.isNotEmpty(), requestTarget = loaded)
+        live = published("supplied", loaded)
+        check(!live.requestAuthorizes && live.requestArguments.isEmpty()) { "a loaded or catalogue Experience inherited request authority" }
         check(calls.admit("host/probe", "write", snapshot(3.0), granted = true)?.reason == "Mutation requires host confirmation") { "a loaded or catalogue Experience inherited request authority" }
     }
     // A host that issues no surface at all, or one naming a function no accepted contract discloses,
-    // determines nothing either: only an issued target authorizes a mutation.
+    // determines nothing either: only a disclosed target authorizes a mutation.
     val undisclosed = object : RequestAuthority {
-        override fun determine(request: FrozenRequest): String = "host/probe/settle"
-        override fun authorizes(request: FrozenRequest, target: String, argumentsJson: String): Boolean = target == "host/probe/settle"
+        override fun determine(request: FrozenRequest): FrozenDetermination = FrozenDetermination("host/probe/settle", "[]")
     }
-    check(requestDetermination("generated", consumed, null, targets) == "") { "a host without a determination surface authorized a mutation" }
-    check(requestDetermination("generated", consumed, undisclosed, targets) == "") { "a determination named an undisclosed function" }
-    check(requestSnapshotDetermined("supplied", consumed, named, "host/probe/write", snapshot(3.0)).not()) { "a supplied Experience bound a request snapshot" }
-    check(requestSnapshotDetermined("generated", consumed, named, "host/probe/write", snapshot(4.0)).not()) { "the determination bound another argument snapshot" }
+    check(requestDetermination("generated", consumed, null, targets) == FrozenDetermination.NONE) { "a host without a determination surface authorized a mutation" }
+    check(requestDetermination("generated", consumed, undisclosed, targets) == FrozenDetermination.NONE) { "a determination named an undisclosed function" }
+    check(!requestAuthorityFact("supplied", FrozenDetermination("host/probe/write", snapshot(3.0))).authorizes) { "a supplied Experience bound a request snapshot" }
     check(dispatched == 3) { "a refused determination issued a provider call" }
 
     // An unclassified function is mutating, and another module's classification does not authorize
@@ -374,6 +399,7 @@ fun main() {
     check(calls.admit("host/discovered", "reserve", "[]", granted = true)?.reason == "Mutation requires host confirmation") { "a discovered mutating function was admitted" }
     check(calls.classification("host/discovered", "settle") == "mutating" && calls.admit("host/discovered", "settle", "[]", granted = true)?.reason == "Mutation requires host confirmation") { "a discovered unclassified function was read as a read" }
     check(dispatched == 4) { "a discovered mutation issued a provider call" }
+
 
     // A disclosed class is part of the disclosure boundary: a third word is refused, located, and a
     // class that names no declared function is refused too.

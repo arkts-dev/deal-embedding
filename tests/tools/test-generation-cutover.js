@@ -9,7 +9,7 @@ let frozenTarget='screen';fs.mkdirSync(stage,{recursive:true});
 // Modes whose accepted pair the runtime items consume: their recorded digest belongs to the unfiltered
 // run, because a broken artifact must never record the digest of the sources it emitted. One table for
 // the retention below and for the refusal of a filtered run that would emit a pair without a digest.
-const RETAINED=new Set(['ordinary','catalogue','catalogue-empty','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','partial','scalar-read','provider-text','text-generation','text-generation-sections']);
+const RETAINED=new Set(['ordinary','catalogue','catalogue-empty','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','partial','scalar-read','provider-text','text-generation','text-generation-sections','classified-part']);
 const classes=path.join(root,'build/embedding-library/classes'),testClasses=path.join(stage,'classes');fs.mkdirSync(testClasses,{recursive:true});
 cp.execFileSync('javac',['--release','21','-cp',classes,'-d',testClasses,'tests/tools/fixtures/CompileComposer.java','tests/tools/fixtures/ProviderDeclaration.java']);
 const classpath=testClasses+':'+classes;
@@ -154,9 +154,10 @@ const regions='<classes>export class Change {value: number;}</classes><fields>va
 const unbracedRegions=regions.replace('{return {value: action.value};}','{if (state.value > 9) return {value: 9}; return {value: action.value};}');
 // The four response regions of a draft, in the order the internal digest serializes them.
 function regionForm(source){const part=name=>source.split('<'+name+'>')[1].split('</'+name+'>')[0];return {classes:part('classes'),fields:part('fields'),functions:part('functions'),view:part('view')};}
-// A scene section owns scene-only state: its snapshot is never a producer of the existing plan input
-// fields, so no cross-instance storage identity is duplicated.
-const sceneRegions='<classes>export class Start {value: number;}</classes><fields>scene_note: string = "scene";</fields><functions>export function start(state: AppState, action: Start): AppState {return {scene_note: "started"};}</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Text(text: state.scene_note) ui.Button(text: "Start", onClick: action app.Start {value: payload})}}</view>';
+// A scene section implements the compiled scene lifecycle: one snapshot per read input taken by a
+// guarded start, one one-way settle guarded by the settled marker, and a Surface whose picture the frame
+// reducer advances. The identities below are the issued `scene.contract` ones for the plan's scene need.
+const sceneRegions='<classes>import * as graphics from "embedding/graphics"; export class Start {value: number;} export class Frame {delta: number;}</classes><fields>snapshot_scene_value: number = 0; snapshot_scene_active: boolean = false; started_scene: boolean = false; settled_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];</fields><functions>export function shapesAt(frame: number): graphics.Shape[] {let shapes: graphics.Shape[] = [{tag: "rect", x: frame, y: 0, width: 20, height: 20, color: "#3366ff"}]; return shapes;} export function start(state: AppState, action: Start): AppState {if (state.started_scene && !state.settled_scene) {return {};} if (state.value_ready) { return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)}; } return {};} export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; let done: boolean = next >= 30; return {frames_scene: next, settled_scene: done, scene_shapes: shapesAt(next)};}</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Surface(width: 200, height: 200, shapes: state.scene_shapes, onFrame: action app.Frame {delta: payload}) ui.Button(text: "Start", onClick: action app.Start {value: payload})}}</view>';
 // A section that reaches the per-Experience store from a reducer: the call sits outside every effect
 // position, so admission refuses it before emission instead of asking the writer to repair it.
 // A whole custom chat draft: two labelled sections and no header, which is the compact shape the
@@ -185,6 +186,9 @@ async function run(mode){
  const intent=mode.startsWith('classified-')?'Let the user draw freely on the canvas':mode==='chat-projection'||mode==='chat-omitted-whole'?'Show the disclosed messages as a chat':mode.startsWith('catalogue-body')?'Count down the disclosed span':'Double the edited value';
  vm.runInContext(`protocolContexts.fixture={value:${JSON.stringify(mode==='catalogue-readonly'?JSON.stringify(catalogueReadonlyFacts):mode==='catalogue-undisclosed'?JSON.stringify(catalogueUndisclosedFacts):mode==='catalogue-refused'?JSON.stringify(catalogueUndisclosedFacts):fixtureFacts)},schema:{kind:'record',fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0}};const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));runGeneration(factories,{intent:${JSON.stringify(mode==='catalogue-readonly'?'Double the edited value '+escapedCell:intent)},context:{id:'fixture'},target:frozenTarget,clockIntervalMs:1000,clockToleranceMs:2000,capabilities:${JSON.stringify(contracts)}});`,context);
  let asks=[],checks=0,issued=0,editSeen=false,discarded=0,isolatedStarts=0,acceptedSource=null,checkingContext=null,classificationAsks=0,surfaceAsks=0,alignmentAsks=0,alignmentQuestions=[],lookupBatches=[],catalogueBodyAsks=[],compiledPairs=[];
+ // The stages this run actually dispatched, in production order: the missing-need lookup is a mechanism
+ // call rather than an inference ask, so the fill-order assertions need both in one sequence.
+ let timeline=[];
  insertions=[];
  for(let turn=0;turn<2000;turn++){
   await new Promise(resolve=>setImmediate(resolve));
@@ -193,6 +197,16 @@ async function run(mode){
    if(mode==='question-cancelled'){assert.equal(snapshot.error.code,'CANCELLED','a cancelled question ended generation as a cancellation: '+JSON.stringify(snapshot.error));assert.equal(checks,0,mode+' checked a cancelled request');assert(asks.some(r=>r.stage==='question-review'),'the question was never reviewed');}
    else if(mode==='failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.equal(asks.length,1);assert.equal(checks,0);}
    else if(mode==='construction-failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.deepEqual(asks.map(r=>r.stage),['planning','selection-first']);assert.equal(checks,0);}
+   else if(mode==='selection-empty'){
+    // An unusable second selection batch stops the ordinary route: the empty batch is retried exactly
+    // once, no alignment runs, and only the one whole-writing admission produces the candidate.
+    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
+    assert.equal(asks.filter(r=>r.stage==='selection-second').length,2,'the empty second batch was not retried exactly once');
+    assert(!asks.some(r=>r.stage==='alignment'),'an unusable second batch still ran alignment');
+    assert.equal(asks.filter(r=>r.stage==='custom-whole').length,1,'the whole-writing fallback did not write the candidate');
+    assert(checks>0,'the fallback candidate was not checked');
+    assert.equal(snapshot.result.attempts,checks,'the fallback run did not count one attempt per checked candidate');
+   }
    else if(mode==='gap-ownership'){
     assert.equal(snapshot.error,null);assert(snapshot.result.candidateId);
     // The complete section draft stays editable after the composer's unissued-field verdict, so the
@@ -509,6 +523,8 @@ async function run(mode){
     assert(acceptedSource.deal.includes('export function f_section_timed_whenFinished(state: AppState): AppState {\n  return state;'),'the abandoned body replaced the compiling default: '+acceptedSource.deal.slice(0,2000));
     assert(acceptedSource.dealui.includes('timed: body abandoned — Hole body declares a top-level class: whenFinished'),acceptedSource.dealui);
     assert(!acceptedSource.deal.includes('Sneak'),'source outside the hole reached the emitted pair');
+    // An abandoned body is reported missing with its located reason, never covered by its default body.
+    assert(acceptedSource.dealui.includes('timed: missing — Catalogue body abandoned:'),'an abandoned body need was reported covered: '+acceptedSource.dealui);
    } else if(mode==='catalogue-body-authority'){
     // An authority verdict can be caused by a generated body (here provider access from the body): it
     // authorizes no source repair, but the body still reverts to its compiling default and the reverted
@@ -525,6 +541,9 @@ async function run(mode){
     assert.equal(catalogueBodyAsks.length,3,'the reverted body was asked three times: '+catalogueBodyAsks.length);
     assert(acceptedSource.dealui.includes('timed: body reverted — Catalogue hole body bound: whenFinished'),acceptedSource.dealui);
     assert(!acceptedSource.deal.includes('x'.repeat(601)),'the over-bound body reached the source');
+    // A default body is not the customization the need requested: the ledger reports the reverted need
+    // missing with that reason instead of keeping a judgment that accepted the default.
+    assert(acceptedSource.dealui.includes('timed: missing — Catalogue body reverted:'),'a reverted body need was reported covered: '+acceptedSource.dealui);
    }
   }
   else if(mode.startsWith('lookup-')){
@@ -532,6 +551,9 @@ async function run(mode){
    assert.equal(lookupBatches.length,1,'one issued lookup batch: '+JSON.stringify(lookupBatches));
    const looked=mode==='lookup-twins'?['highlight','second']:['highlight'];
    assert.deepEqual(lookupBatches[0].needs.map(need=>need.id),looked,'the missing needs are looked up once: '+JSON.stringify(lookupBatches.map(b=>b.needs.map(n=>n.id)))+' stages '+JSON.stringify(asks.map(r=>r.stage)));
+   // Fill order: concurrent grounding and live discovery precede the content parameter fill, which
+   // precedes any authored catalogue body.
+   assert(timeline.indexOf('lookup')>=0&&timeline.indexOf('content')>timeline.indexOf('lookup'),'the grounding/live lookup ran before the content fill: '+timeline.join(','));
    assert.equal(snapshot.result.attempts>=1,true);
    if(mode==='lookup-found'){
     assert(snapshot.result.candidateId,mode+' must build: '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
@@ -868,7 +890,7 @@ async function run(mode){
     case 'embedding/lookup':{
      // One issued batch: production DEAL dispatched the concurrent lookup before awaiting a reply. The
      // stage, budget, reasoning policy and operation identity are compiled DEAL's, never the adapter's.
-     assert.equal(request.function,'find');const batch=request.args[0];lookupBatches.push(batch);
+     assert.equal(request.function,'find');const batch=request.args[0];lookupBatches.push(batch);timeline.push('lookup');
      assert.equal(batch.stage,'lookup');assert.equal(batch.maxTokens,6000);assert.equal(batch.thinking,false);
      assert(/^issued-\d+$/.test(batch.operation),'the batch carries an issued operation identity: '+batch.operation);
      assert.equal(batch.asks,1,'the first lookup batch starts at its first ask');
@@ -910,7 +932,7 @@ async function run(mode){
      else if(request.function==='sha256')value=crypto.createHash('sha256').update(request.args[0]).digest('hex');
      else throw Error('Unexpected policy data');break;
     case 'embedding/inference':{
-     const r=request.args[0];asks.push(r);
+     const r=request.args[0];asks.push(r);timeline.push(r.stage);
      // Every stage prompt retains the original request and the disclosed facts; the stage schema is
      // its own. A prompt that dropped either would be a silent compliance gap, so the assertion is
      // unconditional and names the stage that broke it.
@@ -1023,8 +1045,11 @@ async function run(mode){
      else if(['selection-first','selection-second'].includes(r.stage)) {
       const questions=JSON.parse(r.input.split('\nISSUED QUESTIONS\n')[1]);
       const reads=mode==='scalar-read'||mode==='provider-text';const writes=mode.startsWith('text-generation')||mode==='provider-text';
+      if(mode==='selection-empty'&&r.stage==='selection-second'){value={content:'',finish:'stop',refusal:''};}
+      else {
       const answers=questions.map(q=>{let selected='unavailable';if(mode==='chat-projection'&&q.id==='shared'||mode==='chat-projection'&&/^(one|two|three|four|five)$/.test(q.id))selected='cat_'+q.id+'_spotlight';else if(mode.startsWith('catalogue-body')&&q.id==='timed')selected='cat_timed_timer';else if(mode==='lookup-deduped'&&q.id==='note')selected='cat_note_spotlight';else if(mode==='lookup-deduped'&&q.id==='highlight')selected='cat_highlight_spotlight';else if(mode.startsWith('lookup-')&&q.id==='note')selected=mode==='lookup-duplicate'?'cat_note_spotlight':'cat_note_note';else if(reads&&q.id.startsWith('real_'))selected='read';else if(reads&&q.id==='read')selected='scalar_0';else if(writes&&q.id.startsWith('generate_'))selected='generate';else if(writes&&q.id==='write')selected='text_0';else if(mode==='text-generation-sections'&&q.id==='note')selected='text_1';else if(q.id.startsWith('ownership_'))selected='authored';else if(q.id.startsWith('formula_'))selected='formula';else if(q.id.startsWith('units_'))selected=mode==='units-rejected'&&q.id==='units_wrong_scale'?'unavailable':'preserved';else if(mode==='classified-part'&&q.id==='calculate')selected='part_calculate';else if(mode==='classified-part-gap'&&q.id==='calculate')selected='part_calculate';else if(mode==='units-rejected')selected='part_'+q.id;else if(mode.startsWith('events')&&q.id==='calculate')selected='part_calculate';else if(mode==='events-open'&&q.id==='events_log')return {id:q.id,selected:'button',probabilities:q.options.map(o=>({id:o.id,p:0.2}))};else if(mode.startsWith('events')&&q.id==='events_log')selected=mode==='events-custom'?'unavailable':'button';else if(mode==='catalogue-readonly')selected={table:'cat_table_data_table',rail:'cat_rail_timeline',bars:'cat_bars_bar_chart',trend:'cat_trend_trend_chart',facts:'cat_facts_metrics',details:'cat_details_key_facts'}[q.id]||'unavailable';else if(mode.startsWith('alignment')&&q.id==='calculate')selected='part_calculate';else if(mode==='catalogue-readonly-empty')selected={table:'cat_table_data_table',rail:'cat_rail_timeline',bars:'cat_bars_bar_chart'}[q.id]||'unavailable';else if(mode==='catalogue-undisclosed')selected={table:'cat_table_data_table',watch:'cat_watch_spotlight'}[q.id]||'unavailable';else if(['ordinary','gap-ownership','repair','assembled-recovery'].includes(mode)||mode.startsWith('admission-')||(['store-reducer','assembly-imports'].includes(mode)&&q.id==='calculate')||['mixed','partial','truncated'].includes(mode)&&q.id==='calculate'||['region-repair','region-invalid'].includes(mode)&&q.id==='calculate')selected='part_calculate';else if(mode==='catalogue'&&q.id==='items')selected='cat_items_checklist';else if(mode==='catalogue'&&q.id==='choice')selected='cat_choice_actions';else if(mode==='catalogue-empty'&&q.id==='items')selected='cat_items_checklist';else if(mode==='catalogue-empty'&&q.id==='facts')selected='cat_facts_metrics';else if(mode==='catalogue-sections'&&q.id==='facts')selected='cat_facts_metrics';else if(mode.startsWith('structural-')&&q.id==='facts')selected='cat_facts_metrics';else if(mode==='catalogue-sections'&&q.id==='watch')selected='cat_watch_spotlight';else if(mode==='catalogue-sections'&&q.id==='details')selected='cat_details_key_facts';else if(mode==='catalogue-refused'&&q.id==='table')selected='cat_table_data_table';else if(mode==='catalogue-refused'&&q.id==='watch')selected='cat_watch_spotlight';return {id:q.id,selected,probabilities:q.options.map(o=>({id:o.id,p:o.id===selected?1:0}))};});
       value={content:JSON.stringify({answers}),finish:'stop',refusal:''};
+      }
      }
      else if(r.stage==='alignment') {
       // One batch per round, one question per open need, armed by the issued candidates only. The
@@ -1198,7 +1223,7 @@ async function run(mode){
  }
  throw Error('Production generation did not settle');
 }
-const MODES=[['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['alignmentRounds','alignment-rounds'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['scalarRead','scalar-read'],['providerText','provider-text'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsOpen','events-open'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];
+const MODES=[['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['selectionEmpty','selection-empty'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['alignmentRounds','alignment-rounds'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['scalarRead','scalar-read'],['providerText','provider-text'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsOpen','events-open'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];
 // A seam control breaks one production rule and reruns this item to observe that rule's assertion.
 // `--mode=<name>` runs only the named modes, so a control pays for the rule it breaks instead of the
 // whole matrix; an unfiltered run stays the gate item and is the only one that records pair digests.

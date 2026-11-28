@@ -131,7 +131,7 @@ elif name=='timeout':
         import re
         text=(ROOT/'tests/tools/test-composer.js').read_text().split('const group=')[0]
         calls=re.findall(r"\['(\w+)'(?:,'\w+')?\]",text)
-        expected='rejects disclosureReplay construct booleanFigure clockPart clockInputPart clockNeedSource clockDurationUnbuilt clockRejects writtenFormula writtenFormulaCases writtenFormulaPart assemblyRejects effectCompletion definitionConflict admissionCases readerConnection planOperation descriptorDraft contextOperation bindingReasons customWholeTrigger triggerOperations assemblyCases entriesNeedPart entriesEmptyPart rowTapPart presentationCases foreignAction numericTextCase seedDefaults figureRejects entryAggregateCases'.split()
+        expected='rejects disclosureReplay construct booleanFigure clockPart clockInputPart clockNeedSource clockDurationUnbuilt clockRejects writtenFormula writtenFormulaCases writtenFormulaPart assemblyRejects effectCompletion definitionConflict admissionCases readerConnection planOperation descriptorDraft contextOperation bindingReasons customWholeTrigger sceneRejects triggerOperations assemblyCases entriesNeedPart entriesEmptyPart rowTapPart presentationCases foreignAction numericTextCase seedDefaults figureRejects entryAggregateCases'.split()
         self.assertCountEqual(calls,expected)
         self.assertEqual(len(calls),len(set(calls)))
 

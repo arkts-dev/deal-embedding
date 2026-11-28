@@ -14,6 +14,9 @@ export function confirmation(module: string, functionName: string, argumentsJson
 export function origin(): string;
 export function requestAuthorizes(): boolean;
 export function requestTarget(): string;
+// The validated argument snapshot the frozen-request determination binds to that target. A call with any
+// other payload is not the request-disclosed mutation and needs host confirmation.
+export function requestArguments(): string;
 export function clockTrusted(): boolean;
 // The Session clock period this invocation was admitted in. A Session suspend and a resume each start a
 // new period, so a relative window captured under another one is undecidable and its reply admits
