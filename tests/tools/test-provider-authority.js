@@ -229,6 +229,22 @@ const scalar = name => 'f_parts_scalar_0_' + name;
     assert.equal(current[scalar('valid')], false, 'a non-read classification published a value');
   }
 
+  // A host approval is bound to one validated argument snapshot, and the host records its text through
+  // its own JSON codec while the emitted source asks the Session facts with the text its own
+  // JSON.stringify produced: org.json spells the double 1e-7 as `1E-7` and -0 as `-0`, the emitted source
+  // asks with `1e-7` and `0`. The binding the emitted admission calls finds the approval by the snapshot
+  // it covers, and a genuinely different snapshot still has none.
+  const spelling = load(emitted);
+  spelling.config = grantedFacts({ classification: { 'host/probe/write': 'mutating' }, confirmation: { 'host/probe/write#[1E-7]': 'approved', 'host/probe/write#[-0]': 'denied' } });
+  vm.runInContext('configureDealSession(config)', spelling);
+  const confirmation = argumentsJson => { spelling.argumentsJson = argumentsJson; return vm.runInContext("dealSession.confirmation('host/probe','write',argumentsJson)", spelling); };
+  const approved = confirmation('[1e-7]');
+  assert.equal(approved, 'approved', 'the approval of the validated snapshot was refused by the codec spelling: ' + String(approved));
+  assert.equal(confirmation('[0.0000001]'), 'approved', 'the same snapshot in a decimal spelling lost its approval');
+  assert.equal(confirmation('[0]'), 'denied', 'the denial of the validated snapshot was refused by the codec spelling');
+  assert.equal(confirmation('[2e-7]'), '', 'an approval of another snapshot was published for this call');
+  assert.equal(confirmation('["1e-7"]'), '', 'a string that spells a number was read as the approved number');
+
   // A revocation between send and reply discards the reply: no result, no continuation.
   const revoked = open(emitted, grantedFacts());
   await dispatch(revoked);

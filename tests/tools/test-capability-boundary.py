@@ -76,6 +76,18 @@ assert 'internal fun sameSnapshot(left: String, right: String): Boolean' in comp
 assert 'BigDecimal(left.toString()).compareTo(BigDecimal(right.toString())) == 0' in comparison, 'a number keeps its value across the two codecs: ' + ' '.join(comparison.split())[:400]
 wiring = 'CapabilityCall { facts(origin, determination) }'
 assert registry.count(wiring) == 1, 'the Session decides every call with the determination it issued: ' + wiring
+# A host confirmation is one decision about one target and validated argument snapshot, and its text is
+# the spelling the recording codec chose: neither leg may key the lookup on that text, or an approval of
+# the very snapshot the host validated is refused whenever the emitted source spells the numbers another
+# way. Both legs find it by comparing the parsed snapshots, and the registry drops a re-spelled status so
+# one payload never carries two answers.
+confirm = registry[registry.index('@Synchronized fun confirm('):registry.index('private fun facts(')]
+assert confirm.count('sameSnapshot(key.removePrefix(prefix), snapshot)') == 1, 'the registry keys a confirmation by the snapshot it validated: ' + ' '.join(confirm.split())
+confirmationLookup = 'sameSnapshot(key.substring(prefix.length), argumentsJson)'
+assert declared.count(confirmationLookup) == 1, 'the dispatch boundary finds a confirmation by its validated snapshot: ' + confirmationLookup
+binding = (root / 'android/assets/embedding/bindings/sandbox.js').read_text()
+assert 'function confirmationStatus(module, functionName, argumentsJson)' in binding, 'the emitted Session facts find a confirmation by its validated snapshot'
+assert 'if (sameSnapshotText(key.substring(prefix.length), argumentsJson)) return dealSessionFacts.confirmation[key]' in binding, 'the emitted Session facts compare the parsed snapshots, not their spelling'
 # Each accepted provider carries the class its own disclosure stated: a local registration's class map or
 # the class a discovered provider published beside its contract. Neither shape can lose it between the
 # disclosure and the facts, so a registry that keeps only the contract record is the defect this asserts.
