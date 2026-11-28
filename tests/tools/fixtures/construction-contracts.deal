@@ -128,17 +128,45 @@ export function schemas(): null {
   let issued: selection.Question[] = [selection.question("choice","remaining","coverage","Select",options)];
   let answers: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"second\",\"p\":0.5},{\"id\":\"first\",\"p\":0.5}]}]}",issued);
   insist(answers[0].accepted && answers[0].selected === "first","Inclusive threshold / issued-order tie");
-  // The ownership decision reads the user probability at its inclusive threshold regardless of the
-  // winning option, and an absent answer leaves it unchecked.
+  // Initial ownership reads the selected option and its confidence at the inclusive ownership threshold,
+  // so an authored winner beside a user probability still authors its own nonfactual content, while
+  // alignment reads the user probability at the same inclusive threshold regardless of the winner and an
+  // absent answer leaves both unchecked (docs/spec-v0.8.md:283).
   let ownershipQuestion: selection.Question[] = [selection.question("ownership_remaining","remaining","ownership","Is the content user-owned?",[{id:"user",criteria:"Retain exact disclosed content"},{id:"authored",criteria:"Author new text"}])];
   let ownershipAt: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.2},{\"id\":\"authored\",\"p\":0.8}]}]}",ownershipQuestion);
   insist(selection.userOwned(ownershipAt,"remaining"),"The ownership threshold ignored an inclusive user probability");
+  insist(!selection.initialOwned(ownershipAt,"remaining"),"An authored winner was read as user-owned initial content");
   let ownershipAbove: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.4},{\"id\":\"authored\",\"p\":0.6}]}]}",ownershipQuestion);
   insist(selection.userOwned(ownershipAbove,"remaining"),"A user probability above the threshold beside an authored winner was ignored");
+  insist(!selection.initialOwned(ownershipAbove,"remaining"),"An authored winner beside a user probability in [0.2,0.5) was read as user-owned initial content");
   let ownershipBelow: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.19},{\"id\":\"authored\",\"p\":0.81}]}]}",ownershipQuestion);
   insist(!selection.userOwned(ownershipBelow,"remaining"),"A user probability below the threshold owned the need");
+  insist(!selection.initialOwned(ownershipBelow,"remaining"),"A user probability below the threshold owned the need under initial ownership");
   insist(selection.ownershipChecked(ownershipBelow,"remaining"),"A checked ownership answer was read as unchecked");
   insist(!selection.ownershipChecked([],"remaining"),"An absent ownership answer was read as checked");
+  let ownershipTie: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"user\",\"probabilities\":[{\"id\":\"user\",\"p\":0.5},{\"id\":\"authored\",\"p\":0.5}]}]}",ownershipQuestion);
+  insist(selection.initialOwned(ownershipTie,"remaining") && selection.userOwned(ownershipTie,"remaining"),"A user winner at the issued-order tie was not user-owned under both rules");
+  let ownershipWon: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"user\",\"probabilities\":[{\"id\":\"user\",\"p\":0.8},{\"id\":\"authored\",\"p\":0.2}]}]}",ownershipQuestion);
+  insist(selection.initialOwned(ownershipWon,"remaining"),"A user winner above the threshold was not user-owned initial content");
+  // The inclusive boundary of the initial rule's selected confidence. A two-option ownership question
+  // cannot decode a winning confidence below one half, so the answer record is issued directly at the
+  // exact threshold and just below it.
+  let atThreshold: selection.Answer[] = [{id:"ownership_remaining",selected:"user",probability:selection.threshold("ownership"),accepted:true,probabilities:[{id:"user",p:0.5},{id:"authored",p:0.5}]}];
+  insist(selection.initialOwned(atThreshold,"remaining"),"A user winner at the inclusive ownership threshold was not user-owned");
+  let underThreshold: selection.Answer[] = [{id:"ownership_remaining",selected:"user",probability:0.19,accepted:true,probabilities:[{id:"user",p:0.5},{id:"authored",p:0.5}]}];
+  insist(!selection.initialOwned(underThreshold,"remaining"),"A user winner below the ownership threshold was user-owned");
+  // The user-owned need's request quote evidence: an exact quote is its evidence, a quote the request
+  // never contains rejects, and an absent quote leaves the need unchecked rather than rejected
+  // (docs/spec-v0.8.md:283).
+  let request: string = "Keep the disclosed note: Remember the milk";
+  insist(disclosure.quoteEvidence(request,"Remember the milk").status === "exact","An exact request quote was not the quote evidence");
+  insist(disclosure.admitsQuote(request,"Remember the milk"),"An exact request quote was refused");
+  insist(disclosure.quoteEvidence(request,"").status === "absent","An absent quote was not reported unchecked");
+  insist(disclosure.quoteEvidence(request,"").reason !== "","An absent quote carried no located reason");
+  insist(!disclosure.admitsQuote(request,""),"An absent quote was admitted as exact evidence");
+  insist(disclosure.quoteEvidence(request,"Remember the bread").status === "fabricated","A fabricated quote was not rejected");
+  insist(disclosure.quoteEvidence(request,"Remember the bread").reason === "User-owned content has no exact request quote","The fabricated quote's located reason: "+disclosure.quoteEvidence(request,"Remember the bread").reason);
+  insist(!disclosure.admitsQuote(request,"Remember the bread"),"A fabricated quote was admitted as exact evidence");
   let rejected: boolean = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"second\",\"probabilities\":[{\"id\":\"first\",\"p\":0.5},{\"id\":\"second\",\"p\":0.5}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Wrong tie winner");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":1}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Missing option");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":0.66},{\"id\":\"second\",\"p\":0.33}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Rounded sum is invalid; never renormalize Jev answers");
