@@ -699,6 +699,25 @@ export async function ownership(): Promise<string> {
   let plainPlan: plans.Plan = {title:"T",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[{id:"facts",type:"content",words:"Show the disclosed facts",quote:"",reads:[],required:true,spec:{}}],questions:[]};
   let plain: catalogue.Offering[] = catalogue.offerings(catalogue.definitions(),plainPlan,plainPlan.needs[0]);
   result.unstated = plain.length;
+  // Eligibility is decided per need, not per need type: a live need presents a number, so the sections
+  // that publish a number port are its candidates and a section whose published ports carry no value of
+  // that type is refused with the located reason (catalogue-sections "Catalogue kind contract"
+  // Eligibility; docs/spec-v0.8.md:285). The value type is the plan's own published value, never a
+  // second table.
+  let livePlan: plans.Plan = {title:"T",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[{id:"meter",type:"live",words:"Read the disclosed meter value",quote:"",reads:[],required:true,spec:{label:"Meter",measure:"number",unit:"",query:"host/probe.read"}}],questions:[]};
+  let liveKinds: string[] = [];
+  for (let alternative of catalogue.alternatives(livePlan)) { liveKinds[liveKinds.length] = alternative.kind; }
+  result.live = liveKinds;
+  result.liveCarried = catalogue.ineligibility(livePlan,livePlan.needs[0],definition("reading_status"));
+  result.liveUncovered = catalogue.ineligibility(livePlan,livePlan.needs[0],definition("metrics"));
+  // An entries need publishes a number too, so the same predicate decides its candidate set, and a scene
+  // or an action need is never a catalogue candidate at all: the scene is written and the action is
+  // bound to its issued operation.
+  let entriesPlan: plans.Plan = {title:"T",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[{id:"rows",type:"entries",words:"Log the disclosed rows",quote:"",reads:[],required:true,spec:{label:"Rows",fields:[]}},{id:"picture",type:"scene",words:"Draw the disclosed plan",quote:"",reads:[],required:true,spec:{}},{id:"save",type:"action",words:"Record the disclosed row",quote:"",reads:[],required:true,spec:{on:"button",operation:"host/log.write"}}],questions:[]};
+  let entriesKinds: string[] = []; let sceneKinds: number = 0; let actionKinds: number = 0;
+  for (let alternative of catalogue.alternatives(entriesPlan)) { if (alternative.need === "rows") { entriesKinds[entriesKinds.length] = alternative.kind; } if (alternative.need === "picture") { sceneKinds = sceneKinds+1; } if (alternative.need === "save") { actionKinds = actionKinds+1; } }
+  result.entries = entriesKinds; result.sceneKinds = sceneKinds; result.actionKinds = actionKinds;
+  result.entriesUncovered = catalogue.ineligibility(entriesPlan,entriesPlan.needs[0],definition("spotlight"));
   // Rejection: another eligible kind is issued only when the preferred kind is ineligible, and each of
   // those candidates carries the located reason it displaced the preference.
   let withoutLedger: catalogue.Definition[] = [];

@@ -430,6 +430,15 @@ export function figureAccepted(need: string, answers: selections.Answer[]): bool
   if (askedWritten) { return written; }
   return formula;
 }
+// A figure need whose accepted alternative is a written formula is emitted by this parts owner: the
+// written formula is lowered over the figure's issued operands and verified against its example before
+// anything is built (applyWritten above). Such a figure never enters an alignment batch, because no
+// catalogue section can replace the calculation the written formula implements
+// (generation-recovery-and-source-editing "Alignment" bypass).
+export function writtenFormula(need: string, answers: selections.Answer[]): boolean {
+  for (let answer of answers) { if (answer.id === "written_formula_"+need && answer.selected === "written" && answer.accepted) { return true; } }
+  return false;
+}
 export function formulaQuestions(plan: plans.Plan, definitions: Definitions, first: selecting.Result): selections.Question[] {
   let questions: selections.Question[] = [];
   for (let figure of definitions.figures) {
