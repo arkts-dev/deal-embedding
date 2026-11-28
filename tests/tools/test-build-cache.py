@@ -152,8 +152,8 @@ rm -rf "build/$app/rjava"
         sources = re.findall(r'^  (\S+\.kt)', script.read_text(), re.MULTILINE)
         # The extracted inventory is pinned so a formatting change cannot silently shrink the compile,
         # and its entries stay distinct so dropping one cannot be hidden by duplicating another.
-        self.assertEqual(len(sources), 28)
-        self.assertEqual(len(set(sources)), 28)
+        self.assertEqual(len(sources), 29)
+        self.assertEqual(len(set(sources)), 29)
         with tempfile.TemporaryDirectory() as directory:
             work = pathlib.Path(directory)
             for folder in ('tools', 'tests/tools', 'bin', 'kotlin/bin', 'kotlin/lib', 'jdk', 'build/embedding-library/classes'):
@@ -195,7 +195,7 @@ echo class > "$out/dev/deal/embedding/RendererRulesTestKt.class"
             self.assertEqual(len((work / 'calls').read_text().splitlines()), 2)
             # Cached bytecode must still expose an assertion failure, not cache the result.
             self.assertIn('cache hit', run(7))
-            self.assertEqual(len((work / 'assertions').read_text().splitlines()), 16)
+            self.assertEqual(len((work / 'assertions').read_text().splitlines()), 21)
             for path in work.glob('build/renderer-rules-cache/*/classes/**/*.class'):
                 path.write_text('corrupt')
             self.assertNotIn('cache hit', run())

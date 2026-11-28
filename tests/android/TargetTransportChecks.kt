@@ -25,6 +25,16 @@ export view Panel(state: app.AppState): View { ui.Column() { ui.NumberField(labe
 fun checkTargetTransport(context: Context): String {
     val gateway = GenerationGatewayConfig("http://127.0.0.1:1/generate", "fixture")
     check(runCatching { EmbeddingConfig("invalid-target", gateway, target="print") }.isFailure)
+    // A host that issues no target registers nothing: the configuration refuses it before any protocol,
+    // provider, generation or workspace exists, so there is nothing to compile or mount.
+    val absentNamespace = "target-transport-absent-${java.util.UUID.randomUUID()}"
+    val absent = runCatching { EmbeddingConfig(absentNamespace, gateway, target = null) }
+    check(absent.isFailure) { "a host configuration without a target must be refused" }
+    check(checkNotNull(absent.exceptionOrNull()).message.orEmpty().contains("ADMISSION_TARGET")) { "the refusal must name its bound: ${absent.exceptionOrNull()}" }
+    check(context.getSharedPreferences(absentNamespace,0).all.isEmpty()) { "a refused host configuration persisted nothing" }
+    Embedding.open(context, EmbeddingConfig(absentNamespace, gateway, target = "screen")).use { api ->
+        check(api.saved().isEmpty()) { "a refused host configuration mounted no Experience" }
+    }
     val source = targetTransportSource()
     for (target in listOf("screen", "chat", "card")) {
         val namespace = "target-transport-$target-${java.util.UUID.randomUUID()}"
@@ -105,5 +115,5 @@ fun checkTargetTransport(context: Context): String {
             api.close(session);api.forget(experience)
         }
     }
-    return "PASS: host screen/chat/card through packaged generate/load/check/mount/edit/save/reopen; mismatches rejected with data retained"
+    return "PASS: absent host target rejected before registration, generation, compilation or mount; host screen/chat/card through packaged generate/load/check/mount/edit/save/reopen; mismatches rejected with data retained"
 }

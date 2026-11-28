@@ -8,7 +8,7 @@ import dev.deal.shell.AssistanceBuild
 class OrganizerHost(context: Context) {
     val embedding = Embedding.open(context,
         EmbeddingConfig("organizer-protocol", GenerationBuild.gateway(), AssistanceBuild.discoveryGateway(),
-            retainState = true),
+            retainState = true, target = "screen"),
         listOf(organizerCapabilities(context)),
         trustProvider = { uid -> uid != context.applicationInfo.uid && Connections.trusted(context,uid) })
 }

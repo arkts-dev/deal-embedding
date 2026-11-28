@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Deterministic items over the pure renderer rules; no Compose or Android needed.
+# Deterministic items over the pure renderer rules and the host presentation target; no Compose or
+# Android needed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 KOTLIN_HOME=${KOTLIN_HOME:-/snap/kotlin/current}
@@ -31,6 +32,7 @@ SOURCES=(
   android/src/rendering/RendererContractScript.kt \
   build/embedding-library/generated/PackProjections.kt \
   tests/tools/fixtures/RendererRulesTest.kt \
+  tests/tools/fixtures/HostTargetConfigTest.kt \
   tests/tools/fixtures/ImageLoadTest.kt \
   tests/tools/fixtures/ImageTransportTest.kt
 )
@@ -61,3 +63,6 @@ fi
 java -cp "$OUT:$CLASSES:$KOTLIN_HOME/lib/kotlin-stdlib.jar" dev.deal.embedding.RendererRulesTestKt "$PWD"
 java -cp "$OUT:$CLASSES:$KOTLIN_HOME/lib/kotlin-stdlib.jar" dev.deal.embedding.ImageLoadTestKt "$PWD"
 java -cp "$OUT:$CLASSES:$KOTLIN_HOME/lib/kotlin-stdlib.jar" dev.deal.embedding.ImageTransportTestKt
+# The host presentation target is issued configuration: absent or out-of-set values are refused by the
+# configuration before any registry, generation, compilation or mount, and the issued set is carried.
+java -cp "$OUT:$CLASSES:$KOTLIN_HOME/lib/kotlin-stdlib.jar" dev.deal.embedding.hosttarget.HostTargetConfigTestKt

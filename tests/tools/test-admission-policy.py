@@ -248,5 +248,96 @@ class AssistanceLifecycleTest(unittest.TestCase):
                 self.assertNotIn('return decision(', implementation, name)
 
 
+def call_arguments(text, start):
+    """The argument text of the call whose opening parenthesis is at `start`, string literals skipped."""
+    depth, index, quote = 0, start, None
+    while index < len(text):
+        character = text[index]
+        if quote:
+            if character == '\\':
+                index += 2
+                continue
+            if character == quote:
+                quote = None
+        elif character in '"\'`':
+            quote = character
+        elif character == '(':
+            depth += 1
+        elif character == ')':
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:index]
+        index += 1
+    raise AssertionError('unbalanced host configuration call')
+
+
+def top_level_arguments(arguments):
+    """The comma-separated arguments of one call, with nested calls, literals and lambdas kept whole."""
+    parts, current, depth, index, quote = [], '', 0, 0, None
+    while index < len(arguments):
+        character = arguments[index]
+        if quote:
+            current += character
+            if character == '\\':
+                if index + 1 < len(arguments):
+                    current += arguments[index + 1]
+                index += 2
+                continue
+            if character == quote:
+                quote = None
+        elif character in '"\'`':
+            quote = character
+            current += character
+        elif character in '([{':
+            depth += 1
+            current += character
+        elif character in ')]}':
+            depth -= 1
+            current += character
+        elif character == ',' and depth == 0:
+            parts.append(current)
+            current = ''
+        else:
+            current += character
+        index += 1
+    parts.append(current)
+    return parts
+
+
+def host_call_sites():
+    """Every in-repo host configuration construction with its own argument list."""
+    sites = []
+    for directory in ('android', 'demos', 'tests'):
+        for path in sorted((ROOT / directory).rglob('*.kt')):
+            text = path.read_text()
+            for match in re.finditer(r'(?<!class )\bEmbeddingConfig\(', text):
+                sites.append((path.relative_to(ROOT).as_posix(), call_arguments(text, match.end() - 1)))
+    return sites
+
+
+class HostTargetConfigurationTest(unittest.TestCase):
+    """The host presentation target is issued configuration, never a default of either carrier."""
+
+    def test_no_carrier_defaults_the_presentation_target(self):
+        config = CONFIG.read_text()
+        # No default on either carrier: a host that issues nothing gets a rejection, not screen.
+        self.assertIn('val target: String?,', config)
+        self.assertNotIn('val target: String = "screen"', config)
+        self.assertIn('ADMISSION_TARGET: the host must issue the presentation target screen|chat|card', config)
+        runtime = (ROOT / 'android/src/ExperienceRuntime.kt').read_text()
+        self.assertIn('val target: String,', runtime)
+        self.assertNotIn('val target: String = "screen"', runtime)
+        # The one caller hands the validated issued target to the runtime carrier; a null is unreachable.
+        self.assertIn('target=config.hostTarget', EMBEDDING.read_text())
+
+    def test_every_in_repo_host_names_its_presentation_target(self):
+        sites = host_call_sites()
+        self.assertTrue(sites, 'the scan found no host configuration call site')
+        unnamed = [path for path, arguments in sites
+                   if not any(re.match(r'target\s*=', argument.strip())
+                              for argument in top_level_arguments(arguments))]
+        self.assertEqual(unnamed, [], 'every in-repo host call site must name its presentation target')
+
+
 if __name__ == '__main__':
     unittest.main()
