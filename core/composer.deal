@@ -1140,6 +1140,11 @@ export async function assembleWith(composition: screens.Composition, computation
   // The currentness hook is emitted once per assembly with the spec signature. Only an issued
   // operation with a matching sequence, phase, revision, an unexpired prerequisite and the readiness
   // of its arguments is current.
+  // The emitted structural snapshot comparison: the host records the determination's validated arguments
+  // through its own JSON codec, so the same snapshot can arrive in another key order or another number
+  // spelling (1E+21 against 1e+21). Generated source compares the parsed values exactly as compiled policy
+  // does, never the JSON text, so a validated snapshot is not refused by its spelling.
+  let snapshotSource: string = "export function sameSnapshotValue(left: unknown, right: unknown): boolean { if (left === null || right === null) { return left === right; } if (typeof left === \"number\" && typeof right === \"number\") { return (left as number) === (right as number); } if (typeof left === \"string\" || typeof left === \"boolean\") { return left === right; } if (Array.isArray(left) && Array.isArray(right)) { let lefts: readonly unknown[] = left as readonly unknown[]; let rights: readonly unknown[] = right as readonly unknown[]; if (lefts.length !== rights.length) { return false; } let index: number = 0; while (index < lefts.length) { if (!sameSnapshotValue(lefts[index],rights[index])) { return false; } index = index+1; } return true; } if (typeof left === \"object\" && typeof right === \"object\" && !Array.isArray(left) && !Array.isArray(right)) { let a: Record<string, unknown> = left as Record<string, unknown>; let b: Record<string, unknown> = right as Record<string, unknown>; let keys: string[] = Object.keys(a); if (keys.length !== Object.keys(b).length) { return false; } for (let key of keys) { if (!Object.hasOwn(b,key)) { return false; } if (!sameSnapshotValue(a[key],b[key])) { return false; } } return true; } return false; }\nexport function sameSnapshot(left: string, right: string): boolean { if (left === right) { return true; } try { return sameSnapshotValue(JSON.parse(left),JSON.parse(right)); } catch (unknownError) { return false; } }\n";
   let hook: string = "export function invocationCurrent(state: AppState, operationId: string, sequence: number, phase: string, revision: number): boolean {\n";
   let operationIndex: number = 0;
   while (operationIndex < operations.length) {
@@ -1367,7 +1372,7 @@ export async function assembleWith(composition: screens.Composition, computation
   recompute = recompute+"  return state;\n}\n";
   let initial: Record<string, string> = {};
   for (let item of allFields) { initial[item.name] = item.initial; if (item.role === "derived") { initial[item.name+"_ready"] = "false"; initial[item.name+"_reason"] = "\"Not ready\""; if (displayable(item.type)) { initial[item.name+"_display"] = placeholder(item.type); } } }
-  declarations = declarations+recompute+initialStateSource(allFields,initial)+hook+expirySource+recordExpiry+admitSource+settleSource+bumpSource+operationSource+"export function main(): void { return; }\n";
+  declarations = declarations+recompute+initialStateSource(allFields,initial)+snapshotSource+hook+expirySource+recordExpiry+admitSource+settleSource+bumpSource+operationSource+"export function main(): void { return; }\n";
   // The compiled app module owns the persisted authoritative projection: only authoritative fields are
   // written, restore allocates the typed state and rebuilds derived fields with the same recompute
   // before any view exists. A saved record with an unsupported or missing field is refused atomically.

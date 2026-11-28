@@ -30,10 +30,13 @@ function open(mode,options={}){
   context.__scheduleEffect=options.effects
     ?(run,deliver,fail,exit)=>{Promise.resolve().then(run).then(result=>{deliver(result);}).catch(error=>fail(error)).finally(()=>exit());}
     :()=>{throw Error('No effect expected');};
+  // A cold reopen mounts the saved checkpoint of the pair just driven, exactly as the production
+  // Session restore does, so the lifecycle item reads the state a real reopen publishes.
+  context.__restored=options.restore===undefined?null:options.restore;
   vm.runInContext(`
     const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));
     const {entry,rt,checkpointSchema}=dealLoad(factories,'experience_entry.js');
-    const session=createDealUiSession(entry,rt,null,__scheduleEffect,checkpointSchema);
+    const session=createDealUiSession(entry,rt,__restored,__scheduleEffect,checkpointSchema);
     globalThis.__session=session;globalThis.__entry=entry;globalThis.__rt=rt;globalThis.__checkpointSchema=checkpointSchema;
   `,context);
   return {
@@ -305,5 +308,74 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
   assert.strictEqual(stale.f_parts_scalar_0_pending,false);
 }
 
-console.log('emitted runtime: toggle boolean payload, guarded draft reason and reason-free state, the five notice sites, the emitted scalar-read Load payload, the pack fact containers and the read-only catalogue sections passed');
+// --- classified-part: the emitted scene lifecycle through the production Session.
+// The written scene is the pair the packaged generation entry emitted and the production compiler
+// checked; the states below are the compiled authoritative record after committed dispatches, so the
+// start's snapshot, the one-way settle, recomputation and a cold reopen are all executed mechanics, not
+// a description of the issued contract.
+function sceneLifecycle(){
+  const field=name=>'f_gap_'+name;
+  const surface=tree=>{let found;nodes(tree,'Surface',node=>{found={frame:slot(node,'onFrame'),shapes:props(node).shapes.stringValue,width:props(node).width.numberValue};});return found;};
+  const buttons=tree=>{let start;nodes(tree,'Button',node=>{if(props(node).text!==undefined&&props(node).text.stringValue==='Start')start=slot(node,'onClick');});return start;};
+  const input=tree=>{let change;nodes(tree,'TextField',node=>{if(change===undefined)change=slot(node,'onChange');});return change;};
+  const runtime=open('classified-part');
+  const start=buttons(runtime.tree()),change=input(runtime.tree()),picture=surface(runtime.tree());
+  assert(Number.isInteger(start)&&Number.isInteger(change)&&Number.isInteger(picture.frame),'the emitted scene binds its start, its read input and its Surface frame handler');
+  let current=runtime.state();
+  assert.strictEqual(current[field('snapshot_scene_value')],0,'a scene before its start holds no snapshot');
+  assert.strictEqual(current[field('started_scene')],false);
+  assert.strictEqual(current[field('settled_scene')],false);
+  // The start copies every read input into the scene's own snapshot state.
+  const read=current['f_parts_value'];
+  runtime.dispatch(start,'0');
+  current=runtime.state();
+  assert.strictEqual(current[field('started_scene')],true,'the start did not mark the scene started');
+  assert.strictEqual(current[field('settled_scene')],false,'the start settled the scene');
+  assert.strictEqual(current[field('snapshot_scene_value')],read,'the start did not copy its read input into the snapshot');
+  assert.strictEqual(current[field('snapshot_scene_active')],current['f_parts_active'],'the start did not copy every read input');
+  // A later edit changes the plan input, and a second start while the snapshot is pending takes no
+  // second snapshot: the started scene stays on the value it copied.
+  runtime.dispatch(change,'9');
+  runtime.dispatch(start,'0');
+  current=runtime.state();
+  assert.strictEqual(current['f_parts_value'],9,'the edit did not commit its plan input');
+  assert.strictEqual(current[field('snapshot_scene_value')],read,'an edit or a duplicate start re-snapshotted a started scene');
+  assert.strictEqual(current[field('settled_scene')],false);
+  // Frames advance the scene-owned state until it settles, and the Surface picture follows it.
+  const before=picture.shapes;
+  for(let frame=0;frame<30;frame++)runtime.dispatch(picture.frame,'16');
+  current=runtime.state();
+  assert.strictEqual(current[field('frames_scene')],30,'the frame reducer did not advance the scene-owned state');
+  assert.strictEqual(current[field('settled_scene')],true,'the scene did not settle on its own frame');
+  assert.notStrictEqual(surface(runtime.tree()).shapes,before,'the scene Surface never changed during its frames');
+  const settledPicture=surface(runtime.tree()).shapes;
+  // Settling is one way: further frames and a committed recomputation leave the settled scene unchanged.
+  runtime.dispatch(picture.frame,'16');
+  runtime.dispatch(change,'12');
+  current=runtime.state();
+  assert.strictEqual(current[field('settled_scene')],true,'a frame after settling left the scene unsettled');
+  assert.strictEqual(current[field('frames_scene')],30,'a frame after settling advanced the settled scene');
+  assert.strictEqual(surface(runtime.tree()).shapes,settledPicture,'the settled Surface changed on a later frame');
+  assert.strictEqual(current[field('snapshot_scene_value')],read,'a recomputation re-snapshotted the settled scene');
+  assert.strictEqual(current['f_parts_value'],12,'the edit after settling did not commit');
+  // A cold reopen restores the settled marker, the frame count and the snapshot from the record; no
+  // frame, recomputation or restore changes them.
+  const reopened=open('classified-part',{restore:JSON.parse(vm.runInContext('__session.checkpoint()',runtime.context))});
+  const restored=reopened.state();
+  assert.strictEqual(restored[field('settled_scene')],true,'a cold reopen did not restore the settled marker');
+  assert.strictEqual(restored[field('frames_scene')],30,'a cold reopen did not restore the settled frame count');
+  assert.strictEqual(restored[field('snapshot_scene_value')],read,'a cold reopen changed the scene snapshot');
+  const reopenedPicture=surface(reopened.tree());
+  assert(Number.isInteger(reopenedPicture.frame),'the reopened scene lost its Surface');
+  // A new start after settling is a new explicit action: it takes a fresh snapshot of the current read
+  // inputs and a fresh unsettled scene.
+  reopened.dispatch(buttons(reopened.tree()),'0');
+  const restarted=reopened.state();
+  assert.strictEqual(restarted[field('snapshot_scene_value')],restored['f_parts_value'],'a new start after settling did not take a fresh snapshot');
+  assert.strictEqual(restarted[field('settled_scene')],false,'a new start after settling kept the settled marker');
+  assert.strictEqual(restarted[field('frames_scene')],0,'a new start after settling kept the settled frame count');
+}
+sceneLifecycle();
+
+console.log('emitted runtime: toggle boolean payload, guarded draft reason and reason-free state, the five notice sites, the emitted scalar-read Load payload, the pack fact containers, the read-only catalogue sections and the emitted scene lifecycle passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

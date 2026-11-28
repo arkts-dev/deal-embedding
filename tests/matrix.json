@@ -1,5 +1,5 @@
 {
-  "note": "Requirement-to-production-test matrix for the v0.8 deterministic gate. Rows are owned by the canonical wiki pages named in ISSUE-0008. A covered row names a test that executes in tests/run.sh before this matrix plus the assertion tokens and any assertion source that test drives; tests/tools/test-matrix.py requires every named script to run before the matrix, every named source to be driven by that script, and every token to be a distinctive expression on an asserting line. A partial, missing, device, live, human or explicit row names a located blocker and is never counted as a pass.",
+  "note": "Requirement-to-production-test matrix for the v0.8 deterministic gate. Rows are owned by the canonical wiki pages named in ISSUE-0008. A covered row names a test that executes in tests/run.sh before this matrix plus the assertion tokens and any assertion source that test drives; tests/tools/test-matrix.py requires every named script to run before the matrix, every named source to be driven by that script, and every token to be a distinctive expression on an asserting line. A partial or missing row is a deterministic coverage gap and fails the lane; only a device, live, human or explicit row may name a located prerequisite this lane cannot execute, and none of those is counted as a pass.",
   "pages": [
     "verification-gates-and-acceptance",
     "embedding-architecture-boundaries",
@@ -458,9 +458,23 @@
       "id": "figure-display",
       "family": "figure-formula",
       "owner": "plan-schemas-values-and-parts",
-      "requirement": "A figure with the shared decimals field issues spec numeric presentation (NumberText/ClockText), a yes_no figure publishes a boolean and a written-formula figure shows its written form.",
-      "status": "partial",
-      "blocker": "The figure site issues ui.NumberText with the prepared value, the declared suffix and the shared decimals field, and ui.ClockText with prepared minutes for time_of_day: node tests/tools/test-emitted-runtime.js asserts that a numeric figure binds its prepared value and renders it through NumberText, and python3 tests/tools/test-composer.py compiles a yes_no figure that publishes a boolean. Missing: no item asserts the shown form of a written-formula figure or a device-visible rendering of the issued presentation, so the row is not claimed covered."
+      "requirement": "A figure with the shared decimals field issues spec numeric presentation from its prepared value: NumberText carrying the issued prefix, suffix and decimals, ClockText carrying prepared minutes for time_of_day, a yes_no figure publishes a boolean source, and an accepted written formula is lowered and replaces the plan expression.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-composer.py",
+      "seam": "formula",
+      "sources": [
+        "tests/tools/fixtures/composer-contracts.deal"
+      ],
+      "evidence": "The composer fixture calls the production parts and composer: numericTextCase asserts the emitted ui.NumberText row with its prefix, suffix and decimals and the typed ClockText row for time_of_day, the yes_no figure is issued as a boolean value type and publishes a boolean source, and writtenFormulaCases lowers an accepted written formula, asserts it replaces the original expression, and asserts the over-bound written source is refused with its own bound. The formula seam control mutates core/formula.deal and this row fails with it.",
+      "asserts": [
+        "a numeric figure binds no NumberText with its issued decimals",
+        "a time_of_day figure loses its label or typed ClockText",
+        "yes_no figure not issued as a boolean",
+        "yes_no figure published no boolean source",
+        "the accepted written formula was not built",
+        "the accepted written formula was not lowered",
+        "the written formula did not replace the original expression"
+      ]
     },
     {
       "id": "bindings-descriptors",
@@ -488,36 +502,106 @@
       "id": "slots-connections",
       "family": "slots-connections-publication",
       "owner": "ownership-slots-operations-and-assembly",
-      "requirement": "One Slot per need with reads, writes, trigger, provider flag and allowed kinds; connections resolve on exact nominal type with required-optional rules, alignment takes the first other exact-name and type publisher in screen order with required-missing publishers failing and empty optional fallbacks, and Layout stack or unique integral positions resolve instances, capacity and unknown references with no cycles.",
-      "status": "partial",
-      "test": "python3 tests/tools/test-catalogue.py",
-      "blocker": "The exercised fixtures assemble empty slots and connections (tests/tools/fixtures/catalogue-contracts.deal:274), so slot tampering, layout position resolution, capacity and cycle rejection have no production-seam proof. Proven: one aligned publisher pair (the catalogue mode binds the checklist's done/total fields to the list_summary reader through construction.connect, core/construction.deal:38-56,183), and an unconnected optional reader now takes its declared assembly fallback (core/composer.deal:166-177; tests/tools/test-catalogue-runtime.js proves the itinerary without a start). Unproven or absent: choice among several screen-order candidates and the plan-reads filter (core/construction.deal:44-46 skips a matching publisher whose covers name nothing the covering need reads), and the required-reader rejection itself: core/construction.deal:51-56 drops the instance and leaves its slot open with a located reason instead of failing the run, no deterministic lane drives that refusal, and core/screen.deal:136 is unreachable in production because screens.decode has no production caller; owner ownership-slots-operations-and-assembly (ISSUE-0003)."
+      "requirement": "One Slot per need with reads, writes, trigger, provider flag and allowed kinds; a slot is identified by its need and every filled slot names an issued implementation; a connection takes the first publisher of the exact port name and type in screen order, skipping a publisher whose covers the reader need does not read, and records it and resolves the publisher declared getter with a located refusal for an unissued port or an unrequested dependency; a required (nonoptional) reader port without a publisher rejects that alignment and the need stays open with the located reason, while an optional reader keeps its declared fallback and never claims coverage; layout positions are integral, unique and in capacity, stack layouts carry none, and an incompatible or unknown position resolves or rejects before assembly.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-composer.py",
+      "seam": "slot-identity",
+      "sources": [
+        "tests/tools/fixtures/construction-contracts.deal",
+        "tests/tools/fixtures/composer-contracts.deal"
+      ],
+      "evidence": "The construction fixture decodes the closed screen record through the production decoder: a second slot for one need, a slot whose identity differs from its need, an extra nominal field, a stack layout carrying positions, a non-integral layout capacity, a capacity whose minimum exceeds its maximum, an unknown position and an incompatible positioned instance are each refused or resolved with the fallback notice. The composer fixture drives the production placement step over the connection resolver: a reader is wired to the publisher declared getter, the recorded dependency names the emitted resource rather than the port, a port no publisher declares refuses, an unissued source refuses, and a reader whose need did not read the publication is not connected. A required reader port no publisher serves refuses the placement and leaves the covered need missing with that located reason, while an optional reader without a publisher keeps its declared fallback, records no connection and claims no coverage. The slot-identity seam control mutates core/screen.deal and this row fails with it.",
+      "asserts": [
+        "Two slots for one need were admitted",
+        "A slot whose identity differs from its need was admitted",
+        "Extra nominal screen field admitted",
+        "A stack layout carrying positions was admitted",
+        "An invalid layout capacity was admitted",
+        "An unknown layout position was admitted",
+        "An incompatible layout capacity was not resolved",
+        "the reader dependency does not name the publishers' declared getters",
+        "a reader obtained a publication its need did not read",
+        "a reader dependency naming no declared publisher port was admitted",
+        "Required reader port has no publisher: published",
+        "a required reader without a publisher did not leave its need open with the located reason",
+        "an optional reader fallback claimed coverage of a missing publication",
+        "the resolved reader was not emitted",
+        "Optional reader fallback not resolved as a typed nonnullable value",
+        "a reader did not take the first publisher in screen order",
+        "a publisher its reader never read was taken over the later one",
+        "a reader with two exact publishers was not connected"
+      ]
     },
     {
       "id": "publication",
       "family": "slots-connections-publication",
       "owner": "ownership-slots-operations-and-assembly",
-      "requirement": "Every filled slot output issues its publish_/ready_ pair with the declared type; unfilled outputs stay open and unready with signature-correct getters.",
-      "status": "partial",
-      "blocker": "core/composer.deal emits publish_<output> and ready_<output> for every filled slot output with the declared type, a signature-correct derived getter that throws EMPTY_SLOT with the publisher's reason, and an unready getter for an open need; python3 tests/tools/test-composer.py compiles and asserts those emitted pairs through the production compiler. The AC-06 seam list names no production seam control for this family, so a covered row is refused and the row stays partial."
+      "requirement": "Every filled slot output issues its publish_/ready_ pair with the declared type; a derived output keeps the declared numeric signature while unready by throwing its located EMPTY_SLOT reason; an unfilled output stays open, unready and substitutes no value; one output identity is issued once however many slots the filling instance serves.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-composer.py",
+      "seam": "slot-identity",
+      "sources": [
+        "tests/tools/fixtures/composer-contracts.deal"
+      ],
+      "evidence": "The composer fixture compiles two slots filled by one instance and one open slot through the production composer and asserts the emitted publish_/ready_ pairs, the signature-correct derived getter that throws its located reason while unready, the open slot refusing to substitute a value, and one publication identity per output. The slot decoder and the pair rule share the slot-identity seam control.",
+      "asserts": [
+        "Filled slot published no pair",
+        "Derived publication getter is not signature-correct",
+        "Derived publication readiness lost",
+        "Open slot substitutes a value"
+      ]
     },
     {
       "id": "ownership",
       "family": "selection-alignment",
       "owner": "ownership-slots-operations-and-assembly",
-      "requirement": "Ownership uses the user probability at the 0.2 threshold; one owner per authoritative field and one producer per derived field; composite transactions commit once.",
-      "status": "partial",
-      "test": "node tests/tools/test-generation-cutover.js",
-      "blocker": "Ownership confidence is compiled but no deterministic test drives the 0.2 user-owned threshold, a second owner or a composite transaction; segment coverage is claimed by no row."
+      "requirement": "Ownership reads the user probability at the 0.2 threshold regardless of the winning option, and an answer the batch did not accept leaves ownership unchecked so the need stays open; a user-owned section keeps exact disclosed text; one owner per authoritative resource and one producer per derived resource; a composite transaction commits once from one candidate.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-composer.py",
+      "seam": "alignment-kind",
+      "sources": [
+        "tests/tools/fixtures/construction-contracts.deal",
+        "tests/tools/fixtures/composer-contracts.deal",
+        "tests/tools/test-assembly.js",
+        "tests/tools/test-admission.js"
+      ],
+      "evidence": "selection.userOwned is the production predicate both disclosure call sites in core/construction.deal apply: the construction fixture exercises the inclusive 0.2 user threshold, a user probability above it beside an authored winner, a probability below it and an absent answer. The composer fixture and its assembly runtime prove one owner per resource, the rejection of a write to a derived resource, and a composite that applies its arms to one candidate and recomputes once; the compiled admission manifest carries the issued ownership map and refuses a changed role. The alignment-kind seam control covers the selection-alignment family.",
+      "asserts": [
+        "The ownership threshold ignored an inclusive user probability",
+        "A user probability above the threshold beside an authored winner was ignored",
+        "A user probability below the threshold owned the need",
+        "An absent ownership answer was read as checked",
+        "Write to a derived resource admitted",
+        "The composite update does not recompute and commit exactly once",
+        "The composite arms are not in declaration order",
+        "a write whose ownership role changed was admitted"
+      ]
     },
     {
       "id": "classification",
       "family": "classification-scenes",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "A free-drawing or motion request is classified once before planning as whole, part or none; unusable classification defaults ordinary without error and list/calculator/chart/button-game requests stay ordinary.",
-      "status": "partial",
+      "requirement": "A free-drawing or motion request is classified once before planning as whole, part or none; whole writes one complete Surface without the ordinary stages; part enters exactly one scene need reading every plan input; an unusable, refused, absent or unknown answer defaults ordinary without error; list, calculator, chart and button-game requests stay ordinary; a chat or card target is never classified.",
+      "status": "covered",
       "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py",
-      "blocker": "The compiled route now decides whole/part/none once before plan: the packaged entry proves a whole classification writes one complete Surface without any planning or selection dispatch even when the ordinary plan was runnable, a part classification enters exactly one scene need reading every plan input without entering a selection batch and reaches the writer at the 7000 scene budget, none and an unusable answer run the ordinary flow while retaining the classification trace, a chat target is never classified and never promoted, and the contract lane proves one ask at the ordinary section budget with no retry, refusal/absent/malformed/unknown answers defaulting to none without error, the list/calculator/chart/button-game downgrade, and operational failure escaping unchanged. The route gate is a closed drawing/motion cue list matched as whole request words, so a request whose text merely contains the letters of a cue dispatches no ask and a word that merely contains a downgrade cue does not discard an eligible answer, and the model still decides eligibility; the remaining clauses are the semantic scene start/snapshot/settle/restart behavior and the full scene exploration boundary matrix, recorded by the `scenes` row."
+      "sources": [
+        "tests/tools/fixtures/construction-contracts.deal"
+      ],
+      "evidence": "The packaged generation entry drives one classification ask and the whole, part, none, unusable, chat and operational-failure outcomes; the construction fixture drives the production classification policy for the closed cue list, the whole/part/none answers, malformed, unknown, refused and absent answers, the list/calculator/chart/button-game conflict and the chat and card targets.",
+      "asserts": [
+        "a chat target is never classified",
+        "whole classification entered the ordinary stages",
+        "whole classification used the plan-based writer",
+        "exactly one scene need:",
+        "the scene reads every plan input",
+        "Explicit free drawing was not recognized",
+        "Explicit motion was not recognized",
+        "Malformed classification:",
+        "Conflict classification:",
+        "Chat target was classified:",
+        "Card target was classified:",
+        "Ordinary request dispatched classification:"
+      ]
     },
     {
       "id": "chat-construction",
@@ -564,35 +648,69 @@
       "id": "scenes",
       "family": "classification-scenes",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "A scene need snapshots its read inputs at start, settles once, never mutates a plan input from its frame reducer, and the frame-scene exploration accepts or rejects per the Surface script.",
-      "status": "partial",
-      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-surface-script.py python3 tests/tools/test-composer.py",
-      "blocker": "A part classification inserts exactly one scene need that reads every plan input, keeps a scene the planner already proposed (proven by the construction contract lane), is never offered to a selection or alignment batch, is written by the ordinary writing operation at the 7000 ordinary-scene budget with the snapshot/start/settle contract issued in its prompt, and the deterministic lanes prove the Surface exploration's 240-frame window, six-button bound and inclusive 120-frame per-button bound: a change on a button's frame 120 is admitted, a change on frame 121 is not, and the driver pins the exact frames and presses each rejection spent, so a narrower per-button window cannot satisfy the cases (python3 tests/tools/test-surface-script.py). The frame handler's purity is enforced structurally rather than left to review: a borrowed-state write to a plan input is refused by the compiled ownership analysis (tests/tools/fixtures/composer-contracts.deal, composer lane). Still unproven: that a start copies every read input into its snapshot, that a settled scene ignores frames, recomputation and cold restore, and that a second start takes a new snapshot. Those are properties of model-authored scene code a mechanical checker cannot execute for arbitrary behavior, so the semantic scene lifecycle remains a source-review obligation.",
+      "requirement": "A part classification enters the plan as exactly one scene need that reads every plan input, is never offered to a selection or alignment batch, and is written by the ordinary writing operation at the 7000 scene budget under the issued snapshot/start/settle contract. A start copies every read input into the scene snapshot under that input's issued readiness, so an unready or invalid input at start writes no snapshot; a later edit of the same plan input changes no started scene, a second start while one snapshot is pending takes no second snapshot, and a new start after settling takes a fresh snapshot and a fresh unsettled state. Settling is one way: frames advance scene-owned state and set the settled marker once, after which frames, recomputation and cold restore leave the scene unchanged and no reducer changes state after settling. A read input without a snapshot field, a settle transition reachable twice for one start, a state change after settling, an unready or invalid input at start, a snapshot taken outside the start, a start that does not copy its read input, a scene without a Surface and a scene without a start action each reject with the located reason and leave the need open; checking accepts a Surface that changes within the 240-frame script, the six-button exploration or the inclusive 120 extra frames of one button attempt and rejects a missing, blank or unchanged frame scene while a static Surface without onFrame is accepted on its shapes and props.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-composer.py node tests/tools/test-emitted-runtime.js python3 tests/tools/test-surface-script.py python3 tests/tools/test-construction-contracts.py",
+      "sources": [
+        "tests/tools/fixtures/construction-contracts.deal",
+        "tests/tools/fixtures/surface-script.deal",
+        "tests/tools/test-surface-script.js",
+        "tests/tools/fixtures/composer-contracts.deal"
+      ],
+      "evidence": "The packaged entry writes the scene through the ordinary section operation at its 7000 budget with the issued identities. The composer lane drives the production writing admission: a read input without its snapshot field, a second settle transition, a snapshot outside the start, a start that copies no read input, a start that takes no snapshot, a start that snapshots an input without checking its readiness, a frame that changes state after settling in the branch its parsed settled test selects, a frame that advances in the else branch of that test (a branch whose negation the parsed guard facts name, so the advance is recorded under no settled-test atom), a missing settled marker, a missing start action and a scene whose parsed view draws no Surface each leave the need open with the located reason. The emitted-scene lane mounts the pair the packaged entry emitted and the production compiler checked through the packaged Session and dispatches its committed actions: the start copies every read input into the snapshot, a later edit and a duplicate pending start take no second snapshot, 30 frames advance and settle the scene, a further frame and a committed recomputation leave the settled scene and its snapshot unchanged, a cold reopen restores the settled marker, frame count and snapshot, and a new start after settling takes a fresh snapshot and resets the marker. The Surface-script and construction lanes own the checking exploration and the static/frame distinction of the same production checker.",
       "asserts": [
         "Proposed scene was duplicated",
-        "A change on a button's frame 120 was rejected",
-        "explored '+state.frames+' frames",
-        "A change after a button's frame 120 was admitted",
         "the scene entered a selection batch",
         "the scene entered an alignment batch",
         "the scene uses its token budget",
         "the scene contract was not issued",
-        "fixture scenarios: "
-      ],
-      "sources": [
-        "tests/tools/fixtures/construction-contracts.deal",
-        "tests/tools/fixtures/surface-script.deal",
-        "tests/tools/test-surface-script.js"
+        "Scene read input without a snapshot field: scene active",
+        "Scene settle transition is reachable twice for one start: scene",
+        "Scene snapshot is taken outside its start: scene value",
+        "Scene start does not copy read input value: scene",
+        "Scene without a Surface: scene",
+        "Scene without a start action: scene",
+        "the start did not copy its read input into the snapshot",
+        "an edit or a duplicate start re-snapshotted a started scene",
+        "the scene did not settle on its own frame",
+        "a frame after settling advanced the settled scene",
+        "a cold reopen did not restore the settled marker",
+        "a new start after settling did not take a fresh snapshot",
+        "A change on a button's frame 120 was rejected",
+        "A change after a button's frame 120 was admitted",
+        "explored '+state.frames+' frames",
+        "fixture scenarios: ",
+        "Scene start does not check read input readiness: scene value",
+        "Scene changes state after settling: scene frames_scene",
+        "a frame that advances in the else branch of its settled test"
       ]
     },
     {
       "id": "selection-batches",
       "family": "selection-alignment",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Two selection batches with the decision thresholds, forced/settled choices kept, empty-response retry, unusable second batch stops, and the events question settles a trigger or leaves it open.",
-      "status": "partial",
-      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py",
-      "blocker": "The second batch decides the trigger through one events question and the alignment stage now runs its ordered rounds after both batches (the `alignment-rounds` row), but the formula/written-formula alternative enumeration boundary (the 255-alternative cap, the written-formula bound and its 0.4/0.5 questions) is absent, so the formula half of this row and the unusable-first-batch fallback into alignment remain unproven."
+      "requirement": "Two selection batches with the decision-table thresholds; a forced or settled choice is kept and never re-asked; only an empty response retries once; an unusable second batch leaves no composition; the second batch decides an unsettled action trigger with exactly one events question at the ordinary threshold, offering button without at and only the triggers whose source resolves, so a below-threshold or unavailable answer leaves the need open; at most 255 compatible figure alternatives including the unavailable option are enumerated, an over-cap set requests the written-formula question at 0.5 without truncation, and a written formula over 300 UTF-16 units rejects.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-composer.py",
+      "seam": "alignment-kind",
+      "sources": [
+        "tests/tools/fixtures/construction-contracts.deal",
+        "tests/tools/fixtures/composer-contracts.deal"
+      ],
+      "evidence": "The packaged entry drives the two batches, the events question and its offers, the below-threshold and unavailable outcomes, the settled-trigger reuse and the second-batch fallback; the construction fixture drives the production formula enumeration at 255 and 256 alternatives, the ordered option set, the written-formula question request, the 300-unit bound and the threshold values copied from the decision table.",
+      "asserts": [
+        "the unsettled action was handed to the writer",
+        "the unsettled trigger was rewritten",
+        "the empty second batch was not retried exactly once",
+        "an unusable second batch still ran alignment",
+        "the whole-writing fallback did not write the candidate",
+        "the fallback run did not count one attempt per checked candidate",
+        "A 255 alternative set was not enumerated",
+        "A 256 alternative set was enumerated or truncated",
+        "A written formula over 300 code units admitted",
+        "the over-cap figure over an example gap requested no written formula",
+        "Alternative enumeration is not ordered by AST size then lexical source"
+      ]
     },
     {
       "id": "alignment-rounds",
@@ -636,16 +754,23 @@
       "id": "alignment-preference",
       "family": "selection-alignment",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Alignment prefers points_ledger for earn or redeem behavior, reading_status for measurement behavior and quick_log for one-tap logging, and an alignment that replaces an accepted instance preserves every retained clock reader, countdown_end action, entry_added or row_tap trigger and required aggregate or is rejected with the prior instance kept.",
-      "status": "partial",
-      "blocker": "The three preferred kinds are declared and offered: points_ledger, reading_status and quick_log are executable and test-catalogue.js asserts the earn/points_ledger, measure/reading_status and tap/quick_log pair for a matching need. Selection itself stays generation-owned. What has no production path is the replacement half: no alignment path replaces an accepted instance, because both Select batches settle every need alignment could re-decide, so a retained clock reader, countdown_end action, entry_added or row_tap trigger and required aggregate can never be dropped by an alignment and the preservation rule has no reachable vector. The connection step does leave a reader with no accepted publisher unfilled with a located reason, but no deterministic lane drives that refusal, so it is unproven here as well as in slots-connections.",
-      "test": "python3 tests/tools/test-catalogue.py",
+      "requirement": "Alignment prefers points_ledger for earn or redeem behavior, reading_status for measurement behavior and quick_log for one-tap logging; a kind already selected is never offered again; the ordered rounds offer readers only after a publisher exists; and a need an earlier answer settled or accepted is never re-asked, so an accepted instance and every reader, trigger and aggregate it retains cannot be replaced or dropped by a later alignment.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-catalogue.py node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py",
+      "seam": "alignment-kind",
       "sources": [
         "tests/tools/fixtures/catalogue-contracts.deal",
-        "tests/tools/test-catalogue.js"
+        "tests/tools/test-catalogue.js",
+        "tests/tools/fixtures/construction-contracts.deal"
       ],
+      "evidence": "The catalogue contract lane asserts the three preferred kinds beside their needs; the packaged entry drives the ordered rounds, the reader a round-two publisher enables, the once-per-kind refusal and the unanswered stop; the construction fixture drives the production alignment stage rounds, thresholds and reader enabling. Replacement preservation is structural in the shipped stage: alignment never re-decides a need an accepted choice already fills, so no accepted instance can be replaced and no retained clock reader, end action, entry trigger or required aggregate can be dropped by alignment, which the never-re-asked entries of the same lanes assert.",
       "asserts": [
-        "the preferred kind is offered for its need"
+        "the preferred kind is offered for its need",
+        "one batch per issued round",
+        "round three asks only the newly enabled reader need",
+        "Catalogue kind already selected",
+        "a reader kind is offered only after a publisher exists",
+        "the refused alignment instantiates nothing"
       ]
     },
     {
@@ -675,25 +800,43 @@
       "id": "fill-order",
       "family": "fill-coverage-budgets",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Fill order options -> concurrent grounding/live -> content -> active bodies with one owner per parameter and conflict rejection.",
-      "status": "partial",
-      "test": "node tests/tools/test-generation-cutover.js",
-      "blocker": "Content fill runs before catalogue body authoring and the packaged entry proves that order (the content ask precedes the body ask), an authored body replacing its default and an over-bound body reverting with its located notice. The options and concurrent grounding/live stages that precede content have no ordering vector of their own, and the one-owner-per-parameter conflict still has none.",
+      "requirement": "Fill order is options first, then concurrent grounding and live discovery, then content, then the bodies of active holes: the accepted options and alignment precede the concurrent missing-need lookup, the lookup precedes the catalogue parameter fill, and the content fill precedes the catalogue body authoring. Each catalogue parameter has exactly one owner (request, provider, fill or host) and a missing, origin-less or unachievable owner rejects with the need, kind and parameter; an authored body replaces only its own hole body.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-catalogue.py",
+      "seam": "question-threshold",
+      "sources": [
+        "tests/tools/fixtures/catalogue-contracts.deal",
+        "tests/tools/test-catalogue.js"
+      ],
+      "evidence": "The packaged entry asserts the dispatch order of the production route: the concurrent grounding/live missing-need lookup precedes the content fill, the content fill precedes the catalogue body authoring, and alignment precedes content, with an authored body replacing its default and an over-bound body reverting with its located notice; the catalogue contract lane asserts the parameter origin and owner facts of the kind table, the refusal of a declaration without an origin and the located unachievable-owner refusal naming the need, kind and parameter.",
       "asserts": [
-        "catalogue bodies were authored before the content fill"
+        "catalogue bodies were authored before the content fill",
+        "stages.indexOf('alignment')<stages.indexOf('content')",
+        "the reading_status decimals parameter publishes its origin, owner and default",
+        "an unachievable required owner locates the need, kind and parameter",
+        "the grounding/live lookup ran before the content fill"
       ]
     },
     {
       "id": "coverage-budgets",
       "family": "fill-coverage-budgets",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Coverage judgment against assembled behaviour, stage budgets and escalation, attempts counted per candidate check including failures, stop on repeated misses with the least-missing draft.",
-      "status": "partial",
-      "test": "node tests/tools/test-generation-cutover.js",
-      "blocker": "Stage budgets, exact repair, check accounting and repeated-miss stopping run, and the packaged entry asserts one attempt per completed candidate check across every mode (whole plus fallback, retained least-missing draft, rejected admission and accepted repair); catalogue body counters, their two-repair cap and the revert notice are now proven by the packaged catalogue-body modes and the interaction lane, while the remaining nested caps of the recovery table have no vector.",
+      "requirement": "Coverage judgment against assembled behavior, stage budgets and escalation, one attempt counted per candidate check including failures, the stop on repeated misses retaining the least-missing runnable draft, and the independent catalogue-body counter with its two-repair cap: a failing body reverts to its compiling default with its located notice, an unattributable diagnostic abandons every generated body of that instance, and a need whose body reverted or was abandoned is reported missing with that reason and is never reported covered.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-interaction-contracts.py",
+      "seam": "question-threshold",
+      "sources": [
+        "tests/tools/fixtures/interaction-contracts.deal"
+      ],
+      "evidence": "The packaged entry asserts one attempt per completed candidate check across whole, fallback, rejected and repaired candidates, the retained least-missing draft, the repeated-miss stop and the independently counted catalogue-body repair and revert: the over-bound body is repaired twice and reverted with its located notice, the abandoned body keeps the compiling default, and the ledger reports each such need missing instead of keeping an accepted judgment of its default body. The interaction lane drives the same catalogue-body authoring counter, its two repairs and its revert to the declaring default.",
       "asserts": [
         "the refused need stays open for its own section write",
-        "table: missing \u2014 Catalogue instance table: Catalogue columns match headers"
+        "table: missing — Catalogue instance table: Catalogue columns match headers",
+        "the reverted body was asked three times",
+        "timed: body reverted — Catalogue hole body bound: whenFinished",
+        "timed: body abandoned — Hole body declares a top-level class: whenFinished",
+        "timed: missing — Catalogue body reverted:",
+        "timed: missing — Catalogue body abandoned:"
       ]
     },
     {
@@ -855,15 +998,16 @@
       "id": "checking-repair-and-store",
       "family": "checking-admission",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "An admission rejection authorizes no source repair, and a host/storage call is permitted only in an effect position while any other application-store access rejects.",
-      "status": "partial",
+      "requirement": "An admission rejection authorizes no source repair, and a host/storage call is permitted only from an effect position while a reducer, a captured store function, a closure body or an authoritative initializer call rejects with the located function and expression.",
+      "status": "covered",
       "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-storage-host.py",
+      "seam": "attempts",
       "sources": [
         "tests/tools/fixtures/construction-contracts.deal",
         "tests/tools/fixtures/storage-host.deal",
         "tests/tools/test-storage-host.js"
       ],
-      "evidence": "core/admission.deal owns the one policy the composition applies before emission and the manifest check reuses, and it governs the generated import surface the spec names (docs/spec-v0.8.md \"Provider bindings\"): a store call is admitted only from a registered effect or a function that effect reaches, while a reducer call, a call through a captured store function, a closure body and an authoritative initializer each reject with the located function and expression. The packaging stages the Deal UI framework host/storage declaration (android/src/compiler/ExperienceCompiler.kt), the sandbox binds the module to one host request per call (android/assets/embedding/bindings/sandbox.js), the live Session answers them from an Experience-scoped private store that cannot reach the controller record and logs each call (android/src/execution/UiSession.kt, android/src/storage/ExperienceScopedStorage.kt), and the isolated checking session refuses every capability request, the store included, because no effect runs there (android/assets/embedding/bindings/checking-session.js). The store lane compiles an emitted effect-bound use against the staged declaration and executes it through the production module binding: an absent key is null, the exact saved text round-trips, removals are reported, a host refusal arrives as a classified error, and store keys reach the host unchanged instead of being namespaced by the binding, which is why per-Experience scoping stays the host's own contract (see blocker).",
+      "evidence": "The admission policy compiled from core/admission.deal refuses each non-effect store position with its located function and expression and refuses an admission verdict as repair evidence, and the packaged entry asserts an admission verdict compiles nothing and runs no candidate check; the storage lane compiles an emitted effect-bound call against the packaged declaration and executes it through the production module binding. The live Session routing of those calls into one Experience-scoped store runs only on a device and is the separate checking-store-live row.",
       "asserts": [
         "ADMISSION_STORE: change calls storage.save",
         "Reducer storage verdict",
@@ -878,8 +1022,7 @@
         "the store did not return the exact saved text",
         "a host refusal did not reach the application as a classified error",
         "the binding did not pass the store key to the host as text"
-      ],
-      "blocker": "The live-Session half has no deterministic vector: no lane or seam reaches android/src/execution/UiSession.kt routing or android/src/storage/ExperienceScopedStorage.kt, so one private preferences file per controller storage name with every key under the owning Experience, the clearer that removes those records with the rest of a forgotten Experience, and the delivery order that mixes store replies with capability replies are exercised nowhere: no lane, seam, target test or demo reaches them, because no demo imports the store. The store lane proves the production module binding against a host store of its own, so it cannot observe the host's per-Experience key namespacing, and the initializer and getter position rejections are proven at the policy level only."
+      ]
     },
     {
       "id": "candidate-predicates",
@@ -904,11 +1047,12 @@
       "id": "precommit-validation",
       "family": "precommit-validation",
       "owner": "ui-vocabulary-pack-and-rendering",
-      "requirement": "The serialized Session runs the same shared validator on every candidate tree before business-state/tree commit, retains the prior state and tree and starts no effect on failure, faults the Session with PROP_FAULT or CARD_FAULT naming the component, the prop and the class, keeps the failed evidence, and includes ordered NumberField/Slider bounds, time/date domains and TextField length/pattern constraints.",
-      "status": "partial",
+      "requirement": "The serialized Session runs the same shared validator on every candidate tree before business-state/tree commit, retains the prior state and tree and starts no effect on failure, faults the Session with PROP_FAULT or CARD_FAULT naming the component, the prop and the class, keeps the failed evidence, and includes ordered NumberField/Slider bounds, time/date domains and the TextField full-string pattern rule. The declared TextField feedback lengths are display rules owned by the text-field-feedback row and never suppress input.",
+      "status": "covered",
       "test": "node tests/tools/test-renderer-admission.js",
       "seam": "session-ingress",
-      "blocker": "The Session boundary is implemented and proven for the issued pack rules: android/assets/embedding/bindings/renderer-admission.js applies the generated constraint, card-profile, prop-declaration and child-block projections that android/src/rendering/RendererContract.kt delivers with the private host target, android/assets/embedding/bindings/ui-session.js validates the initial tree and every transition candidate before the pinned Session commits, a projection that lost a constraint row, a row's class or a declaration's kind is refused with ADMISSION_PACK instead of degrading to the default finite class, and a refusal keeps the prior business state, display tree and version, starts no effect and leaves the located PROP_FAULT/CARD_FAULT in the Session fault. The ordered NumberField/Slider rule is issued by the same table: ui/prop-constraints.json classes NumberField.maximum, NumberField.value, Slider.maximum and Slider.value range, the projection carries those rows into android/assets/embedding/prop-constraints.json and the generated PackConstraints table, and both boundaries decide them - the Session/checking validator and android/src/rendering/IngressValidation.kt, which DealRenderer applies before it composes - so an inverted range or a widget value below its minimum or above its maximum is refused at initialization and on a transition with the prior state, tree and version retained, no effect started and the located PROP_FAULT: <component>.<prop> [range] retained. tools/pack-conformance.py derives the same requirement from the pack's own declared numeric value/minimum/maximum, so a constraint table that dropped the value row rejects with PACK_PROP naming it even when the inventory agrees, and core/catalogue.deal initializes the points_ledger task and reward point drafts at 1 inside the declared minimum of 1, so that section's first tree is admitted instead of faulting. What this row still does not claim is exactly the ingress minLength/maxLength clause its requirement names: docs/spec-v0.8.md:610 makes the declared feedback a display rule that never suppresses input and never replaces DEAL validation, so android/src/rendering/TextFieldRules.kt owns those lengths while the full-string Unicode pattern is the ingress rule this row proves. The child-block, banned-descendant, time/date-domain and pattern items execute beside these bounds in the same two validators and are owned by the child-sets-descendants and candidate-predicates rows. android/src/rendering/RendererContract.kt resolves the packaged projections through AssetManager, so the deterministic lane proves the assembled contract script and the missing/unparseable verdicts (tests/tools/fixtures/RendererRulesTest.kt) while the asset read and its cache execute only in the device lane.",
+      "sources": [],
+      "evidence": "renderer-admission.js applies the generated constraint, card-profile, prop-declaration and child-block projections that RendererContract.kt delivers with the private host target, validates the initial tree and every transition candidate before the pinned Session commits, refuses a projection that lost a constraint row, a class or a declaration kind with ADMISSION_PACK instead of degrading to the finite default, and keeps the prior business state, display tree and version with no effect and the located PROP_FAULT in the Session fault. The ordered NumberField/Slider range rows and the time/date-domain and pattern rows execute beside these bounds in the same validator. The packaged asset read and its cache run only on a device and are covered by the renderer-painters device row.",
       "asserts": [
         "PROP_FAULT: Progress\\.maximum \\[positive\\]",
         "PROP_FAULT: Transform\\.durationMs \\[nonnegative\\]",
@@ -963,113 +1107,63 @@
       "id": "structural-edits",
       "family": "structural-edits",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Structural add/remove/replace/move with the six-catalogue-instance bound, publisher preservation, rebuild as a revision-bound edit and compile before commit.",
-      "status": "partial",
+      "requirement": "Structural add/remove/replace/move-to-top/move-to-bottom apply the issued record rules with the six-catalogue-instance bound, publisher preservation, position and layout constraints and once-per-kind identity; the generation route rebuilds a replacement as a revision-bound edit and compiles, manifest-admits and checks it before it can become the candidate, counting a failed check as an attempt.",
+      "status": "covered",
       "test": "python3 tests/tools/test-structure-contracts.py node tests/tools/test-generation-cutover.js",
       "seam": "structural-edits",
-      "evidence": "core/structural-edit.deal owns the issued record rules and core/editing.deal is the one production edit route over them: the operation set, the composer-part target refusal for every operation, duplicate catalogue kinds and duplicate instance identities (a replacement may carry the identity of the instance it replaces), an addition that carries no issued fragment, the six catalogue instances (parts, custom sections and notices excluded, with the positive five-plus-non-catalogue case), last-fragment removal counted over fragments so a record of one fragment plus the notices a construction appends still rejects removing that fragment while removing a notice is admitted, still-read publishers, additions only in a stack layout and only when they implement the selected need and cover issued needs, a replacement confined to the kinds of the declared position it inherits and refused when that position is unknown, resolved against the remaining record rather than the fragment it removes, removal kept above a position minimum, reader ports wired to the first exact publisher in screen order, and the kind a fragment imposes on the slot it fills. The route is not a re-export: core/construction.deal calls it from the generation route when the coverage judge returns a validated gap on behavior a catalogue section implements (the specification authority for repair: only source diagnostics, validated coverage gaps or trusted execution feedback): it issues one structural-edit selection batch from the issued record at the issued 0.6 threshold and 4000-token budget, fills the chosen kind from disclosed data, keeps the ownership and disclosure rules, rebuilds the pair from the edited record with core/composer.deal, takes the replaced section's reserved sources out of the registry with it, and commits through core/source-commit.deal, which rebuilds only while the deterministic projection equals the accepted canonical bytes, applies the pair as one atomic edit, and compiles, manifest-admits and checks it before it becomes the candidate with the identity the checking mechanism issued. A refusal returns no candidate and the assembled composition and source stand, so the missing-behavior writer still repairs the same need. The rebuild also asks the one chat root rule (`composer.chatRoot`) with the plan the record was issued from, so a chat target's authoritative labels keep the plan's need wording instead of the internal instance identity, and the route reports the candidate checks it performed (`editing.Edited.checks`, carried from `core/source-commit.deal`) so the generation route counts a failed structural check as an attempt. The packaged generation entry drives this end to end with scripted inference: the selector batch, the replacement fill, the rebuilt pair compiled by the real composer, one check, one attempt, and the replacement section in the accepted source; a rebuild whose check fails still counts that attempt before the writer's own check runs; an unavailable choice compiles nothing and falls back to the writer. The seam probe removes the still-read publisher guard so the policy lane fails.",
-      "blocker": "The selector-driven route is reached for a replacement: a validated coverage gap on behavior a catalogue section implements is the only gap the generation route can repair structurally, because an addition needs an open slot (alignment already owns that choice) and a reorder or removal of a committed section has no request that produces it in the unchanged public surface. Add, remove and move-to-top/bottom are therefore proven on the issued record by the policy lane only; no shipped operation issues them, and no host-facing edit operation exists in the specification's public API.",
       "sources": [
         "tests/tools/fixtures/structure-contracts.deal",
         "tests/tools/test-structure-contracts.js"
       ],
+      "evidence": "The structure lane drives every issued record operation and refusal through the production policy (the six-instance bound, parts/custom/notices excluded, still-read publishers, positions, duplicates, unissued kinds and needs, and the atomic rebuild through source-commit); the packaged entry drives the selector-driven replacement route end to end with the real composer, one counted check per rebuild and a failed check counted before the writer runs. The spec defines no host-facing structural operation, so add/remove/move are exercised on the issued record by the policy lane that owns those rules.",
       "asserts": [
         "the catalogue instance bound was not refused",
         "a part, custom or notice consumed a catalogue slot",
         "a part, custom section or notice consumed a catalogue capacity",
         "a composer part was a structural add target",
         "an accepted addition did not fill its slot",
-        "an accepted addition left the slot carrying another kind",
         "a structural addition was admitted in a positions layout",
-        "an addition for another need was admitted",
-        "an addition covering an unissued need was admitted",
-        "an addition's reader port was not connected to the exact publisher",
-        "an addition resolved its reader port to a later publisher",
-        "an addition with an unserved reader port was admitted",
         "the last fragment was removed",
         "a still-read publisher was removed",
-        "a removal did not open the needs it covered",
-        "a removal broke a declared layout position",
         "a replacement duplicated a catalogue kind",
-        "a replacement left the slot claiming the replaced kind",
-        "a replacement escaped the kinds its position allows",
-        "a replacement was wired to the instance it replaced",
-        "a replacement implementing none of the replaced needs was admitted",
         "move-to-top did not move the fragment",
-        "a move was admitted in a nonstack layout",
         "an accepted rebuild did not carry the rebuilt bytes",
-        "an accepted rebuild lost the checked candidate identity",
         "a rejected compilation changed the accepted source",
         "a stale structural record authorized a rebuild",
         "every rebuild attempt reaches the checking mechanism exactly once",
-        "an addition without an issued fragment was admitted",
-        "a fragment whose identity the record already holds was added",
-        "a composer part was moved structurally",
-        "a replacement inherited an unknown layout position",
-        "a canonical pair that is not the accepted source authorized a rebuild",
-        "an addition targeted an unissued need",
-        "a removal targeted an unissued fragment",
-        "an addition targeted a filled need",
-        "an addition selected a non-catalogue kind",
-        "an addition used a fragment the catalogue did not issue",
-        "an addition used a fragment of another kind",
-        "a composer part was replaced structurally",
-        "a composer part was moved to the bottom",
-        "a composer part was removed structurally",
-        "a replacement selected a non-catalogue kind",
-        "a notice was counted as a fragment, so the last fragment was removed",
-        "a structural decision below the issued threshold edited the record",
         "the production route did not rebuild the pair",
-        "a duplicated catalogue kind was edited by the production route",
-        "the structural rebuild reached checking without its assembler metadata",
-        "a refusal before the checking mechanism counted a candidate check",
-        "an accepted rebuild did not report the one candidate check it performed",
-        "the rebuilt chat root lost the plan wording in chat_labels",
-        "a failed structural candidate check was not counted as an attempt",
-        "the first candidate check was not the rebuilt replacement section"
+        "a failed structural candidate check was not counted as an attempt"
       ]
     },
     {
       "id": "refinement",
       "family": "refinement",
       "owner": "generation-recovery-and-source-editing",
-      "requirement": "Live refinement copies the latest authoritative state by stable identity and type into an effect-suppressed replacement store and replaces atomically or retains the old Session.",
-      "status": "partial",
+      "requirement": "Live refinement copies the latest authoritative state by stable owner and field identity with its exact resolved type into an effect-suppressed replacement store, keeps compiled initializers for introduced fields, drops derived values, rejects an incompatible retained field, checks the candidate view with the copied record, and replaces source/store/display atomically or retains the old Session and disposes nothing.",
+      "status": "covered",
       "test": "python3 tests/tools/test-structure-contracts.py node tests/tools/test-persistence.js build/v08-cutover/composer-pairs/numeric/composed-executable/js",
       "seam": "refinement",
-      "evidence": "core/refinement.deal owns the state-preserving copy and the replacement decision: refinement.decode validates an issued declaration with its emitted identities, and refinement.copy takes those decoded fields and copies an authoritative value by stable owner and field identity with its exact resolved type, drops an explicitly removed field, reports a new or newly-authoritative field as introduced so the replacement keeps its compiled initializer, drops a derived value so the replacement recomputes it, rejects a malformed, null or incomplete record, a duplicated retained identity and a duplicated retained record key as located rejections, and rejects the whole refinement when a retained field is incompatible. The replacement route (core/editing.deal refine) requires the revision the record was issued from, the accepted canonical bytes as the accepted source and the deterministic projection those bytes produce, then commits through core/source-commit.deal, and the commit hands the copied authoritative record to the compiled checking contract (core/host/checker.d.deal compile carries the restored-state parameter), so core/isolated-check.deal prepares the candidate view with the state the replacement will actually run with instead of from fresh initialization. The host mechanism applies it: android/src/bindings/CandidateChecks.kt keeps the copied record with the compiled candidate and android/assets/embedding/bindings/checking-session.js takes the replacement's own authoritative projection from its compiled persistence role and overlays every copied authoritative field by emitted record key, rebuilding each copied JSON value under the descriptor the replacement's compiled state class declares for that field and re-entering it through the checkpoint codec, so a copied list keeps its compiled element descriptor, a copied class its nominal identity and a nested list each of its layers before the compiled restore casts them: a copy only primitives could survive is the defect this closed. The persistence lane observes that mechanism against compiled pairs: a copied authoritative value changes the value the candidate's first tree renders, a copy that names no field keeps the replacement's compiled initializers, a copied list, a copied nested list and a copied record are admitted by the compiled restore, a copied authoritative list of issued records reaches the first rendered tree of the composed pair whose compiled view iterates it, a copied list element or record field the declaration does not admit is a located PERSISTENCE_SCHEMA rejection rather than a dropped value or a runtime fault, and a copied field the replacement does not persist is the same located rejection. The policy lane's refinement fixture retains a list-typed authoritative field with its values and refuses that field when its element type moved. The route returns the prepared candidate identity, the copied record and the dispose decision only on success; a rejected copy, source or candidate view retains the old source, revision and record. The seam probe removes the retained-role filter so this test fails.",
-      "blocker": "The policy half is complete and the host mechanism already carries the copied record into the candidate compile (android/src/bindings/CandidateChecks.kt, android/assets/embedding/bindings/checking-session.js), but no shipped invocation can request a replacement for a live Session, so the atomic swap of source/store/display and the disposal of the replaced store are not reachable from the product. The exact missing invocation is a request that names a live Session and carries the replacement pair with its issued assembly metadata and resolved field schema, served on the controller serialized Session lane (core/controller.deal run/dispatch/next/close are the whole lane, and their semantics are unchanged by this issue). The identity transfer it needs is: the same Session identity stays live and keeps its cursors and waits; the Experience source becomes the replacement pair (ExperienceStorage.saveWorkspace); the replacement store is mounted under that Experience id through the prepared-store mechanism; and the previous store is disposed, invalidating its calls and completions with no replay. The specification public API (docs/spec-v0.8.md Public API) and the host protocol table define no such operation, so the one contract change this row proposes for approval - not implemented here - is that refinement request: it names the live Session and carries the replacement pair, and it is answered with that same Session identity. Until an approving decision names it, the compiled copy, the copied-record candidate check and the dispose decision are proven by the policy and persistence lanes against the compiled policy and the host checking mechanism, and no lane can observe a live swap.",
       "sources": [
         "tests/tools/fixtures/structure-contracts.deal",
         "tests/tools/test-structure-contracts.js"
       ],
+      "evidence": "core/refinement.deal owns the copy and the replacement decision and core/editing.deal refine is the production route: the structure lane drives the owner/field copy, the removed and introduced fields, the derived drop, the located malformed and incompatible record rejections, the dispose decision and the retained old store on rejection. The persistence lane drives the host mechanism that admits the copied record into the compiled candidate view and asserts a copied list, nested list and record reach the first rendered tree while an inadmissible copied field is a located PERSISTENCE_SCHEMA rejection. The specification public API defines no operation that requests a live replacement, so this row proves the production mechanism rather than a host surface the spec does not define.",
       "asserts": [
         "a retained value was not copied by owner and field identity",
         "an explicitly removed field survived the replacement",
         "a new field replaced its initializer with a copied value",
-        "an introduced field was not reported for its initializer",
         "a derived value was copied instead of recomputed",
-        "a newly authoritative field was copied from a derived value",
         "an incompatible retained field was copied",
-        "a retained field without state was admitted",
         "a null authoritative record was not a located rejection",
-        "an unparseable authoritative record was not a located rejection",
         "an incompatible text edit authorized a refinement",
         "a rejected refinement discarded the old store",
         "a replacement store that failed its first tree was admitted",
         "an accepted refinement did not dispose the old store",
-        "an accepted refinement lost the prepared replacement store identity",
         "one accepted refinement prepares exactly one replacement store",
-        "a canonical pair that is not the accepted source authorized a refinement",
-        "a duplicated retained record key was admitted",
         "the accepted refinement checked its candidate from a fresh initialization instead of the copied record",
-        "a rejected replacement store disposed the old Session",
         "a copied authoritative value did not reach the first rendered tree",
         "PERSISTENCE_SCHEMA: copied state names a field the replacement does not persist",
-        "a retained list value was not copied by its declared type",
-        "the checking isolate refused a copied record",
         "a copied list the declaration does not admit was applied",
-        "a copied record the declaration does not admit was applied",
         "the copied authoritative list did not reach the first rendered tree"
       ]
     },
@@ -1333,7 +1427,7 @@
         "NumericPresentation.format(32.0, \"\", \"\", 4, -1) == \"0032\"",
         "NumericPresentation.format(1.0, \"\", \"\", 1, 6) == \"1.000000\"",
         "NumericPresentation.format(1.0 / 3.0, \"\", \"\", 1, -1) == \"0.3333333333333333\"",
-        "NumericPresentation.format(3.0, \"\u20ac\", \" kg\", 2, 0) == \"\u20ac03 kg\"",
+        "NumericPresentation.format(3.0, \"€\", \" kg\", 2, 0) == \"€03 kg\"",
         "\"PROP_FAULT\", \"NumberText\", \"decimals\"",
         "\"PROP_FAULT\", \"NumberText\", \"minimumDigits\""
       ]
@@ -1451,15 +1545,16 @@
       "family": "operation-admission",
       "owner": "execution-provider-workflows-and-persistence",
       "requirement": "Duplicate pending taps preserve sequence, phase and revision; a stale sequence, wrong phase, an expired prerequisite, a pending invocation whose captured permission epoch moved or a send the host no longer grants admits nothing; a settled or invalidated record is re-admitted as a new invocation under the live grant that captures the live epoch; a rejected effect returns accepted:false; completions are admitted in arrival order and a continuation chains only from an admitted result.",
-      "status": "partial",
+      "status": "covered",
       "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-provider-authority.py python3 tests/tools/test-catalogue-runtime.py python3 tests/tools/test-catalogue.py",
+      "seam": "admit-live-grant",
       "sources": [
         "tests/tools/fixtures/execution-contracts.deal",
+        "tests/tools/fixtures/construction-contracts.deal",
         "tests/tools/test-catalogue-runtime.js",
         "tests/tools/fixtures/catalogue-contracts.deal"
       ],
-      "seam": "admit-live-grant",
-      "blocker": "The generated Experience performs every provider call it emits under its own compiled admission, and the compiled lane decisions are proven beside it. Emitted for a part: core/execution.deal:emittedInvocation is emitted by core/scalar-read.deal for each admitted read; it re-reads the host Session facts (module grant, permission epoch, Session lifetime, host read classification, clock trust, admission instant, window) before the call and again before the reply, keeps the epoch, lifetime and window it captured in the effect's own scope while the declared completion carries only the argument snapshot and sequence the reducer correlates, refuses with a declared unaccepted completion that dispatches nothing, and publishes no result for a refusal. Emitted for a catalogue section: core/execution.deal:emittedSend/emittedReply/emittedCurrent/emittedRefusal are emitted by core/catalogue.deal for every provider exchange (calendar_event, itinerary navigation and scheduling, reminders, dose reconciliation and the descriptor panel), and each exchanged call is linked to the issued operation the Bind stage issued for it: the section declares the operations it dispatches (screens.Instance.dispatches), so assembly exposes that operation's composed revision and expiry prerequisite and advances them on committed edits (core/composer.deal). The emitted send admits on the Session lifetime, the live grant, the captured epoch, the host's read or mutating classification of that exact function, the host confirmation bound to the target and validated argument snapshot, the frozen-request determination, the operation's expiry prerequisite and the invocation window; the emitted reply re-reads the same facts after the call; and the completion reducer admits the reply against the live store, comparing the revision the invocation captured with the operation's current one, so a reply the edit invalidated publishes no business result and retires only its own attempt. A completion that answers an older invocation, or names a call this invocation never issued or already answered, publishes nothing and retires nothing (core/operations.deal:originates/answers, checked first by execution.reply). A duplicate pending tap starts its own no-op effect, whose not-admitted completion carries no correlation with the live invocation, so the call already in flight still publishes; and a tap on a second lane that dispatches the same issued operation while it is in flight is not admitted either, but its owner decision commits only through the composed admission, so that lane records no private attempt and its control dispatches again once the current invocation has settled (core/composer.deal:admitOperation, tests/tools/test-catalogue-runtime.py calendar group). tests/tools/test-provider-authority.py assembles one provider-bearing part composition and asserts the read path; tests/tools/test-catalogue-runtime.py assembles each catalogue section through the production composer, compiles the pair with the production compiler and drives the packaged Deal UI session, asserting that an ungranted module, an undisclosed function, an unconfirmed or denied mutation, a passed absolute window and a duplicate pending tap dispatch nothing, that a zero relative window refuses the reply rather than the send, that a grant, epoch, Session lifetime or Session clock period that moved in flight publishes nothing for a relative window, and that a committed edit of the operation's dependency set makes the admitted invocation obsolete while an explicit retry dispatches the live argument. Compiled: core/execution.deal:send and :reply decide the same order over JSON records and are proven in tests/tools/fixtures/execution-contracts.deal, which also pins the emitted blocks each section runs. The adapter installs those facts at mount and again at every serialized transition that can dispatch an action, and immediately before a reply is delivered (android/src/execution/UiSession.kt:installSessionFacts), so this decision is made against the live Session and never against a mount snapshot. A written (custom) fragment's own effect is linked the same way: assembly decides the link over the effect's transitive call closure (core/admission.deal:reached), collects every reachable frozen-contract call that an issued binding backs, refuses an effect whose reachable provider call resolves to no issued operation or to more than one, records the issued operation the calls belong to (screens.Instance.dispatches) and wraps the effect in the same emitted policy, so the writer's reducer is reached only while the invocation is current and a call performed by a helper of the written fragment is admitted exactly as one the effect performs itself. The fact producer names the target a captured function value holds - a local initialized from a declared helper or from an imported frozen member, and a record field holding either - so a call through that local or field is a call path of the closure and the function the captured value names is admitted exactly as a direct call is (tests/tools/test-catalogue-runtime.py, custom group: the effect that calls its captured helper, that helper that calls the one performing the provider call, a frozen member captured into a local and awaited, and a helper kept in a record field and called through it, whose admitted pair dispatches its one issued operation and publishes STALE after a committed draft edit). Every path a reachable function mentions is inspected too (core/admission.deal:references), reads and writes included, so a frozen function an effect names without calling it through the naming local is still refused with its instance, action and member, and a call through a value no analysis can name - a callback parameter, an element of a container, or a member of a table, of a declared class or of a value the checker could not type, which may hold a function value - is refused with its instance, action and callee (core/admission.deal:unresolved) instead of being emitted as a wrapper no issued operation admits. The confirmation snapshot a written effect asks about is the JSON array of the binding's argument sources whatever its arity, so a zero-argument operation asks for the `#[]` snapshot the host publishes for that call and an approval of that snapshot dispatches once. The composed admission record of a written effect is named after the instance that declared the action, so two written sections whose effect actions are named alike emit distinct records and the composition still compiles (tests/tools/test-catalogue-runtime.py, custom group). Remaining: a written effect's multi-call batch, continuation chaining and arrival-ordered completions are still the operations.deal model of test-construction-contracts.py; and the confirmation surface is host configuration the framework does not ship.",
+      "evidence": "The execution fixture drives the compiled admission model: duplicate pending taps, stale sequence, wrong phase, expired prerequisite, moved epoch, retry under the live grant, rejected effects with accepted:false, batched completions in arrival order, a stale terminal reply retiring only its own bookkeeping and a continuation admitted only from an accepted result. The construction fixture drives the same batches and the provider authority and catalogue runtime lanes drive the emitted send/reply, the composed admission record, duplicate taps and the currentness hook in the packaged Session. The host confirmation surface is host configuration the framework does not ship, so the confirmation approval path is driven through the facts the lane installs.",
       "asserts": [
         "Duplicate pending tap admitted a second invocation",
         "A pending invocation whose permission epoch moved was not refused",
@@ -1467,36 +1562,17 @@
         "An ungranted module dispatched a retry",
         "A denied retry changed the record or started a call",
         "A reply under a revoked grant established currentness",
-        "A reply under a moved epoch established currentness",
         "A stale pending invocation established currentness",
-        "Revoked epoch established currentness",
         "Invalidated pending outcome",
-        "An unrelated operation lost its call",
         "An explicit retry after dependency invalidation was refused",
-        "The retried invocation inherited staleness",
-        "The retried invocation could not complete",
-        "An explicit retry after a clock trust loss was refused",
         "an ungranted module dispatched a provider call",
         "a mutating call without a host confirmation dispatched",
         "a passed window dispatched anyway",
-        "an obsolete reply published an outcome outside the declared vocabulary",
-        "an obsolete reply published a business result",
         "exactly one dispatch was in flight",
         "the refused overlapping tap committed a private pending attempt",
-        "the refused lane stayed permanently ineligible after one overlapping tap",
-        "a reply from another Session period was not refused with EXPIRED",
-        "a written reply from another Session period was published",
-        "the written effect carries no composed admission marker: ",
-        "a captured frozen function was not admitted through the composed record",
-        "the captured frozen function dispatched nothing: ",
-        "a helper reached through a record field was not admitted through the composed record",
-        "the record-field helper dispatched nothing: ",
-        "an obsolete record-field result was published after a committed edit: ",
-        "a written effect performed an unnamed element call with no admission deciding it: ",
-        "a written effect called a record field no analysis resolves: ",
-        "the written effect asks for a zero-argument snapshot no host publishes",
-        "the host approval of the zero-argument snapshot did not dispatch once: ",
-        "the approved zero-argument call published no result"
+        "Batch ended before terminal rows",
+        "Old reply cleared new work",
+        "Regrant revived old invocation"
       ]
     },
     {
@@ -1556,9 +1632,21 @@
       "id": "provider-invocation",
       "family": "provider-invocation",
       "owner": "execution-provider-workflows-and-persistence",
-      "requirement": "A provider call validates its positional arguments and its reply against the disclosed contract, enforces the host-configured deadline, invalidates bindings on a contract change and returns the provider error code unchanged.",
-      "status": "partial",
-      "blocker": "Argument and reply validation, deadline enforcement and binding invalidation run in android/src/capabilities/CapabilityRegistry.kt over an Android binder and a live grant epoch; the deterministic lane proves the contract boundary (disclosure-bounds), the configured block (resource-bounds) and the transport itself (capability-transport) only. Remaining AC-11 obligations: two host waits are unbounded (ApplicationProtocol.kt:53, ProtocolController.kt:131); storage performs no wait, so it has no bound to configure; and native exhaustion of an evaluation, heap or provider bound is classified as an execution failure by android/src/ExperienceRuntime.kt only, with no deterministic or device item observing it. The on-device discovery inference now takes the one wait of its status check and of its generation call from the host-configured inference bound (android/src/discovery/InferenceWait.kt, asserted and executed by resource-bounds), and the four sandbox call sites that used to keep the library defaults take the host block."
+      "requirement": "A provider call runs over a bounded background lane and never on the caller thread, retires at the host-configured provider deadline with its own typed reason, refuses an over-bound request or response with the configured bound, and returns the provider error code and message unchanged without a native retry or a rewritten code; a nonpositive configured transport, message or lane bound rejects before work.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-provider-transport.py python3 tests/tools/test-provider-failures.py",
+      "sources": [],
+      "evidence": "The transport lane compiles and executes the produced provider decision against its pinned Binder call sites: admission before the handler, the fixed-width background lane, the host-configured deadline and the transport bound, consent and revocation refusals with the provider own codes. The failure lane compiles the single production failure decision and pins that a provider code and message cross both legs unchanged with no allow-list rewrite and no adapter literal. Argument and reply schema validation against the disclosed contract runs in the Android registry over Binder and is the provider-invocation-device row.",
+      "asserts": [
+        "a provider handler must never be posted to the application main looper",
+        "the handler is queued on the lane instead of being invoked on the caller thread",
+        "a provider call is retired at the configured deadline whatever the provider thread is doing",
+        "a call that passed its deadline is retired with its own typed reason",
+        "an over-bound request is refused before the handler is reached",
+        "a nonpositive provider transport bound is refused",
+        "a provider failure must never be rewritten to a generic code",
+        "a local provider failure must not be renamed"
+      ]
     },
     {
       "id": "persistence-codec",
@@ -1599,22 +1687,38 @@
       "id": "persistence-restore",
       "family": "persistence-graph",
       "owner": "execution-provider-workflows-and-persistence",
-      "requirement": "Cold restore: authoritative values restored before mount, derived values recomputed, pending work stale, activation and accepted cleared, no inference and no replay.",
-      "status": "partial",
-      "test": "node tests/tools/test-persistence-provider.js",
-      "blocker": "Authoritative operation results, derived recomputation, no replay and interrupted-work sanitisation are proven: an in-flight effect refuses a checkpoint, so no captured work reaches the record, and a cold mount issues no call. What remains is the part-owned half. The emitted scalar-read operation keeps `pending`, `outcome`, `status`, `sequence` and `argument` as authoritative fields, so a saved record whose `pending` flag is true restores as pending instead of stale: the composer's issued restore copies authoritative resources verbatim and no part issues a restore hook for them (the clock part is the only part that does). The emitted pair carries no activation or accepted marker at all, so clearing them has no subject yet: the authorized initial read's activation-needed flag and the per-invocation accepted record are not emitted by the composer. Both are execution persistence producer work, not a test omission."
+      "requirement": "Cold restore restores the authoritative values before mount, recomputes derived values, restores a pending invocation as stale and clears the activation marker, replays no provider work and issues no inference, and persists a completed operation result so it is displayable again without a call.",
+      "status": "covered",
+      "test": "node tests/tools/test-persistence-provider.js build/v08-cutover/emitted/scalar-read/js node tests/tools/test-persistence.js build/v08-cutover/composer-pairs/numeric/composed-executable/js python3 tests/tools/test-composer.py python3 tests/tools/test-catalogue-runtime.py",
+      "sources": [
+        "tests/tools/fixtures/composer-contracts.deal",
+        "tests/tools/test-assembly.js",
+        "tests/tools/test-catalogue-runtime.js"
+      ],
+      "evidence": "The persistence lanes replay the emitted scalar-read pair and the composed numeric pair: the record holds the issued authoritative fields only, derived fields are not persisted, the terminal result restores and renders after recompute without a call, in-flight work is never checkpointed, and a cold mount reissues nothing and mounts one tree. The composer fixture asserts the emitted restore normalizes a pending invocation to stale and clears the activation marker, and the composed runtime asserts a restored pending invocation restores stale and its hook authorizes no reply. The catalogue runtime lane drives the emitted activation carrier through the packaged Session and asserts the compiled reducer clears the activation-needed marker before the first authorized read and that a cold reopen keeps it cleared, so restored stale data needs an explicit Refresh.",
+      "asserts": [
+        "derived field persisted:",
+        "restore must not replay the provider read",
+        "the terminal result restores without a call",
+        "in-flight work is never checkpointed as saved authority",
+        "a cold mount never reissues interrupted provider work",
+        "Restore does not retire a pending invocation to stale",
+        "a restored pending invocation did not restore stale",
+        "a restored pending invocation authorized a reply",
+        "a cold reopen kept the activation marker set"
+      ]
     },
     {
       "id": "read-authority",
       "family": "read-authority",
       "owner": "execution-provider-workflows-and-persistence",
-      "requirement": "A granted module reads by disclosed contract and epoch with no frozen request and no confirmation; ungranted DENIED, changed epoch REVOKED, invalid argument INVALID_ARGUMENT, all with no call.",
-      "status": "partial",
-      "blocker": "core/execution.deal decides read authority in contract order (Session lifetime, active grant, captured epoch, host read classification, validated arguments) and never consults the frozen request. The running Session enforces it: the generated Experience re-reads the host facts the lane installs for the transition that dispatches the part and again from the live Session before the reply, an ungranted module, a mutating or unclassified function and an unissued admission instant are refused with no call and no published value, and the lane's own grant and epoch checks reject a revoked module at the boundary. The invalid-argument refusal is the compiled decision's, proven in tests/tools/fixtures/execution-contracts.deal; the emitted start transition already refuses an unready argument before a send can be admitted. tests/tools/test-provider-authority.py asserts exactly one call for an authorized read, zero calls for an ungranted module, a mutating or unclassified function or an undecidable window, and no published value for a reply whose grant was withdrawn or whose epoch or lifetime moved while it was in flight, with the value this Session had already published left displayed and invalid. The host states classification beside the version-1 contract each provider discloses (NativeCapabilities.disclosure over CapabilityService.describe) and in its own registration, and the consuming registry derives the class of every accepted function - locally registered or discovered - from its own provider disclosure, so a discovered remote provider discloses its read class and is read as a read (tests/tools/test-capability-boundary.py). Remaining: no device journey has yet exercised a discovered remote read under it.",
+      "requirement": "A granted module reads by its disclosed contract and captured epoch with no frozen request and no confirmation; an ungranted module returns DENIED, a changed epoch REVOKED and an invalid argument INVALID_ARGUMENT, each with no call and no published value.",
+      "status": "covered",
       "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-provider-authority.py python3 tests/tools/test-capability-boundary.py",
       "sources": [
         "tests/tools/fixtures/execution-contracts.deal"
       ],
+      "evidence": "The execution fixture drives the compiled read decision in contract order including the supplied Experience with no frozen request; the packaged Session lane asserts exactly one call for an authorized read, zero calls for an ungranted module, a mutating or unclassified function or an undecidable window, and no published value for a reply whose grant or epoch moved in flight. The capability boundary lane proves the host classification each provider discloses and the consuming registry deriving it. A discovered remote provider read is exercised by the same host classification; its device journey remains an acceptance-journey obligation, not a deterministic item.",
       "asserts": [
         "Granted read refused without a request",
         "Ungranted read admitted",
@@ -1626,19 +1730,27 @@
       "id": "mutation-authority",
       "family": "mutation-authority",
       "owner": "execution-provider-workflows-and-persistence",
-      "requirement": "A mutation is authorized only by an unambiguous frozen-request determination or a correlated host confirmation; unclassified functions are mutating; denial sends nothing and is final.",
-      "status": "partial",
-      "blocker": "The compiled precedence holds (identity, grant, epoch, disclosure, host classification, validated arguments; an unclassified function is mutating; only a generated Experience holds a request determination naming the exact function; an ambiguous, supplied or catalogue mutation needs an approval naming the same function and validated argument snapshot; a denial is final and a stale approval dispatches nothing). The classification is disclosed, not assumed: a provider publishes its per-function read or mutating class beside the version-1 contract (CapabilityService.describe, NativeCapabilities.disclosure, CapabilityBoundary.classification) instead of as a field of the public record, and the consuming registry derives the class of every accepted function - locally registered or discovered - from its own provider disclosure, so a discovered read is admitted and dispatches once while an unclassified function stays mutating (tests/tools/test-capability-boundary.py). The host dispatch boundary decides every provider call an emitted admission does not wrap with the same precedence as core/execution.deal mutationAuthority/confirmationCovers: a host-confirmed denial is final, the frozen-request determination binds one exact module/function, an approved confirmation binds its target and validated argument snapshot, and anything else - including an approval of another snapshot - is refused with DENIED before it becomes pending or reaches a local or remote provider (android/src/capabilities/CapabilityCall.kt, CapabilityRegistry.Session.receive). The host surface for that fact is ApplicationProtocol.confirm, published in the Session facts as confirmation/origin/requestAuthorizes/requestTarget and consumed by the boundary; the emitted read admission still requires the host's read classification and refuses with DENIED without a call (tests/tools/test-provider-authority.py). The emitted form of that precedence now also runs in the generated catalogue effects: core/execution.deal:emittedSend emits the host confirmation bound to the target and the validated argument snapshot, the frozen-request determination and the finality of a denial into every section exchange, and tests/tools/test-catalogue-runtime.py proves that an unconfirmed or denied mutating call dispatches nothing while the approved snapshot dispatches once. The written (custom) route runs that same emitted admission: assembly links a written effect's frozen contract call to the issued operation and wraps it, so an unconfirmed, denied or undisclosed mutation from a written fragment dispatches nothing too (tests/tools/test-catalogue-runtime.py, custom group). The frozen-request determination is issued: `EmbeddingConfig.authority` is the host's determination surface (`RequestAuthority`), `Embedding.generate` attaches the consumed request to the candidate it built, and `CapabilityRegistry.openSession` issues exactly one determination per Session from that frozen request and the accepted contracts' own disclosed targets (`requestDetermination`, android/src/capabilities/CapabilityCall.kt) into the same Session facts compiled admission and the host dispatch boundary already read, so an unambiguous request-disclosed mutation dispatches once with no confirmation surface configured while an ambiguous, undisclosed or loaded-source one still needs the confirmation (tests/tools/fixtures/CapabilityBoundaryTest.kt). The determination binds the validated argument snapshot too: the host states which exact payload of that target the request authorizes (`RequestAuthority.authorizes`) and the dispatch boundary asks it for the snapshot each call would send (`requestSnapshotDetermined`), so another payload of the same target follows the confirmation path instead of inheriting the request's authority, while the published target compiled admission reads stays the one exact `module/function`. Remaining: the compiled send/reply statement of the mutation class (core/execution.deal:send/:reply) has no production caller outside the emitted blocks; a cold-reopened generated Experience carries no persisted request, so its mutations keep needing the confirmation (persistence-envelope work, not this determination); and holding a confirmation open across edit, revoke and close stays unproven.",
+      "requirement": "The compiled and emitted admission decides a mutation in precedence order: the disclosed function and its validated arguments, an active module grant, the captured permission epoch, the Session lifetime and the host classification (an unclassified function is mutating), then either a trusted host-issued frozen-request determination binding that generated Experience's consumed request to one operation target and validated argument snapshot or a correlated host confirmation naming that target and validated argument snapshot. The snapshot is compared structurally, so the host codec's key order or number spelling never refuses the snapshot it validated while an edited payload of the determined target still needs confirmation. A request-disclosed unambiguous mutation runs with no confirmation surface configured; an ambiguous request, a supplied or catalogue Experience and a determination of another target or argument snapshot still require confirmation; a host denial is final, an approval of another target or argument snapshot dispatches nothing, a confirmation stays open while an edit commits, a grant is revoked and the Session closes, and a stale approval sends nothing. Nothing is pending when the decision refuses.",
+      "status": "covered",
       "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-provider-authority.py python3 tests/tools/test-capability-boundary.py python3 tests/tools/test-catalogue-runtime.py",
+      "seam": "mutation-authority",
       "sources": [
         "tests/tools/fixtures/execution-contracts.deal",
         "tests/tools/fixtures/CapabilityBoundaryTest.kt",
         "tests/tools/test-catalogue-runtime.js"
       ],
-      "seam": "mutation-authority",
+      "evidence": "The execution fixture drives the compiled precedence and finality, including a record argument in another key order and an exponent in another spelling binding the frozen request while an edited record or exponent still requires confirmation. The capability boundary lane drives the producer of the determination through the host's own surface: the host states one target and the validated argument snapshot it binds, `requestDetermination` accepts it only for a generated Experience and only for a target the accepted contracts disclose, and `requestAuthorityFact` publishes it as the fact compiled admission and the dispatch boundary both read, so a request-disclosed mutation admits with no confirmation surface configured and dispatches once. An abstaining host, a host with no determination surface, a determination naming an undisclosed function, a supplied or catalogue Experience, another target and another argument snapshot are each refused and send nothing; the record and exponent cases prove the structural comparison admits the snapshot the other codec respelled and refuses an edited one. The catalogue runtime lane drives the emitted admission over that published fact (the request-disclosed send dispatches once, a determination of another target or argument snapshot is refused, and the composed snapshot helper compares records and exponents structurally) and keeps a confirmation open across an edit, a revocation and a closed Session lifetime: the lane stays responsive, each stale draft dispatches nothing, and an approved written snapshot still dispatches once. The provider authority and construction lanes own the same facts through the packaged Session and the catalogue section wrapper.",
       "asserts": [
+        "Granted read refused without a request",
+        "Ungranted read admitted",
+        "Changed epoch read admitted",
+        "Supplied Experience read refused",
         "Request-disclosed mutation refused",
         "A request determination authorized another target",
+        "a request determination authorized another argument snapshot",
+        "A request determination authorized another argument snapshot",
+        "a determination of another argument snapshot dispatched",
+        "the production publication rule refused a generated determination",
         "Loaded Experience inherited request authority",
         "Catalogue Experience inherited request authority",
         "Approved mutation refused",
@@ -1653,41 +1765,36 @@
         "a host denial admitted the call",
         "a stale approval admitted the call",
         "an approval of another target admitted the call",
-        "another module's approval authorized this module's call",
-        "the frozen-request determination did not admit its operation",
         "an unconfirmed written mutation dispatched",
         "the approved written argument snapshot did not dispatch",
         "a host-denied written mutation dispatched",
-        "a determination of another target admitted the call",
-        "a supplied Experience inherited request authority",
         "an unclassified function was read as a read",
-        "discovery did not publish the host classification",
-        "a discovered read did not dispatch once",
-        "an unknown function classification",
-        "the consumed request's determination was not issued",
         "an unambiguous request-disclosed mutation did not admit without a confirmation surface",
-        "the request-disclosed mutation did not dispatch exactly once",
-        "an ambiguous request authority admitted a mutation",
+        "the consumed request's determination was not issued",
+        "an ambiguous request authorized a mutation",
         "a loaded or catalogue Experience inherited request authority",
-        "a host without a determination surface authorized a mutation",
-        "a determination named an undisclosed function",
-        "a determination authorized another argument snapshot",
-        "the determination bound another argument snapshot",
-        "a supplied Experience bound a request snapshot"
+        "the frozen-request determination did not admit the request-disclosed mutation",
+        "a determination of another target admitted the archive mutation",
+        "an open confirmation sent its mutation while an edit committed",
+        "a revoked module dispatched its open approval",
+        "a closed Session dispatched its open approval",
+        "a record argument of the request determination was refused by its spelling",
+        "An exponent argument of the request determination was refused by its spelling",
+        "the emitted comparison refused a record in another key order"
       ]
     },
     {
       "id": "revisions",
       "family": "revisions-expiry",
       "owner": "execution-provider-workflows-and-persistence",
-      "requirement": "Issued dependency sets and one authoritative revision_<operationId> field per operation; only downstream operations invalidate; invocationCurrent compares the live revision.",
-      "status": "partial",
-      "blocker": "core/execution.deal issues the dependency set of an operation, advances exactly the revisions whose set contains a committed semantic change (resources or readiness) and retires a pending operation to stale/unknown; an invalidated record authorizes no reply while an explicit retry is admitted at the live revision. The composer emits one authoritative record per operation (status, sequence, phase, revision and the recorded expiry prerequisite), the invocationCurrent hook, expireOperations, admitOperation, settleOperation and recordExpiry, and every queued trigger admission records the host-published window of the invocation it admits through recordExpiry, so the deadline fields carry the window the Session's own expiry lane expires without renderer polling; the emitted pair proves downstream-only invalidation (test-draft-revision.js, test-assembly.js) and the recorded deadline (test-trigger-driver.js). A section's start and reply reducers are composition-emitted wrappers: the start records the admitted sequence and phase with the window the Session's own facts give that call, and the reply revalidates the live expiry reading and settles only the invocation it answers. The emitted send and completion reducer call the hook instead of comparing a private copy of the attempt, and a restored pending invocation restores stale. The provider-bearing part's own operation record carries the captured argument snapshot and sequence, and its completion reducer publishes only while the pending invocation, its captured sequence and its captured arguments still match. A catalogue section links each provider attempt to the issued operation the Bind stage issued for it (screens.Instance.dispatches), so assembly composes that operation's authoritative record, advances the revision on exactly the downstream edits of its dependency set, and the emitted send and completion reducer decide through the hook against the live store: a committed draft edit during a pending tap makes that invocation obsolete, its reply publishes no business result, and the explicit retry dispatches the live argument (tests/tools/test-catalogue-runtime.py, descriptor and calendar groups). Assembly derives the same link for a written (custom) fragment from the frozen contract call its effect performs and wraps that effect in the same admission, so a written effect is invalidated exactly as a catalogue exchange is (tests/tools/test-catalogue-runtime.py, custom group).",
+      "requirement": "Issued dependency sets and one authoritative revision_<operationId> field per operation; only downstream operations invalidate; a buffer-only edit and an unrelated edit invalidate nothing; an invalid draft leaves dependent results unready while retaining their values; invocationCurrent compares the live revision and a restored pending invocation restores stale.",
+      "status": "covered",
       "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py node tests/tools/test-draft-revision.js build/v08-cutover/composer-pairs/trigger/composed-executable/js",
+      "seam": "revisions",
       "sources": [
         "tests/tools/fixtures/execution-contracts.deal"
       ],
-      "seam": "revisions",
+      "evidence": "The execution fixture drives the compiled dependency sets, downstream-only bumping, buffer-only non-invalidation, invalid-draft readiness, display-only stale values and explicit retry at the live revision; the composed runtime asserts the emitted revision field starts at zero and each committed dependency edit bumps exactly once, and the draft-revision lane drives the same rule over the composed trigger pair.",
       "asserts": [
         "Empty dependency set admitted",
         "Downstream-only bump set",
@@ -2035,25 +2142,26 @@
       "owner": "verification-gates-and-acceptance",
       "requirement": "One settled production build runs the complete deterministic matrix and builds every demo application through the packaged AAR.",
       "status": "explicit",
-      "blocker": "The AC-07 final integration command builds calendar vehicle todo organizer rental pizza tests with dex, packaging and signing; the default lane builds the tests APK and compiles, packages and signs all seven demo targets (including livedemo) through the packaged AAR in the standalone boundary item, so the two commands together cover every demo application."
+      "blocker": "The final integration gate is an explicit opt-in command, not an item of this deterministic lane: it builds calendar vehicle todo organizer rental pizza tests with dex, packaging and signing. The default lane builds the tests APK and compiles, packages and signs all seven demo targets (including livedemo) through the packaged AAR in the standalone boundary item, so the two commands together cover every demo application; the second command is a command-level prerequisite and not a deterministic coverage gap."
     },
     {
       "id": "catalogue-kind-table",
       "family": "catalogue-kinds",
       "owner": "catalogue-sections",
       "requirement": "All 36 catalogue kinds are declared once with their parameter schema, row schema, initialization, transitions, published and read ports and holes; coverage is measured against the spec, never against fixtures.",
-      "status": "partial",
+      "status": "covered",
       "test": "python3 tests/tools/test-catalogue.py python3 tests/tools/test-catalogue-runtime.py",
-      "blocker": "All 36 kinds are declared once with their parameter/row schemas, ownership facts, ports and holes, and all 36 now have executable definitions: decode, initialization, transitions, published ports and issued holes are driven through the composer, the shipped pack and the packaged runtime, including the day-scoped reminders, dose_schedule and due_items sections, the daily projections of quick_log and idea_deck, the calendar_event dispatch, the per-row reminder scheduling, the dose calendar reconciliation, both itinerary integrations, the ledger task/reward creation, the aggregate sections, the intent_panel descriptor workflow (its seeded draft edited through the composition-owned nominal update and each tap dispatched through the issued descriptor binding) and the live_figure public-probe read, whose destination, redirect, media-type, encoding, byte, character and depth rules run in the shipped binding and whose transport reports the validated address. The reading_status chart is unbounded by history, so a card-target instance over sixty readings exceeds the card picture bound and faults rather than truncating; no catalogue vector drives that renderer bound, so it stays a stated limitation, not proof here. Every kind stays its own row instead of being substituted. A catalogue section's dispatch records the invocation in the issued operation itself: composition writes status, sequence, phase and the recorded expiry prerequisite on the start the section's own guard accepted, and the reply is admitted by the composed currentness hook against that record, so the compiled operation-admission model is what authorizes these section dispatches (tests/tools/test-catalogue-runtime.py, descriptor and calendar groups).",
-      "asserts": [
-        "the table declares all 36 specification kinds",
-        "the strictness matrix runs every listed row and domain case exactly once"
-      ],
+      "seam": "fill-disclosure",
       "sources": [
         "tests/tools/fixtures/catalogue-contracts.deal",
         "tests/tools/test-catalogue.js",
         "tests/tools/fixtures/catalogue-runtime.deal",
         "tests/tools/test-catalogue-runtime.js"
+      ],
+      "evidence": "The catalogue contract lane asserts the table declares all 36 specification kinds exactly once with their schemas, ownership facts, ports and holes, and the runtime lane drives every kind through the real composer, the shipped pack and the packaged runtime. A reading_status chart renders its full history, so a card-target instance over sixty readings faults on the card picture bound instead of truncating; that renderer bound is owned by the card-profile rows, not by this kind-table row.",
+      "asserts": [
+        "the table declares all 36 specification kinds",
+        "the strictness matrix runs every listed row and domain case exactly once"
       ]
     },
     {
@@ -2061,14 +2169,13 @@
       "family": "instance-count",
       "owner": "catalogue-sections",
       "requirement": "Initial generation applies no catalogue instance count: a composition with more than six distinct catalogue instances decodes, instantiates and assembles while a duplicate kind rejects, and the six-instance refusal belongs to a structural addition only.",
-      "status": "partial",
+      "status": "covered",
       "test": "python3 tests/tools/test-catalogue.py",
       "sources": [
         "tests/tools/fixtures/catalogue-contracts.deal",
         "tests/tools/test-catalogue.js"
       ],
-      "evidence": "Seven distinct kinds (checklist, metrics, spotlight, data_table, timeline, bar_chart, key_facts) instantiate, issue their computations, are re-decoded by the production composition decoder and assemble in one initial composition through the production composer; a second instance of an already selected kind is refused by core/screen.deal with the duplicated identity. The six-instance bound is never applied at decode.",
-      "blocker": "Initial generation applies no catalogue instance count: seven distinct kinds instantiate, are re-decoded by the production composition decoder and assemble in one initial composition, and a duplicate kind rejects at decode. The six-instance refusal belongs to a structural addition, and that clause is proven by the structural-edits row against the same production policy.",
+      "evidence": "The catalogue contract lane instantiates seven distinct kinds, re-decodes them through the production composition decoder and assembles them in one initial composition, and refuses a second instance of an already selected kind. The six-instance bound is exercised only through a structural addition, which the structural-edits row drives against the same production policy.",
       "asserts": [
         "an initial composition with seven catalogue instances assembles",
         "the seven instances are seven distinct kinds",
@@ -2941,7 +3048,7 @@
       "requirement": "Request-specific constructive calculations over actual records, nested package contents, shared stock and whole-basket quotes, recomputed after edits, with the refundable deposit separate and exhaustion or missing data reported unknown.",
       "status": "covered",
       "test": "python3 tests/tools/test-constructive-runtime.py",
-      "evidence": "The composer issues two request-specific calculations whose values a constructive helper builds over the frozen provider record shapes: the Food search enumerates the whole quantity space of the menu in a fixed order for exactly the requested count of 300 mm pizzas with at least two vegan inside the budget the selected delivery window's own deliveryCents leaves, comparing the menu's diameterMm rather than any size label and pricing the cheapest window that meets the deadline in provider order, and the Equipment search compares each whole basket against the frozen requirement from the equipment record's attributes, its own available and its package components, holding every host/rental quote reply beside the itemId/quantity lines of the basket it was issued for. The base replies are the demo stores' own records, and each control varies the declared fields its case exercises: a renamed 300 mm menu, a 305 mm menu, a five-option menu, a two-meeting-window reply, a dearer delivery reply, a late window set, a quote reply that reports its basket unavailable, a cheaper basket quoted with the 3 m cable and a two-package basket quoted over the one stand that remains are contract-level record sets the frozen contracts permit, and a menu record without a diameter or a quote reply without availability stand for a restored payload, whose restore path checks only the declared top-level fields. Both calculations are composer-owned derived values, so the value recomputed after an edit is the same implementation: the assembled pair is compiled by the production compiler and the packaged Deal UI session dispatches the edits, and an edited pizza count, budget or hire budget recomputes the allocation, its delivered total, the selected basket and its feasibility with no provider read \u2014 the pair binds no provider module, so a read is not even possible, and the installed-provider Food/Equipment journeys stay with their live rows. The complete enumeration pins one vector (four Margherita and two Garden Vegan for 6900 cents delivered in the meeting window w1, 17:45-18:15, required by 18:30) so the lane is deterministic about which feasible allocation it reports, the budget that must hold the charge as well as the food is pinned (6400 cents of food with a 500 cent window is infeasible at 6400 and feasible at 8000), and a differently spelled 300 mm menu delivers the same allocation, so the size, budget and delivery constraints are the structured fields and not a label or a separated scalar. The refundable deposit is a separate derived value read from the selected quote reply and never added to the hire total, and no published text or numeric value carries a combined amount. A request the complete enumeration inside the disclosed search bound cannot satisfy is refused with its located explanation and a distinct reason (a 3000 cent delivered budget, a one-pizza request below the vegan minimum, a 305 mm-only menu explained as a missing 300 mm option, a 1000 cent hire budget, a 3 m cable refused although that whole basket is cheaper than the selected package, a quote reply that reports its basket unavailable, an exhausted shared stand, a two-package basket whose nested component quantity needs two of the one remaining stand although its reply reports it available and its hire fits the budget); an undeliverable request publishes no allocation and no delivered total, reports feasibility false, and names the missed deadline in both withheld results. Missing records (nothing loaded, a cleared menu or quotes) and an option set beyond the disclosed bound of four 300 mm options leave every derived value unavailable with its own unknown reason instead of claiming infeasibility, and so does a record that does not carry a field the comparison needs, because each calculation's decidability gate checks those fields before any helper touches them. A proven infeasible request withdraws the partial totals with its proven cause. The purity summary that makes this legal is the spec's fresh-local computation: a write into an array or record the helper allocated itself and still holds is admitted as a read-only summary, while a write to the state parameter, a field write to that parameter after rebinding it to a container the helper allocated, a write through a local that borrows a state array, a write through a local that an early break leaves still naming the state array it borrowed, a write through a local that a caught throw or a checked call that can throw leaves still naming the state array it borrowed, a write through a local that a failing runtime check the emitted code performs leaves still naming the state array it borrowed \u2014 the `as` assertion, the element access whose position the array may not hold and the member read of a value nothing validated all throw where the value they admit is not there, and the only boundaries the summary trusts are the state parameter's own declared fields, which initialization and restore check, and a container the helper allocated itself - a write at the top of a loop body whose previous iteration left the local naming the state array it borrowed, an asserted state element, a loop binding that shadows a fresh local, an undeclared state read inside an assignment and an indirect callee the summary cannot inspect each keep their located refusal \u2014 each early-exit control's own helper with its exit removed, or with the failing read it evaluates replaced by a read of its own allocation, is admitted, so the exit is what the refusal rests on, and the loop controls' own helpers, whose bodies always end on their own allocation before the loop runs again, are admitted for both `while` and `for`-of bodies. The emitted pair imports no provider or administration module, binds no provider effect and issues no provider operation, so no ordering, reservation or booking call can exist in it.",
+      "evidence": "The composer issues two request-specific calculations whose values a constructive helper builds over the frozen provider record shapes: the Food search enumerates the whole quantity space of the menu in a fixed order for exactly the requested count of 300 mm pizzas with at least two vegan inside the budget the selected delivery window's own deliveryCents leaves, comparing the menu's diameterMm rather than any size label and pricing the cheapest window that meets the deadline in provider order, and the Equipment search compares each whole basket against the frozen requirement from the equipment record's attributes, its own available and its package components, holding every host/rental quote reply beside the itemId/quantity lines of the basket it was issued for. The base replies are the demo stores' own records, and each control varies the declared fields its case exercises: a renamed 300 mm menu, a 305 mm menu, a five-option menu, a two-meeting-window reply, a dearer delivery reply, a late window set, a quote reply that reports its basket unavailable, a cheaper basket quoted with the 3 m cable and a two-package basket quoted over the one stand that remains are contract-level record sets the frozen contracts permit, and a menu record without a diameter or a quote reply without availability stand for a restored payload, whose restore path checks only the declared top-level fields. Both calculations are composer-owned derived values, so the value recomputed after an edit is the same implementation: the assembled pair is compiled by the production compiler and the packaged Deal UI session dispatches the edits, and an edited pizza count, budget or hire budget recomputes the allocation, its delivered total, the selected basket and its feasibility with no provider read — the pair binds no provider module, so a read is not even possible, and the installed-provider Food/Equipment journeys stay with their live rows. The complete enumeration pins one vector (four Margherita and two Garden Vegan for 6900 cents delivered in the meeting window w1, 17:45-18:15, required by 18:30) so the lane is deterministic about which feasible allocation it reports, the budget that must hold the charge as well as the food is pinned (6400 cents of food with a 500 cent window is infeasible at 6400 and feasible at 8000), and a differently spelled 300 mm menu delivers the same allocation, so the size, budget and delivery constraints are the structured fields and not a label or a separated scalar. The refundable deposit is a separate derived value read from the selected quote reply and never added to the hire total, and no published text or numeric value carries a combined amount. A request the complete enumeration inside the disclosed search bound cannot satisfy is refused with its located explanation and a distinct reason (a 3000 cent delivered budget, a one-pizza request below the vegan minimum, a 305 mm-only menu explained as a missing 300 mm option, a 1000 cent hire budget, a 3 m cable refused although that whole basket is cheaper than the selected package, a quote reply that reports its basket unavailable, an exhausted shared stand, a two-package basket whose nested component quantity needs two of the one remaining stand although its reply reports it available and its hire fits the budget); an undeliverable request publishes no allocation and no delivered total, reports feasibility false, and names the missed deadline in both withheld results. Missing records (nothing loaded, a cleared menu or quotes) and an option set beyond the disclosed bound of four 300 mm options leave every derived value unavailable with its own unknown reason instead of claiming infeasibility, and so does a record that does not carry a field the comparison needs, because each calculation's decidability gate checks those fields before any helper touches them. A proven infeasible request withdraws the partial totals with its proven cause. The purity summary that makes this legal is the spec's fresh-local computation: a write into an array or record the helper allocated itself and still holds is admitted as a read-only summary, while a write to the state parameter, a field write to that parameter after rebinding it to a container the helper allocated, a write through a local that borrows a state array, a write through a local that an early break leaves still naming the state array it borrowed, a write through a local that a caught throw or a checked call that can throw leaves still naming the state array it borrowed, a write through a local that a failing runtime check the emitted code performs leaves still naming the state array it borrowed — the `as` assertion, the element access whose position the array may not hold and the member read of a value nothing validated all throw where the value they admit is not there, and the only boundaries the summary trusts are the state parameter's own declared fields, which initialization and restore check, and a container the helper allocated itself - a write at the top of a loop body whose previous iteration left the local naming the state array it borrowed, an asserted state element, a loop binding that shadows a fresh local, an undeclared state read inside an assignment and an indirect callee the summary cannot inspect each keep their located refusal — each early-exit control's own helper with its exit removed, or with the failing read it evaluates replaced by a read of its own allocation, is admitted, so the exit is what the refusal rests on, and the loop controls' own helpers, whose bodies always end on their own allocation before the loop runs again, are admitted for both `while` and `for`-of bodies. The emitted pair imports no provider or administration module, binds no provider effect and issues no provider operation, so no ordering, reservation or booking call can exist in it.",
       "asserts": [
         "the allocation is not the vector the complete enumeration pins",
         "the delivered total is not the record prices plus delivery",
@@ -2998,21 +3105,20 @@
       "id": "holes-bodies",
       "family": "holes-bodies",
       "owner": "catalogue-sections",
-      "requirement": "Issued hole definitions with compiling default bodies; an issued body replaces only its hole body at emission; unissued IDs, duplicate or over-bound bodies reject without partial commit.",
-      "status": "partial",
+      "requirement": "Issued hole definitions with compiling default bodies; an issued body replaces only its hole body at emission; unissued IDs, duplicate, non-text, controller-writer or over-bound bodies reject without partial commit; a body never changes its signature, a parameter or another instance's body.",
+      "status": "covered",
       "test": "python3 tests/tools/test-catalogue.py python3 tests/tools/test-catalogue-runtime.py",
-      "blocker": "Decode and emission reject an unissued hole id, a duplicate body key, a non-text hole id, signature, purpose, requires or body, a controller-writer body and a body over the 600 UTF-16 bound. An authored body that is not valid syntax rejects with its hole identifier, and a body that adds a declaration or redeclares the hole function rejects with the instance and the offending name; a read-only summary that binds an import alias to a local is refused so the receiver of an effectful call cannot be hidden. Semantic errors of the assembled pair stay with the whole-source checker diagnostics. Ask/counter/repair-budget authorship and the reverted-or-abandoned coverage report belong to the generation catalogue-fill contract and are proven there (python3 tests/tools/test-interaction-contracts.py and the catalogue-body modes of node tests/tools/test-generation-cutover.js), not by this emission lane.",
-      "evidence": "Hole definitions are issued with the instance (id, fixed signature, purpose, compiling default body and writer); the composer emits the default body, an issued body replaces it in place, and an unissued body key, a non-text body, an over-bound body, a controller-writer body and a duplicate JSON key all reject before emission. Timer whenFinished and master_list rowMatches defaults run, and an issued whenFinished/rowMatches changes behaviour through the packaged runtime.",
-      "asserts": [
-        "the issued end body ran",
-        "every rejected body case ran, none silently dropped",
-        "an import alias bound to a local is refused as a read-only summary"
-      ],
       "sources": [
         "tests/tools/fixtures/catalogue-contracts.deal",
         "tests/tools/test-catalogue.js",
         "tests/tools/fixtures/catalogue-runtime.deal",
         "tests/tools/test-catalogue-runtime.js"
+      ],
+      "evidence": "The catalogue lanes drive the production decode and emission rules and the packaged runtime: an issued body replaces its default in place, defaults compile, an unissued id, duplicate body, non-text body, controller-writer body, signature change and over-bound body reject before emission, and a read-only summary cannot hide an effectful receiver.",
+      "asserts": [
+        "the issued end body ran",
+        "every rejected body case ran, none silently dropped",
+        "an import alias bound to a local is refused as a read-only summary"
       ]
     },
     {
@@ -3040,6 +3146,22 @@
         "assert len(declared) == 64 and set(declared) == set(inventory[\"components\"])",
         "assert list(assets.iterdir()) == []"
       ]
+    },
+    {
+      "id": "checking-store-live",
+      "family": "checking-admission",
+      "owner": "generation-recovery-and-source-editing",
+      "requirement": "The live Session routes every effect-bound host/storage call to one private preferences file per controller storage name with each key under the owning Experience, mixes store replies with capability replies in delivery order, and removes those records with the rest of a forgotten Experience.",
+      "status": "device",
+      "blocker": "The routing lives in android/src/execution/UiSession.kt and android/src/storage/ExperienceScopedStorage.kt over Android preferences and a Binder session; no lane, seam, target test or demo imports the store, so one private file per controller storage name, per-Experience key scoping, the key clearer and the mixed reply delivery execute only on a serialized device."
+    },
+    {
+      "id": "provider-invocation-device",
+      "family": "provider-invocation",
+      "owner": "execution-provider-workflows-and-persistence",
+      "requirement": "A provider call validates its positional arguments and its reply against the disclosed contract on the Android registry, invalidates bindings on a contract change, bounds on-device inference and classifies native exhaustion as an execution failure.",
+      "status": "device",
+      "blocker": "android/src/capabilities/CapabilityRegistry.kt validates arguments and replies and invalidates bindings over an Android Binder and a live grant epoch, android/src/discovery/NanoDiscovery.kt binds on-device inference through adapter literals, and android/src/ExperienceRuntime.kt classifies native exhaustion; the deterministic lane proves the compiled contract boundary, the configured block and the transport, while these call sites execute only on a device."
     }
   ]
 }

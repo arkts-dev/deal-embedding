@@ -128,6 +128,17 @@ export function schemas(): null {
   let issued: selection.Question[] = [selection.question("choice","remaining","coverage","Select",options)];
   let answers: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"second\",\"p\":0.5},{\"id\":\"first\",\"p\":0.5}]}]}",issued);
   insist(answers[0].accepted && answers[0].selected === "first","Inclusive threshold / issued-order tie");
+  // The ownership decision reads the user probability at its inclusive threshold regardless of the
+  // winning option, and an absent answer leaves it unchecked.
+  let ownershipQuestion: selection.Question[] = [selection.question("ownership_remaining","remaining","ownership","Is the content user-owned?",[{id:"user",criteria:"Retain exact disclosed content"},{id:"authored",criteria:"Author new text"}])];
+  let ownershipAt: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.2},{\"id\":\"authored\",\"p\":0.8}]}]}",ownershipQuestion);
+  insist(selection.userOwned(ownershipAt,"remaining"),"The ownership threshold ignored an inclusive user probability");
+  let ownershipAbove: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.4},{\"id\":\"authored\",\"p\":0.6}]}]}",ownershipQuestion);
+  insist(selection.userOwned(ownershipAbove,"remaining"),"A user probability above the threshold beside an authored winner was ignored");
+  let ownershipBelow: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.19},{\"id\":\"authored\",\"p\":0.81}]}]}",ownershipQuestion);
+  insist(!selection.userOwned(ownershipBelow,"remaining"),"A user probability below the threshold owned the need");
+  insist(selection.ownershipChecked(ownershipBelow,"remaining"),"A checked ownership answer was read as unchecked");
+  insist(!selection.ownershipChecked([],"remaining"),"An absent ownership answer was read as checked");
   let rejected: boolean = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"second\",\"probabilities\":[{\"id\":\"first\",\"p\":0.5},{\"id\":\"second\",\"p\":0.5}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Wrong tie winner");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":1}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Missing option");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":0.66},{\"id\":\"second\",\"p\":0.33}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Rounded sum is invalid; never renormalize Jev answers");
@@ -140,6 +151,25 @@ export function schemas(): null {
   duplicateSlots = "";
   try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"stack\"},\"slots\":[{\"id\":\"alias\",\"need\":\"remaining\",\"reads\":[],\"writes\":[],\"provider\":false,\"allowedKinds\":[],\"reason\":\"\",\"status\":\"open\",\"instance\":null}],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",["remaining"]); } catch (errorUnknown) { duplicateSlots = (errorUnknown as Error).message; }
   insist(strings.contains(duplicateSlots,"Slot identity differs from its need: alias"),"A slot whose identity differs from its need was admitted: "+duplicateSlots);
+  // Layout resolution: a stack carries no positions, a position is integral and in capacity, an
+  // instance resolves to a declared position, and an incompatible or unknown position is resolved or
+  // refused instead of assembling an unplaced instance.
+  let badLayout: string = "";
+  try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"stack\",\"positions\":[]},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
+  insist(strings.contains(badLayout,"Stack omits positions"),"A stack layout carrying positions was admitted: "+badLayout);
+  badLayout = "";
+  try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"positions\",\"positions\":[{\"id\":\"top\",\"allowedKinds\":[\"note\"],\"minimum\":1.5,\"maximum\":2}]},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
+  insist(strings.contains(badLayout,"Expected integral number"),"A non-integral layout capacity was admitted: "+badLayout);
+  badLayout = "";
+  try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"positions\",\"positions\":[{\"id\":\"top\",\"allowedKinds\":[\"note\"],\"minimum\":2,\"maximum\":1}]},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
+  insist(strings.contains(badLayout,"Invalid layout capacity"),"An invalid layout capacity was admitted: "+badLayout);
+  let placedInstance: screens.Instance = screens.notice("n1","Notice text");
+  let placed: screens.Composition = {screen:{title:"Placed",target:"screen",layout:{kind:"positions",positions:[{id:"top",allowedKinds:["note"],minimum:1,maximum:1}]},slots:[],instances:[placedInstance]},bindings:{},actions:{},connections:[]};
+  let placedProjection: screens.Projection = screens.decode(screens.encode(placed),"screen",[]);
+  insist(placedProjection.composition.screen.layout.kind === "stack" && strings.contains(placedProjection.notices[0],"Incompatible layout capacities"),"An incompatible layout capacity was not resolved to a stack: "+s.encode(placedProjection.notices));
+  badLayout = "";
+  try { screens.decode(strings.replace(screens.encode(placed),"\"origin\":\"notice\"","\"origin\":\"notice\",\"position\":\"nowhere\""),"screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
+  insist(strings.contains(badLayout,"Unknown layout position"),"An unknown layout position was admitted: "+badLayout);
   insist(screens.catalogueKinds().length === 36,"Catalogue vocabulary");
   let ledger: coverage.Ledger = coverage.judge(plan,screen,[]);
   insist(ledger.needs[0].status === "missing" && ledger.requirements[0].status === "missing","Unimplemented requirement marked covered");

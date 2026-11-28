@@ -16,6 +16,21 @@ export function threshold(category: string): number {
   if (category === "human-question" || category === "structural-edit") { return 0.6; }
   s.reject("Unknown decision category: "+category);
 }
+// The ownership decision reads the user probability at the ownership threshold regardless of the
+// winning option, so an authored winner under a user-owned probability still keeps exact disclosed
+// content (docs/spec-v0.8.md:283). One predicate serves every call site.
+export function userOwned(answers: Answer[], need: string): boolean {
+  for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) {
+    for (let probability of answer.probabilities) { if ((probability.id as string) === "user" && (probability.p as number) >= threshold("ownership")) { return true; } }
+  } }
+  return false;
+}
+// An answer the batch did not accept leaves the ownership unchecked, so a need is never reported as
+// owned or authored without a checked answer.
+export function ownershipChecked(answers: Answer[], need: string): boolean {
+  for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) { return true; } }
+  return false;
+}
 export function question(id: string, need: string, category: string, instructions: string, options: Option[]): Question {
   let ids: string[] = []; for (let option of options) { s.unique(ids,s.identifier(option.id)); s.nonblank(option.criteria); }
   if (options.length === 0) { s.reject("Empty issued selection"); }

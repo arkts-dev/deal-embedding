@@ -23,6 +23,14 @@ public final class FragmentAnalysis {
     private static final String UNNAMED="?";
     /** Fresh outer containers: literals or checked nonmutating array copies it still holds. */
     private Set<String> fresh=new LinkedHashSet<>();
+    /** The state paths a function writes or supplies under the branch conditions it tested, keyed by the
+     *  conjunction of that branch's atoms (a state path tested truthy, or `!path` for a negated test) and
+     *  joined by `&`, with the empty key for a write no branch guard dominates. A guard names only what
+     *  the condition itself tests, so compiled policy can prove a write is reachable while one state path
+     *  holds instead of reading the aggregated write set. */
+    private final Map<String,Set<String>> guardedWrites=new LinkedHashMap<>(),guardedSupplies=new LinkedHashMap<>();
+    /** The atoms of the branch being analysed, as a conjunction that holds where these statements run. */
+    private Set<String> guards=new TreeSet<>();
     /** Names this function declared with a declaration statement, never a parameter. */
     private final Set<String> declared=new HashSet<>();
     /** The block bodies being analysed, innermost first, each with the facts every statement that can
@@ -125,7 +133,65 @@ public final class FragmentAnalysis {
         analysis.expression(((ReturnStatement)function.body().statements().getFirst()).expr().orElseThrow(),new HashSet<>(Set.of("state")));
         return analysis.facts();
     }
-    private Map<String,Object> facts(){intrinsics.removeAll(unverifiedCalls);return Map.of("reads",new ArrayList<>(reads),"writes",new ArrayList<>(writes),"calls",new ArrayList<>(calls),"supplies",new ArrayList<>(supplies),"indirect",indirect,"borrowedWrites",new ArrayList<>(borrowedWrites),"intrinsics",new ArrayList<>(intrinsics),"unresolved",new ArrayList<>(unresolved));}
+    private Map<String,Object> facts(){intrinsics.removeAll(unverifiedCalls);return Map.of("reads",new ArrayList<>(reads),"writes",new ArrayList<>(writes),"calls",new ArrayList<>(calls),"supplies",new ArrayList<>(supplies),"indirect",indirect,"borrowedWrites",new ArrayList<>(borrowedWrites),"intrinsics",new ArrayList<>(intrinsics),"unresolved",new ArrayList<>(unresolved),"writesByGuard",byGuard(guardedWrites),"suppliesByGuard",byGuard(guardedSupplies));}
+    private static Map<String,Object> byGuard(Map<String,Set<String>> values){Map<String,Object> result=new LinkedHashMap<>();for(var entry:values.entrySet())result.put(entry.getKey(),new ArrayList<>(entry.getValue()));return result;}
+    /** Record one write or supply under the branch guards that dominate it. */
+    private void under(Map<String,Set<String>> values,String path){values.computeIfAbsent(String.join("&",guards),key->new LinkedHashSet<>()).add(path);}
+    /** One state write, recorded with its dominating guard as well as in the function's whole write set. */
+    private void writePath(String path){writes.add(path);under(guardedWrites,path);}
+    private static void merge(Map<String,Set<String>> into,Map<String,Set<String>> from){for(var entry:from.entrySet())into.computeIfAbsent(entry.getKey(),key->new LinkedHashSet<>()).addAll(entry.getValue());}
+    /** The state atom a condition tests, or none: only a state path, a negation of one, or a conjunction
+     *  of those is a guard this summary can name. A comparison, a call and a disjunction prove no single
+     *  state path holds, so a write under one belongs to the enclosing guard instead. */
+    private void atoms(ExpressionNode node,Set<String> result){
+        if(node instanceof UnaryExpr unary&&unary.op()==UnaryOp.NOT){String negated=readPath(unary.expr());if(negated!=null&&negated.startsWith("state.")){result.add("!"+negated);return;}}
+        String value=readPath(node);
+        if(value!=null&&value.startsWith("state.")){result.add(value);return;}
+        // A boolean comparison of a state path against a literal tests that path just as the bare spelling
+        // does: `state.settled === true` holds only while the path does, and `!== true` only while it does
+        // not. Any other comparison (a number bound, a string match) proves no single path.
+        if(node instanceof BinaryExpr comparison&&(comparison.op()==BinaryOp.EQ||comparison.op()==BinaryOp.NEQ)){
+            String compared=readPath(comparison.left());
+            if(compared!=null&&compared.startsWith("state.")&&comparison.right() instanceof LiteralExpr literal&&literal.value() instanceof LiteralValue.BooleanLiteral flag){
+                boolean truth=comparison.op()==BinaryOp.EQ?flag.value():!flag.value();
+                result.add(truth?compared:"!"+compared);return;
+            }
+        }
+        if(node instanceof BinaryExpr binary&&binary.op()==BinaryOp.AND){atoms(binary.left(),result);atoms(binary.right(),result);}
+    }
+    /** The atoms that hold where a tested condition does not: the negation of one named state path, of a
+     *  boolean comparison, of a negation, or of every conjunction member of a disjunction. The negation of
+     *  a conjunction, a numeric bound, a call and any other condition is a disjunction no single state path
+     *  describes, so it contributes no atom and the branch keeps its enclosing guard. */
+    private void negatedAtoms(ExpressionNode node,Set<String> result){
+        if(node instanceof UnaryExpr unary&&unary.op()==UnaryOp.NOT){atoms(unary.expr(),result);return;}
+        String value=readPath(node);
+        if(value!=null&&value.startsWith("state.")){result.add("!"+value);return;}
+        if(node instanceof BinaryExpr comparison&&(comparison.op()==BinaryOp.EQ||comparison.op()==BinaryOp.NEQ)){
+            String compared=readPath(comparison.left());
+            if(compared!=null&&compared.startsWith("state.")&&comparison.right() instanceof LiteralExpr literal&&literal.value() instanceof LiteralValue.BooleanLiteral flag){
+                boolean truth=comparison.op()==BinaryOp.NEQ?flag.value():!flag.value();
+                result.add(truth?compared:"!"+compared);return;
+            }
+        }
+        if(node instanceof BinaryExpr binary&&binary.op()==BinaryOp.OR){negatedAtoms(binary.left(),result);negatedAtoms(binary.right(),result);}
+    }
+    /** A statement no execution falls through: it returns or throws on every path, so the statement after it
+     *  runs only where its condition is false. A block is judged by its last statement because an earlier
+     *  return leaves the block before that one. */
+    private static boolean leaves(StatementNode node){
+        if(node instanceof ReturnStatement||node instanceof ThrowStatement)return true;
+        if(node instanceof Block block)return !block.statements().isEmpty()&&leaves(block.statements().getLast());
+        if(node instanceof IfStatement statement)return statement.elseBranch().isPresent()&&leaves(statement.thenBlock())&&leaves(otherwise(statement));
+        return false;
+    }
+    /** The statement an `if` runs when its condition does not hold: an `else` block or an `else if`. */
+    private static StatementNode otherwise(IfStatement statement){
+        Either<IfStatement,Block> branch=statement.elseBranch().orElseThrow();
+        if(branch instanceof Either.Left<IfStatement,Block> nested)return nested.value();
+        if(branch instanceof Either.Right<IfStatement,Block> block)return block.value();
+        return statement.thenBlock();
+    }
     private String path(ExpressionNode node){
         if(node instanceof IdentifierExpr i)return stateParameters.contains(i.name())?"state":i.name();
         if(node instanceof MemberAccessExpr m){String base=path(m.object());return base==null?null:base+"."+m.field();}
@@ -244,7 +310,7 @@ public final class FragmentAnalysis {
      *  facts at each of those early exits, so a name they disagree about keeps an ambiguous borrow and
      *  loses any allocation proof. */
     private void block(Block block,Set<String> scope,boolean loopBody,boolean tryBody){
-        Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);
+        Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);Set<String> enclosing=guards;
         Frame frame=new Frame();frame.loopBody=loopBody;frame.tryBody=tryBody;frames.push(frame);
         Set<String> local=new HashSet<>(scope);
         for(var statement:block.statements()){frame.begin(aliases,fresh);statement(statement,local);}
@@ -252,6 +318,10 @@ public final class FragmentAnalysis {
         frame.join(aliases,fresh);
         restore(saved,scope);
         fresh.retainAll(allocated);
+        // A guard a statement inside the block established holds only for the statements after it, so the
+        // block hands its caller the guard it was entered under: a statement after the block, such as the
+        // next round of a loop body, runs without the block's own branch conditions.
+        guards=enclosing;
     }
     /** A loop body runs again with whatever its previous iteration left, and an early `break`,
      *  `continue`, `throw`, failing checked read or call unwind can leave a name naming a state value even
@@ -405,12 +475,12 @@ public final class FragmentAnalysis {
         String path=path(target);
         // A member of a local is a field this function overwrites or deletes, so the function value it held
         // no longer names a target; the assignment that follows records whatever the field now holds.
-        if(path!=null){if(locals.contains(root(path)))forgetPath(path);if(borrowedPath(path)!=null)borrowedWrites.add(path);else writes.add(path);}
+        if(path!=null){if(locals.contains(root(path)))forgetPath(path);if(borrowedPath(path)!=null)borrowedWrites.add(path);else{writePath(path);}}
         else if(target instanceof IndexExpr i){
             String base=leftmost(i.array());String full=base==null?"*":base+"[]";
             // An element write mutates the array it borrows: through an alias it is a borrowed write, and
             // on the state parameter itself it mutates the previous commit in place.
-            if(borrowedPath(full)!=null||root(full).equals("state"))borrowedWrites.add(full);else writes.add(full);
+            if(borrowedPath(full)!=null||root(full).equals("state"))borrowedWrites.add(full);else writePath(full);
         }
         else {
             // A nested target is attributed through its leftmost path: a borrowed or state-rooted one is
@@ -418,7 +488,7 @@ public final class FragmentAnalysis {
             String base=leftmost(target);
             if(base==null)writes.add("*");
             else if(borrowedPath(base)!=null||root(base).equals("state"))borrowedWrites.add(base+"[]");
-            else writes.add(base+"[]");
+            else writePath(base+"[]");
         }
         expression(target,locals);
     }
@@ -442,9 +512,22 @@ public final class FragmentAnalysis {
             }
             case ExpressionStatement e->expression(e.expr(),scope);
             case ReturnStatement r->r.expr().ifPresent(e->{supply(e);expression(e,scope);});
+            // A branch condition its statements run under is one conjunctive guard: the then-branch adds
+            // every atom the condition tests, and the else-branch adds every atom its negation names. A
+            // statement after an `if` whose then-branch cannot fall through runs only when the condition is
+            // false, so it keeps that negated guard: this is how an early `if (settled) {return state;}`
+            // guards the statements below it. A branch no atom describes keeps the enclosing guard alone.
+            case IfStatement i->{
+                expression(i.condition(),scope);
+                Set<String> outer=guards;
+                Set<String> then=new TreeSet<>(outer);atoms(i.condition(),then);
+                Set<String> rest=new TreeSet<>(outer);negatedAtoms(i.condition(),rest);
+                guards=then;statement(i.thenBlock(),scope);
+                if(i.elseBranch().isPresent()){guards=rest;statement(otherwise(i),scope);guards=outer;}
+                else guards=leaves(i.thenBlock())?rest:outer;
+            }
             case ThrowStatement t->{expression(t.expr(),scope);leaveTry();}
             case DeleteStatement d->write(d.target(),scope);
-            case IfStatement i->{expression(i.condition(),scope);statement(i.thenBlock(),scope);i.elseBranch().ifPresent(e->{if(e instanceof Either.Left<IfStatement,Block> l)statement(l.value(),scope);else if(e instanceof Either.Right<IfStatement,Block> r)statement(r.value(),scope);});}
             case WhileStatement w->{expression(w.condition(),scope);loop(w.body(),scope);}
             case ForOfStatement f->{expression(f.iterable(),scope);Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);String source=borrowTarget(f.iterable());forget(f.varName());if(source!=null)aliases.put(f.varName(),source.endsWith("[]")?source:source+"[]");Set<String> local=new HashSet<>(scope);local.add(f.varName());loop(f.body(),local);restore(saved,scope);fresh.retainAll(allocated);}
             case TryStatement t->{block(t.tryBlock(),scope,false,true);Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);forget(t.catchVar());Set<String> local=new HashSet<>(scope);local.add(t.catchVar());statement(t.catchBlock(),local);restore(saved,scope);fresh.retainAll(allocated);}
@@ -462,7 +545,7 @@ public final class FragmentAnalysis {
             String name=property.name();
             ExpressionNode value=property.value();
             if(value instanceof MemberAccessExpr m && m.field().equals(name) && path(m.object())!=null && path(m.object()).equals("state"))continue;
-            supplies.add("state."+name);
+            supplies.add("state."+name);under(guardedSupplies,"state."+name);
         }
     }
     /** The compiler's type of the value a callee member is read from, with the assertions and guards
@@ -506,6 +589,7 @@ public final class FragmentAnalysis {
         for(var parameter:function.params()) {locals.add(parameter.name());nested.forget(parameter.name());nested.stateParameters.remove(parameter.name());nested.capturedBindings.remove(parameter.name());}
         nested.statement(function.body(),locals);
         reads.addAll(nested.reads);writes.addAll(nested.writes);calls.addAll(nested.calls);
+        merge(guardedWrites,nested.guardedWrites);merge(guardedSupplies,nested.guardedSupplies);
         borrowedWrites.addAll(nested.borrowedWrites);intrinsics.addAll(nested.intrinsics);unverifiedCalls.addAll(nested.unverifiedCalls);indirect|=nested.indirect;
     }
     private void expression(ExpressionNode node,Set<String> scope){

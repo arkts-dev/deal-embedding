@@ -32,15 +32,9 @@ export class BodyNotice { need: string; status: string; reason: string; }
 // rule is independent of the winning option and applies to every section whichever stage issued it: a
 // lookup result is judged exactly as a selected one, and unchecked ownership keeps its need open.
 function disclose(entry: catalogue.Configured, plan: plans.Plan, answers: selections.Answer[], context: selecting.Context): void {
-  let userOwned: boolean = false; let ownershipChecked: boolean = false;
-  for (let answer of answers) { if (answer.id === "ownership_"+entry.need && answer.accepted) {
-    ownershipChecked = true;
-    for (let probability of answer.probabilities) { if ((probability.id as string) === "user" && (probability.p as number) >= selections.threshold("ownership")) {
-      userOwned = true;
-      for (let need of plan.needs) { if (need.id === entry.need && !disclosure.admitsQuote(context.original,need.quote)) { entry.accepted = false; entry.reason = "User-owned content has no exact request quote"; } }
-    } }
-  } }
-  if (!ownershipChecked) { entry.accepted = false; entry.reason = "Content ownership unchecked"; }
+  let userOwned: boolean = selections.userOwned(answers,entry.need);
+  if (userOwned) { for (let need of plan.needs) { if (need.id === entry.need && !disclosure.admitsQuote(context.original,need.quote)) { entry.accepted = false; entry.reason = "User-owned content has no exact request quote"; } } }
+  if (!selections.ownershipChecked(answers,entry.need)) { entry.accepted = false; entry.reason = "Content ownership unchecked"; }
   if (entry.accepted) { let undecided: string = catalogue.disclosed(entry,context.original,context.facts,userOwned); if (undecided !== "") { entry.accepted = false; entry.reason = undecided; } }
 }
 // One authoring ask per accepted catalogue instance with its own counter. Resolution writes the
@@ -283,6 +277,14 @@ function locate(composition: screens.Composition, need: string, reason: string):
   // unreachable, and the guard keeps a future second implementation from losing its coverage.
   for (let slot of composition.screen.slots) { if (slot.need === need && slot.status !== "filled") { slot.status = "missing"; slot.reason = reason; } }
 }
+// One placement of an accepted reader instance: resolve its connections and, when a required reader port
+// has no publisher, leave every need the instance covers visibly missing with the located reason. A
+// composition never emits a reader it cannot connect, and an optional reader keeps its declared fallback.
+export function place(composition: screens.Composition, instance: screens.Instance, registry: bindings.Registry, plan: plans.Plan): string {
+  let failure: string = connect(composition,instance,registry,plan);
+  if (failure !== "") { for (let need of instance.fragment.covers) { locate(composition,need,failure); } }
+  return failure;
+}
 // The kind an accepted alternative declares; it becomes the slot's allowedKinds and never a label.
 function alternativeKind(choice: selecting.Choice): string {
   if (choice.alternative.startsWith("clock_")) { return "clock"; }
@@ -398,31 +400,24 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     for (let definition of catalogue.definitions()) { if (definition.kind === accepted.kind) { entries[entries.length] = {need:accepted.need,definition:definition,parameters:{},accepted:false,reason:catalogue.notFilled()}; } }
   }
   for (let need of aligned.open) { locate(composition,need,alignment.reason(aligned,need)); }
-  await catalogue.fill(context,plan,entries);
-  // Ownership is checked independently of the winning option, at the user threshold.
-  for (let entry of entries) { disclose(entry,plan,first.answers,context); }
-  // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
-  // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
-  // every refusal the stages above recorded, and the same reason joins the candidate diagnostics so a
-  // candidate with nothing placeable still reports why. A filled slot is never demoted: one selected
-  // alternative per need makes that unreachable today, and the guard keeps a future second
-  // implementation from silently losing its coverage.
-  for (let entry of entries) { if (!entry.accepted) { locate(composition,entry.need,entry.reason); reasons = reasons+entry.need+": "+entry.reason+"; "; } }
-  // Missing needs nothing accepted are looked up concurrently before any custom writing: a found
-  // complete contract fills the need from the issued catalogue, an unavailable or refused lookup
-  // leaves it open for its own writer with the located reason. The lookup result never substitutes
-  // provider data, and the cache keeps a reentry's counters (docs/spec-v0.8.md:495).
+  // Fill order: options first, then concurrent grounding and live discovery, then content, then the
+  // active hole bodies of "Catalogue body fill" (docs/spec-v0.8.md:478). The missing-need lookup below
+  // is the grounding/live discovery stage: it runs over the accepted composition before the one content
+  // parameter ask, so a section it finds is grounded before any content is authored for this plan. An
+  // unavailable or refused lookup leaves the need open for its own writer with the located reason; the
+  // result never substitutes provider data, and the cache keeps a reentry's counters
+  // (docs/spec-v0.8.md:495).
   let missing: plans.Need[] = [];
   for (let need of plan.needs) {
     if (need.type !== "content" && need.type !== "other") { continue; }
-    // Only an accepted catalogue entry implements the need: a selected, aligned or lookup-filled
-    // section whose fill or disclosure was refused left the need open and is looked up like any other.
-    let filledNow: boolean = false; for (let entry of entries) { if (entry.need === need.id && entry.accepted) { filledNow = true; } }
-    // A need an accepted alternative already implements is not missing: a second implementation would
-    // overwrite the slot's owner and silently lose the first one's behavior. Only a non-catalogue
-    // alternative is its own implementation here: a catalogue choice is counted by its accepted entry
-    // above, because the once-per-kind rule drops a later choice of a kind already selected and that
-    // need has neither an entry nor an instance.
+    // A need one entry already implements is not missing: the content fill decides whether that entry
+    // keeps its checked defaults, and a second implementation would overwrite the slot's owner and
+    // silently lose the first one's behavior. A catalogue choice the once-per-kind rule dropped has no
+    // entry, so its need is looked up like one nothing selected.
+    let filledNow: boolean = false; for (let entry of entries) { if (entry.need === need.id) { filledNow = true; } }
+    // A non-catalogue alternative is its own implementation: a catalogue choice is counted by the entry
+    // it produced above, because the once-per-kind rule drops a later choice of a kind already selected
+    // and that need has neither an entry nor an instance.
     for (let choice of second.choices) { if (choice.need === need.id && !choice.alternative.startsWith("cat_")) { filledNow = true; } }
     if (!filledNow) { missing[missing.length] = need; }
   }
@@ -447,7 +442,6 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     for (let definition of catalogue.definitions()) { if (catalogue.offered(definition)) { offered[offered.length] = definition; } }
     let issued: lookup.Issued = {definitions:s.encode(offered),targets:targets,contracts:context.contracts,digest:await lookup.digestOf(context.contracts),original:context.original,facts:context.facts,plan:s.encode(plan)};
     let outcomes: lookup.Outcome[] = await lookup.resolve(lookupSession,missing,issued);
-    let firstAdded: number = entries.length;
     for (let outcome of outcomes) {
       if (outcome.status === "found") {
         let definition: catalogue.Definition = catalogue.definitionOf(outcome.kind);
@@ -484,12 +478,17 @@ export async function run(input: writing.Input, context: selecting.Context, plan
         if (!entered && !s.contains(aligned.open,outcome.need)) { locate(composition,outcome.need,outcome.reason); reasons = reasons+outcome.need+": "+outcome.reason+"; "; }
       }
     }
-    // A lookup result that failed decoding or disclosure keeps its need open with the same located
-    // reason a selected refusal carries, so the candidate reports why the writer was asked. Only the
-    // entries this stage added are located again; the earlier ones already reported theirs.
-    let position: number = firstAdded;
-    while (position < entries.length) { let entry: catalogue.Configured = entries[position]; position = position+1; if (!entry.accepted) { locate(composition,entry.need,entry.reason); reasons = reasons+entry.need+": "+entry.reason+"; "; } }
   }
+  await catalogue.fill(context,plan,entries);
+  // Ownership is checked independently of the winning option, at the user threshold.
+  for (let entry of entries) { disclose(entry,plan,first.answers,context); }
+  // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
+  // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
+  // every refusal the stages above recorded, and the same reason joins the candidate diagnostics so a
+  // candidate with nothing placeable still reports why. A filled slot is never demoted: one selected
+  // alternative per need makes that unreachable today, and the guard keeps a future second
+  // implementation from silently losing its coverage.
+  for (let entry of entries) { if (!entry.accepted) { locate(composition,entry.need,entry.reason); reasons = reasons+entry.need+": "+entry.reason+"; "; } }
   // Publishers first; typed reader resolution is deterministic and never model-issued.
   let pending: screens.Instance[] = [];
   let bodyNotices: BodyNotice[] = [];
@@ -499,7 +498,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   } }
   // A reader's bodies are authored only after its ports connect: an instance the composition cannot
   // place is never emitted, so it carries no body disclosure and spends no authoring ask.
-  for (let instance of pending) { let failure: string = connect(composition,instance,registry,plan); if (failure === "") { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); for (let computation of catalogue.computations(instance,composition.connections,composition.screen.instances)) { computations[computations.length] = computation; } } else { for (let need of instance.fragment.covers) { locate(composition,need,failure); } } }
+  for (let instance of pending) { let failure: string = place(composition,instance,registry,plan); if (failure === "") { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); for (let computation of catalogue.computations(instance,composition.connections,composition.screen.instances)) { computations[computations.length] = computation; } } }
   if (composition.screen.instances.length === 0) { return {candidateId:"",attempts:0,diagnostics:"No runnable ordinary implementation; "+reasons,runnable:false}; }
   // A chat projection discloses every need it omitted as missing, and a catalogue body that reverted to
   // its default or was abandoned is disclosed on its need. Both notices join the composition before
@@ -535,6 +534,12 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   } }
   let writeable: string[] = [];
   for (let id of open) { if (!s.contains(unsettled,id)) { writeable[writeable.length] = id; } }
+  // A need whose catalogue body reverted to its compiling default or was abandoned is not the
+  // customization the request asked for, so the ledger reports it missing with that located reason and
+  // never covered, whether the judgment accepted the default body or not. The instance stays runnable and
+  // the reverted or abandoned body is not re-requested in this operation: the covered instance keeps its
+  // compiling default and the need is disclosed (catalogue-sections "Qualified hole contract").
+  for (let body of bodyNotices) { for (let need of ledger.needs) { if (need.id === body.need && need.status === "covered") { need.status = "missing"; need.reason = "Catalogue body "+body.status+": "+body.reason; diagnostics = diagnostics+need.id+": missing; "; } } }
   // A validated coverage gap on behavior a catalogue section implements authorizes one structural
   // repair: the selector chooses another issued kind at the structural-edit threshold and the edit route
   // rebuilds the pair from the issued record, compiles, manifest-admits and checks it, and only a checked
@@ -653,15 +658,9 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
   if (!filled.accepted) { return null; }
   // Ownership and disclosure govern a structural addition exactly as they govern an accepted
   // alignment: a section that may not reproduce the requested content is not a repair of it.
-  let userOwned: boolean = false; let ownershipChecked: boolean = false;
-  for (let answer of first.answers) { if (answer.id === "ownership_"+need && answer.accepted) {
-    ownershipChecked = true;
-    for (let probability of answer.probabilities) { if ((probability.id as string) === "user" && (probability.p as number) >= selections.threshold("ownership")) {
-      userOwned = true;
-      for (let prompt of plan.needs) { if (prompt.id === need && !disclosure.admitsQuote(context.original,prompt.quote)) { return null; } }
-    } }
-  } }
-  if (!ownershipChecked) { return null; }
+  let userOwned: boolean = selections.userOwned(first.answers,need);
+  if (!selections.ownershipChecked(first.answers,need)) { return null; }
+  if (userOwned) { for (let prompt of plan.needs) { if (prompt.id === need && !disclosure.admitsQuote(context.original,prompt.quote)) { return null; } } }
   if (catalogue.disclosed(filled,context.original,context.facts,userOwned) !== "") { return null; }
   let replacement: screens.Instance = await catalogue.instantiate(filled,registry);
   let repaired: bindings.Registry = withoutOwner(registry,target.id);

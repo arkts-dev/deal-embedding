@@ -113,7 +113,7 @@ function open(mode,source,capabilities){
       // frozen contract, never inside the public record, and a function that states no class is mutating,
       // so an unstated class never advertises a read the boundary would refuse to write.
       for(const fn of contract.functions){ classification[contract.module+'/'+fn.name]=fn.classification==='read'?'read':'mutating'; } }
-    return Object.assign({lifetime:'session-1',epochs,granted,classification,confirmation:{},origin:'generated',requestAuthorizes:false,requestTarget:'',clockTrusted:true,now:1000000,expiry},options||{});
+    return Object.assign({lifetime:'session-1',epochs,granted,classification,confirmation:{},origin:'generated',requestAuthorizes:false,requestTarget:'',requestArguments:'',clockTrusted:true,now:1000000,expiry},options||{});
   }
   function configure(options){ const value=facts(options); vm.runInContext('configureDealSession('+JSON.stringify(value)+')',runtime); return value; }
   configure();
@@ -164,7 +164,7 @@ function open(mode,source,capabilities){
      }
      return dealUi.snapshot();
    };
-   globalThis.rt=rt;globalThis.checkpointSchema=checkpointSchema;globalThis.entry=entry;`,runtime);
+   globalThis.rt=rt;globalThis.checkpointSchema=checkpointSchema;globalThis.entry=entry;globalThis.dealApp=app;`,runtime);
   vm.runInContext('mount(null)',runtime);
   const state=()=>vm.runInContext("createDealUiCheckpoint(rt,checkpointSchema,entry.bridgeSchemaDigest.$f()).decode(JSON.parse(dealUi.checkpoint()),entry.bridgeInitialState.$sig.substring(4))",runtime);
   const tree=()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).tree;
@@ -278,7 +278,9 @@ function open(mode,source,capabilities){
     clockPump(monotone,wall===undefined?monotone:wall,true);
     return control;
   }
-  return {raw:()=>{const env=JSON.parse(vm.runInContext('dealUi.checkpoint()',runtime));return JSON.stringify({keys:Object.keys(env),digest:env.schemaDigest,current:vm.runInContext('entry.bridgeSchemaDigest.$f()',runtime),hasValue:Object.hasOwn(env,'value')});},checkpointed:()=>vm.runInContext('dealUi.checkpoint()',runtime),fault:()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).fault,state,restore,persistedKeys,tree,slot,slotBy,slotsBy,hasText,charts,display,calls,probed,pump,press,pressAt,configure,probe:value=>Object.assign(probe,value),clock:now=>vm.runInContext('globalThis.__now = '+JSON.stringify(now)+'; Date.now = () => globalThis.__now;',runtime),failNext:value=>{runtime.failNext=value===true;},dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('dealUi.dispatch(handle,payload)',runtime);},drivers,driver:need=>drivers.find(item=>item.need===need),clockPump,pressClock,persisted,setFrameVisibility:(visible,monotone)=>vm.runInContext('setFrameVisibility('+(visible===true)+(monotone===undefined?'':','+monotone)+')',runtime),reopen:persisted=>vm.runInContext('mount('+JSON.stringify(persisted===undefined?null:persisted)+')',runtime),files,manifest:JSON.parse(fs.readFileSync(path.join(emitted,'admission.json'),'utf8')),composition:source.metadata||{}};
+  // The composed app module's own snapshot comparison, exactly the helper the emitted admission calls.
+  function sameSnapshot(left,right){return vm.runInContext('dealApp.sameSnapshot.$f('+JSON.stringify(left)+','+JSON.stringify(right)+')',runtime);}
+  return {sameSnapshot,raw:()=>{const env=JSON.parse(vm.runInContext('dealUi.checkpoint()',runtime));return JSON.stringify({keys:Object.keys(env),digest:env.schemaDigest,current:vm.runInContext('entry.bridgeSchemaDigest.$f()',runtime),hasValue:Object.hasOwn(env,'value')});},checkpointed:()=>vm.runInContext('dealUi.checkpoint()',runtime),fault:()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).fault,state,restore,persistedKeys,tree,slot,slotBy,slotsBy,hasText,charts,display,calls,probed,pump,press,pressAt,configure,probe:value=>Object.assign(probe,value),clock:now=>vm.runInContext('globalThis.__now = '+JSON.stringify(now)+'; Date.now = () => globalThis.__now;',runtime),failNext:value=>{runtime.failNext=value===true;},dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('dealUi.dispatch(handle,payload)',runtime);},drivers,driver:need=>drivers.find(item=>item.need===need),clockPump,pressClock,persisted,setFrameVisibility:(visible,monotone)=>vm.runInContext('setFrameVisibility('+(visible===true)+(monotone===undefined?'':','+monotone)+')',runtime),reopen:persisted=>vm.runInContext('mount('+JSON.stringify(persisted===undefined?null:persisted)+')',runtime),files,manifest:JSON.parse(fs.readFileSync(path.join(emitted,'admission.json'),'utf8')),composition:source.metadata||{}};
 }
 function must(handle,message){assert.ok(Number.isInteger(handle),message);return handle;}
 // ---- the public-probe transport policy ---------------------------------------------------------
@@ -1592,6 +1594,56 @@ if(group==='all'||group==='custom') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.archive([])'],'the host approval of the zero-argument snapshot did not dispatch once: '+JSON.stringify({sent:sent,sent_value:s().f_note2_sent,status:s().status_archive_op}));
   assert.strictEqual(s().f_note2_sent,'archived','the approved zero-argument call published no result');
+  app.configure();
+  // The host's frozen-request determination for this generated Experience: the published target and the
+  // validated argument snapshot it binds admit that one mutation with no confirmation surface configured
+  // at all, while another target or an edited payload of the same target still needs one. The compiled
+  // precedence, grant and epoch checks are unchanged.
+  app.configure({classification:{'host/notes/send':'mutating','host/notes/archive':'mutating'},requestAuthorizes:true,requestTarget:'host/notes/send',requestArguments:'["Buy milk"]'});
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'the frozen-request determination did not admit the request-disclosed mutation');
+  assert.strictEqual(s().f_note_sent,'ok','the request-disclosed mutation did not publish its result');
+  app.press('Button','Archive');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'a determination of another target admitted the archive mutation');
+  assert.strictEqual(s().f_note2_sent,'DENIED','a determination of another target was admitted');
+  // The determination binds the exact validated argument snapshot it names, so an edited draft is not the
+  // request-disclosed mutation even with request authority still on.
+  app.dispatch(must(app.slotBy('TextField','label','Draft','onChange'),'the written section binds its draft while a determination is open'),'Buy milk 2');
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'a determination of another argument snapshot dispatched');
+  assert.strictEqual(s().f_note_sent,'DENIED','a determination of another argument snapshot was admitted');
+  // The emitted comparison is structural, never the two codecs' text: the host records the validated
+  // snapshot through org.json's canonical writer, so a record in another key order and an exponent in
+  // another spelling are the same argument snapshot the emitted admission must admit. Executing the
+  // composed helper the admission calls is the emitted codec's own evidence.
+  assert.ok(source.deal.includes('sameSnapshot(requestArguments,'),'the emitted admission compares the request snapshot as text');
+  assert.ok(app.sameSnapshot('[{"b":1,"a":2}]','[{"a":2,"b":1}]'),'the emitted comparison refused a record in another key order');
+  assert.ok(app.sameSnapshot('[1E-7]','[1e-7]'),'the emitted comparison refused an exponent in another spelling');
+  assert.ok(!app.sameSnapshot('[{"b":1,"a":2}]','[{"b":2,"a":2}]'),'the emitted comparison accepted another record');
+  // A confirmation is not a queue: while it is open the lane stays responsive and the edit commits, and an
+  // approval naming the snapshot the call no longer carries dispatches nothing. Revoking the grant and a
+  // closed Session lifetime send nothing either, so no stale approval ever leaves the lane.
+  app.configure({classification:{'host/notes/send':'mutating','host/notes/archive':'read'},confirmation:{'host/notes/send#["Buy milk"]':'approved'}});
+  app.dispatch(must(app.slotBy('TextField','label','Draft','onChange'),'the written section binds its draft while a confirmation is open'),'Edited');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'an open confirmation sent its mutation while an edit committed');
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'an approval naming the pre-edit snapshot dispatched');
+  assert.strictEqual(s().f_note_sent,'DENIED','an approval of the pre-edit snapshot was admitted');
+  app.configure({granted:[],classification:{'host/notes/send':'mutating','host/notes/archive':'read'},confirmation:{'host/notes/send#["Edited"]':'approved'}});
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'a revoked module dispatched its open approval');
+  assert.strictEqual(s().f_note_sent,'DENIED','a revoked module was admitted through its open approval');
+  app.configure({lifetime:'',classification:{'host/notes/send':'mutating','host/notes/archive':'read'},confirmation:{'host/notes/send#["Edited"]':'approved'}});
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'a closed Session dispatched its open approval');
+  assert.strictEqual(s().f_note_sent,'REVOKED','a closed Session was admitted through its open approval');
   app.configure();
   // Downstream invalidation: a committed edit of the operation\'s dependency set makes the admitted
   // invocation obsolete, so its result publishes nothing and only its own attempt is retired; the explicit

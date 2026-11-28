@@ -9,11 +9,13 @@ executes before the matrix, and it must name the assertions that prove its requi
 list of tokens that have to occur in an asserting line of the named test or of a named assertion
 source it drives, and a named source must be an executable test or fixture (a document is prose,
 never evidence). A covered row whose tokens are absent from its test is the failure this gate
-exists to catch: the matrix cannot advertise proof that does not exist. A partial, missing, device,
-live, human or explicit row must name its located blocker and is never counted as a pass. The matrix
-also refuses to hide a required family or a required catalogue kind: absence is a failure, not an
-omission. AC-06's production seams are enforced: a family that list names is either seam-controlled
-or reported non-covered.
+exists to catch: the matrix cannot advertise proof that does not exist. A `partial` or `missing` row
+is a deterministic coverage gap and fails this gate: no blocker sentence stands in for executed
+production-path evidence. Only a `device`, `live`, `human` or `explicit` row may name a located
+blocker, because only those name a prerequisite this lane cannot execute; none of them is counted as
+a pass. The matrix also refuses to hide a required family or a required catalogue kind: absence is a
+failure, not an omission. AC-06's production seams are enforced: a family that list names is either
+seam-controlled or reported non-covered.
 """
 import importlib.util
 import json
@@ -24,7 +26,19 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = ROOT / 'tests/matrix.json'
 RUNNER = ROOT / 'tests/run.sh'
+# `partial` and `missing` stay recognized so a row that still reports a deterministic gap is named
+# by its own rule instead of being read as a typo; they can never pass the audit. `explicit` names the
+# one gate that is a separate opt-in command (the final integration build), not a coverage gap.
 STATUSES = {'covered', 'partial', 'missing', 'device', 'live', 'human', 'explicit'}
+DETERMINISTIC_GAPS = {'partial', 'missing'}
+BLOCKER_STATUSES = {'device', 'live', 'human', 'explicit'}
+# A blocker is not a paraphrase of a deterministic gap: each non-covered status has to name the
+# prerequisite that keeps it out of this lane. A row that reports a remaining clause instead is the
+# deterministic gap the audit fails.
+BLOCKER_PREREQUISITES = {'device': ('device',),
+                         'live': ('provider', 'inference', 'opt-in', 'opt in'),
+                         'human': ('human',),
+                         'explicit': ('explicit',)}
 REQUIRED_FAMILIES = [
     'host-protocol', 'discovery-handoff', 'assistance-lifecycle', 'disclosure-bounds',
     'target-transport', 'typed-values', 'durations-parts', 'figure-formula',
@@ -240,12 +254,23 @@ def validate(matrix, lines, seams):
                 errors.append(f'{name}: covered row names an absent test: {script}')
                 continue
             errors.extend(evidence_errors(name, row, lines))
-        else:
-            if not row.get('blocker'):
-                errors.append(f'{name}: {status} row must name its located blocker')
+        elif status in DETERMINISTIC_GAPS:
+            # Missing required coverage fails the gate. A blocker sentence never converts a
+            # deterministic row into a pass or into a permitted omission.
+            errors.append(f'{name}: {status} row reports a deterministic coverage gap; missing '
+                          'production-path evidence fails this gate')
             if row.get('asserts'):
                 errors.extend(evidence_errors(name, row, lines))
-            if status in {'device', 'live', 'human', 'explicit'} and row.get('test'):
+        else:
+            blocker = str(row.get('blocker') or '')
+            if not blocker:
+                errors.append(f'{name}: {status} row must name its located blocker')
+            elif not any(word in blocker.lower() for word in BLOCKER_PREREQUISITES.get(status, ())):
+                errors.append(f'{name}: {status} row names no {status} prerequisite; only a genuine '
+                              'blocked prerequisite may stand in for executed evidence')
+            if row.get('asserts'):
+                errors.extend(evidence_errors(name, row, lines))
+            if status in BLOCKER_STATUSES and row.get('test'):
                 script = next((token for token in row['test'].split() if token.endswith(('.py', '.js', '.sh'))), None)
                 if script and not (ROOT / script).is_file():
                     errors.append(f'{name}: {status} row names an absent control: {script}')
@@ -297,8 +322,8 @@ class MatrixTest(unittest.TestCase):
               f'{len(REQUIRED_FAMILIES)} required families')
         print('verification matrix: status ' + ', '.join(f'{status} {counts.get(status, 0)}'
               for status in sorted(counts)) +
-              '; partial, missing, device, live, human and explicit rows report their located blocker '
-              'and never count as passes')
+              '; a partial or missing row fails the gate, while device, live, human and explicit rows '
+              'name their located prerequisite and never count as passes')
 
     def test_absence_and_claim_mutations_are_observed_failing(self):
         def mutate(change):
@@ -312,10 +337,12 @@ class MatrixTest(unittest.TestCase):
         drop_kind = lambda m: m['rows'].__setitem__(slice(None), [row for row in m['rows'] if row['id'] != 'catalogue-live_figure'])
         unsupported = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'covered', 'test': 'python3 tests/tools/test-does-not-exist.py', 'asserts': ['x']})
         unexecuted = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'covered', 'test': 'python3 tests/tools/json_runtime.py', 'asserts': ['x']})
-        silent = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'missing'})
+        silent = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'device'})
+        non_prerequisite = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'device', 'blocker': 'the remaining deterministic clause is unproven'})
+        partial_gap = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'partial', 'blocker': 'a named remaining clause'})
+        missing_gap = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'missing', 'blocker': 'a named remaining clause'})
         no_test = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'covered'})
         false_seam = lambda m: m['rows'].append({'id': 'fabricated', 'family': 'graphics', 'owner': 'ui-vocabulary-pack-and-rendering', 'status': 'covered', 'test': 'bash tests/tools/test-renderer-rules.sh', 'seam': 'not-a-seam', 'asserts': ['x']})
-        seamless = lambda m: [row.update({'status': 'covered', 'test': 'python3 tests/tools/test-catalogue.py'}) for row in m['rows'] if row['family'] == 'slots-connections-publication']
         page_without_row = lambda m: m['rows'].__setitem__(slice(None), [r for r in m['rows'] if r['owner'] != 'embedding-architecture-boundaries'])
         # The claim mutations: a covered row whose named proof does not assert its requirement.
         unasserted = lambda m: [row.update({'asserts': ['the requirement is proven']}) for row in m['rows'] if row['id'] == 'host-traces']
@@ -332,17 +359,19 @@ class MatrixTest(unittest.TestCase):
                      ('catalogue-kind absence', drop_kind, 'required catalogue kind is absent'),
                      ('unsupported covered test', unsupported, 'names an absent test'),
                      ('unexecuted covered test', unexecuted, 'is never executed by this lane'),
-                     ('silent missing row', silent, 'must name its located blocker'),
+                     ('blocker status without a located blocker', silent, 'must name its located blocker'),
+                     ('blocker status naming a deterministic gap', non_prerequisite, 'names no device prerequisite'),
+                     ('partial row with a blocker sentence', partial_gap, 'reports a deterministic coverage gap'),
+                     ('missing row with a blocker sentence', missing_gap, 'reports a deterministic coverage gap'),
                      ('covered row without a test', no_test, 'claims no production test'),
                      ('fabricated seam', false_seam, 'seam control not-a-seam does not exist'),
-                     ('seam-required family covered without a seam', seamless, 'covered without a production seam control'),
                      ('owning page without a row', page_without_row, 'contributes no requirement row'),
                      ('covered row with an unasserted claim', unasserted, 'does not occur in an assertion'),
                      ('covered row without assertion evidence', empty_asserts, 'names no assertion evidence'),
                      ('covered row with a generic token', generic_token, 'is not a distinctive expression'),
                      ('covered row with a marker fragment', fragment_token, 'is not a distinctive expression'),
                      ('covered row with a bare marker call', marker_call, 'is not a distinctive expression'),
-                     ('non-covered row citing absent assertion evidence', partial_claim, 'does not occur in an assertion'),
+                     ('row citing absent assertion evidence', partial_claim, 'does not occur in an assertion'),
                      ('covered row citing a source its test does not drive', stray_source, 'is not driven by'),
                      ('covered row citing an unexecuted second script', second_script, 'is never executed by this lane'),
                      ('covered row pointing at an unrelated source', wrong_source, 'does not occur in an assertion'),
@@ -356,6 +385,19 @@ class MatrixTest(unittest.TestCase):
             errors = mutate(change)
             self.assertTrue(any(expected in error for error in errors),
                             f'{name} mutation was not observed failing for its own rule: {errors}')
+        # A genuine prerequisite is the one non-covered shape the audit still accepts: a device, live,
+        # human or explicit row that names its located blocker adds no error of its own.
+        admitted_device = lambda m: m['rows'].append({'id': 'device-admitted', 'family': 'graphics',
+                                                      'owner': 'ui-vocabulary-pack-and-rendering',
+                                                      'status': 'device',
+                                                      'blocker': 'requires a serialized device'})
+        self.assertEqual([error for error in mutate(admitted_device) if 'device-admitted' in error], [],
+                         'a device row with a located prerequisite was refused')
+        # The gate failure is the coverage gap itself, not the blocker text: a deterministic row that
+        # keeps a blocker is still refused, and the audit says which rule it broke.
+        self.assertTrue(any('reports a deterministic coverage gap' in error
+                            for error in mutate(partial_gap)),
+                        'a partial row passed because it carried a blocker sentence')
         # The enforcement follows SEAM_REQUIRED, not the probes that happen to exist: every AC-06-named
         # family that keeps a covered row must fail when its production seam control is removed.
         covered_families = {row.get('family') for row in self.matrix['rows'] if row.get('status') == 'covered'}
@@ -379,7 +421,8 @@ class MatrixTest(unittest.TestCase):
                          'a script run through its wrapper must count as executed')
         print(f'verification matrix: absence and {len(mutations) + len(enforced)} claim mutations observed '
               'failing for the rule each one breaks; no covered row lacks an executed production test or '
-              'supported assertion evidence and no AC-06 family keeps a covered row without a seam control')
+              'supported assertion evidence, no deterministic row escapes as a blocker and no AC-06 '
+              'family keeps a covered row without a seam control')
 
 
 if __name__ == '__main__':

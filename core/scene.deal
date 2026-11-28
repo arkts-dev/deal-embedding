@@ -1,0 +1,196 @@
+import * as plans from "./plan";
+import * as screens from "./screen";
+import * as decoded from "./decoded";
+import * as tables from "std/table";
+import * as s from "./construction-schema";
+
+// The scene lifecycle contract of docs/spec-v0.8.md "Construction route" and
+// generation-recovery-and-source-editing "Scene construction". A scene need is written by the ordinary
+// writing operation, so the compiled policy issues the exact state identities the writer must declare and
+// then admits the written fragment against them: a start that copies every read input into its snapshot,
+// one snapshot per start, one one-way settle per start, and a Surface the checker validates. The
+// identities are issued here, never invented from the written source.
+export function snapshot(need: string, read: string): string { return "snapshot_"+need+"_"+read; }
+export function started(need: string): string { return "started_"+need; }
+export function settled(need: string): string { return "settled_"+need; }
+
+// The scene contract issued to the writer: the exact field identities per scene need and the reducer
+// rules the same compiled policy then admits. The text names data only; it grants no authority.
+export function contract(needs: plans.Need[]): string {
+  let text: string = " A requested scene renders a Surface and declares scene-owned authoritative state: one snapshot value per input named by its reads, the start marker and the settled marker. The start action copies every read input value into its snapshot under that input's readiness: while the input is unready or invalid the start writes no snapshot. A numeric input is ready through its state.<input>_ready field, so its snapshot is supplied under that guard. The snapshot is taken once per start and a later edit of the same plan input changes no started scene. Settling is one way: the frame handler advances scene-owned state and sets the settled marker on reaching it, after which frames, recomputation and cold restore leave it unchanged. A new start after settling begins a new snapshot and a fresh unsettled state, and two starts for one snapshot never both take effect. The frame reducer is effect-free and copy-on-update: it calls no provider, clock or storage and never mutates a plan input.";
+  for (let need of needs) {
+    let names: string = ""; let separator: string = "";
+    for (let read of need.reads) { names = names+separator+snapshot(need.id,read)+": <the read input type>"; separator = ", "; }
+    text = text+" Scene "+need.id+" declares the authoritative fields "+names+", "+started(need.id)+": boolean = false and "+settled(need.id)+": boolean = false. Its start reducer writes "+started(need.id)+", resets "+settled(need.id)+", reads "+started(need.id)+", "+settled(need.id)+" and every read input, and supplies each snapshot field only under the readiness guard of the input it copies; no other reducer writes a snapshot field. Its frame reducer advances the scene-owned state only while the scene is unsettled - every scene field it writes or supplies sits under a branch that tests "+settled(need.id)+" as false, so an early `if ("+settled(need.id)+") { return state; }` guards the rest - reads "+settled(need.id)+" before it writes it, and leaves the state unchanged once it is settled: no reducer other than the start writes any scene field while "+settled(need.id)+" holds.";
+  }
+  return text;
+}
+
+function declared(fields: screens.Field[], name: string): screens.Field | null {
+  for (let field of fields) { if (field.name === name) { return field; } }
+  return null;
+}
+function marker(need: string, fields: screens.Field[], name: string): string {
+  let field: screens.Field | null = declared(fields,name);
+  if (field === null) { return "Scene without its "+name+" marker: "+need; }
+  if ((field as screens.Field).role !== "authoritative") { return "Scene marker is not authoritative state: "+need+" "+name; }
+  if ((field as screens.Field).type !== "boolean") { return "Scene marker is not a boolean: "+need+" "+name; }
+  return "";
+}
+// The state path one read input is ready through, or "" for an input that is always a committed value:
+// a numeric plan input carries the issued <input>_ready field, while a toggle, text or choice input is
+// validated on commit and needs no readiness guard. A read that names no plan input declares no
+// readiness of its own here.
+function readiness(plan: plans.Plan, read: string): string {
+  for (let input of plan.inputs) {
+    if (input.id !== read) { continue; }
+    if (input.kind === "toggle" || input.kind === "text" || input.kind === "choice") { return ""; }
+    return "state."+read+"_ready";
+  }
+  return "";
+}
+// The guard keys a function recorded one state path under: the conjunction of branch atoms that
+// dominates that write or supply, with "" for a write no branch dominates. The mechanism records the
+// compiler's own parsed branches, so this reads structure rather than written text.
+function guardKeys(fact: Record<string, unknown>, field: string, path: string): string[] {
+  let result: string[] = [];
+  let map = fact[field];
+  if (map === null || typeof map !== "object" || Array.isArray(map)) { return result; }
+  let records: Record<string, unknown> = map as Record<string, unknown>;
+  for (let key of tables.keys(records)) { if (s.contains(decoded.strings(records[key]),path)) { result[result.length] = key; } }
+  return result;
+}
+// Both guard maps of one function, deduplicated: a reducer that assigns state directly and one that
+// supplies a returned literal are the same state change.
+function guardKeysOf(fact: Record<string, unknown>, path: string): string[] {
+  let result: string[] = guardKeys(fact,"suppliesByGuard",path);
+  for (let key of guardKeys(fact,"writesByGuard",path)) { if (!s.contains(result,key)) { result[result.length] = key; } }
+  return result;
+}
+// Every guard key one function recorded, whatever path it wrote.
+function allGuards(fact: Record<string, unknown>): string[] {
+  let result: string[] = [];
+  for (let field of ["suppliesByGuard","writesByGuard"]) {
+    let map = fact[field];
+    if (map === null || typeof map !== "object" || Array.isArray(map)) { continue; }
+    for (let key of tables.keys(map as Record<string, unknown>)) { if (!s.contains(result,key)) { result[result.length] = key; } }
+  }
+  return result;
+}
+function dominates(guard: string, path: string): boolean {
+  if (guard === "") { return false; }
+  for (let atom of guard.split("&")) { if (atom === path) { return true; } }
+  return false;
+}
+function writes(fact: Record<string, unknown>, local: string): boolean {
+  for (let key of ["writes","supplies"]) {
+    for (let target of decoded.strings(fact[key])) {
+      if (target === "state."+local || target === "state."+local+"[]") { return true; }
+    }
+  }
+  return false;
+}
+function reads(fact: Record<string, unknown>, local: string): boolean {
+  for (let target of decoded.strings(fact.reads)) {
+    if (target === "state."+local || target === "state."+local+"[]" || target.startsWith("state."+local+".")) { return true; }
+  }
+  return false;
+}
+function writers(functions: Record<string, unknown>, local: string): string[] {
+  let result: string[] = [];
+  for (let name of tables.keys(functions)) { if (writes(functions[name] as Record<string, unknown>,local)) { result[result.length] = name; } }
+  return result;
+}
+// The written scene draws the requested picture through a Surface. The compiler's own parsed view facts
+// name every element of the fragment, so the admission reads structure rather than source text.
+function draws(views: Record<string, unknown>[]): boolean {
+  for (let view of views) {
+    for (let name of decoded.strings(view.elements)) {
+      let parts: string[] = name.split(".");
+      if (parts[parts.length-1] === "Surface") { return true; }
+    }
+  }
+  return false;
+}
+
+// The one admission of a written scene: the located reason the need stays open with, or "" when the
+// written fragment implements the issued lifecycle. The function facts are the compiler's own parsed
+// reads, writes and supplies of the emitted helpers, never a scan of written text.
+export function check(need: plans.Need, fields: screens.Field[], functions: Record<string, unknown>, views: Record<string, unknown>[], plan: plans.Plan): string {
+  if (!draws(views)) { return "Scene without a Surface: "+need.id; }
+  for (let read of need.reads) {
+    let name: string = snapshot(need.id,read);
+    let field: screens.Field | null = declared(fields,name);
+    if (field === null) { return "Scene read input without a snapshot field: "+need.id+" "+read; }
+    if ((field as screens.Field).role !== "authoritative") { return "Scene snapshot is not authoritative state: "+need.id+" "+name; }
+  }
+  let startMarker: string = marker(need.id,fields,started(need.id));
+  if (startMarker !== "") { return startMarker; }
+  let settledMarker: string = marker(need.id,fields,settled(need.id));
+  if (settledMarker !== "") { return settledMarker; }
+  let starts: string[] = writers(functions,started(need.id));
+  if (starts.length === 0) { return "Scene without a start action: "+need.id; }
+  if (starts.length > 1) { return "Scene start transition is reachable twice for one snapshot: "+need.id; }
+  let start: string = starts[0] as string;
+  let begin: Record<string, unknown> = functions[start] as Record<string, unknown>;
+  // The start is guarded by both markers, so a second start while one snapshot is pending takes no
+  // second snapshot and a settled scene can begin a fresh one.
+  if (!reads(begin,started(need.id))) { return "Scene start is reachable twice for one snapshot: "+need.id; }
+  if (!reads(begin,settled(need.id))) { return "Scene start cannot replace a settled scene: "+need.id; }
+  for (let read of need.reads) { if (!reads(begin,read)) { return "Scene start does not copy read input "+read+": "+need.id; } }
+  for (let read of need.reads) { if (!writes(begin,snapshot(need.id,read))) { return "Scene start does not take a snapshot of "+read+": "+need.id; } }
+  if (!writes(begin,settled(need.id))) { return "Scene start does not reset the settled marker: "+need.id; }
+  let frames: string[] = [];
+  for (let name of writers(functions,settled(need.id))) { if (name !== start) { frames[frames.length] = name; } }
+  if (frames.length === 0) { return "Scene without a settle transition: "+need.id; }
+  if (frames.length > 1) { return "Scene settle transition is reachable twice for one start: "+need.id; }
+  if (!reads(functions[frames[0] as string] as Record<string, unknown>,settled(need.id))) { return "Scene settle transition is reachable twice for one start: "+need.id; }
+  // A snapshot is written by the start alone: a later edit of a plan input or a frame never re-snapshots
+  // a started scene, so a reducer outside the start that writes one is the defect this rejects.
+  for (let name of tables.keys(functions)) {
+    if (name === start) { continue; }
+    for (let read of need.reads) { if (writes(functions[name] as Record<string, unknown>,snapshot(need.id,read))) { return "Scene snapshot is taken outside its start: "+need.id+" "+read; } }
+  }
+  // A start snapshots an input only while that input is ready: every write of its snapshot field must sit
+  // under the read input's issued readiness guard, and no unguarded write may commit a snapshot of a value
+  // the input does not hold. An unready or invalid input at start therefore leaves the need open instead
+  // of starting a scene on a placeholder.
+  for (let read of need.reads) {
+    let ready: string = readiness(plan,read);
+    if (ready === "") { continue; }
+    let keys: string[] = guardKeysOf(begin,"state."+snapshot(need.id,read));
+    let guardedStart: boolean = false; let unguardedStart: boolean = false;
+    for (let key of keys) { if (dominates(key,ready)) { guardedStart = true; } else { unguardedStart = true; } }
+    if (!guardedStart || unguardedStart) { return "Scene start does not check read input readiness: "+need.id+" "+read; }
+  }
+  // Settling is one way: once the settled marker holds, no reducer other than the start changes any other
+  // scene-owned field. The check reads the compiler's own branch guards, so a frame that keeps advancing
+  // state after settling (a branch guarded by the settled marker that still supplies state) is rejected
+  // instead of being read as one settle transition.
+  let settledState: string = "state."+settled(need.id);
+  for (let name of tables.keys(functions)) {
+    if (name === start) { continue; }
+    let reducer: Record<string, unknown> = functions[name] as Record<string, unknown>;
+    let guards: string[] = allGuards(reducer);
+    for (let field of fields) {
+      if (field.name === settled(need.id)) { continue; }
+      for (let guard of guards) { if (dominates(guard,settledState) && s.contains(guardKeysOf(reducer,"state."+field.name),guard)) { return "Scene changes state after settling: "+need.id+" "+field.name; } }
+    }
+  }
+  // The settle transition advances scene-owned state only while the scene is unsettled: every scene field
+  // it or another reducer changes sits under the negated settled guard, so no path of the parsed branches
+  // reaches a state change once the marker holds. A write under a guard that does not carry that atom - the
+  // empty guard of an else branch, a conjunction the analysis cannot negate, or any branch it cannot name -
+  // is a possible post-settle change, so it rejects instead of being read as part of the settle transition.
+  let unsettledState: string = "!"+settledState;
+  let sceneFields: string[] = [];
+  for (let field of fields) { if (field.name !== settled(need.id) && guardKeysOf(functions[frames[0] as string] as Record<string, unknown>,"state."+field.name).length > 0) { sceneFields[sceneFields.length] = field.name; } }
+  for (let name of tables.keys(functions)) {
+    if (name === start) { continue; }
+    let reducer: Record<string, unknown> = functions[name] as Record<string, unknown>;
+    for (let field of sceneFields) {
+      for (let key of guardKeysOf(reducer,"state."+field)) { if (!dominates(key,unsettledState)) { return "Scene changes state after settling: "+need.id+" "+field; } }
+    }
+  }
+  return "";
+}

@@ -342,12 +342,15 @@ Do not overlap rebuilds with tests. The generation cutover writes `build/v08-cut
   interrupted run is journalled and recovered at lane start). A control whose owning item runs a long
   matrix names the mode or half that asserts the broken rule, so the control does not spend its
   budget re-proving rules that the break does not touch. Each owning test supplies only its declared
-  external boundary; the control does not re-assert that design. Families whose production
-  seam is absent are named by the matrix as partial or missing and are never reported as seam-proven.
+  external boundary; the control does not re-assert that design. A family whose production seam is
+  absent cannot keep a covered row: the matrix fails that gap instead of naming it partial, and a
+  genuinely absent seam is closed by a control or the row is not reported as covered.
 - `test-matrix.py`: every owning page's requirement families and all 36 catalogue kinds are rows in
-  `tests/matrix.json`. A covered row must name a test this lane executed; a partial, missing, device,
-  live, human or explicit row must name its located blocker. Absence and fabricated-claim mutations
-  are observed failing.
+  `tests/matrix.json`. A covered row must name a test this lane executed and the distinct assertion
+  tokens that prove it; a `partial` or `missing` row is a deterministic coverage gap and fails the
+  lane, while only a `device`, `live`, `human` or `explicit` row may name a located prerequisite and
+  is never counted as a pass. Absence, fabricated-claim and deterministic-gap mutations are observed
+  failing.
 
 Evidence stays classified: deterministic results prove wiring, contracts, budgets, admission and
 persistence logic; device, live-provider/inference and human visual gates are separate opt-in runs.

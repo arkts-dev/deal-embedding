@@ -390,11 +390,12 @@ globalThis.configureDealSession = function(config) {
   const origin = typeof config.origin === 'string' ? config.origin : '';
   const requestAuthorizes = config.requestAuthorizes === true;
   const requestTarget = typeof config.requestTarget === 'string' ? config.requestTarget : '';
+  const requestArguments = typeof config.requestArguments === 'string' ? config.requestArguments : '';
   // The Session clock period is a host fact: a suspend and a resume each publish a new integral period,
   // so a relative window captured under another one is undecidable. An omitted or malformed period is
   // the host's constant first period, never a value the isolate invents.
   const period = Number.isInteger(config.period) && config.period >= 0 ? config.period : 0;
-  dealSessionFacts = Object.freeze({lifetime:lifetime,epochs:freezeNumbers(config.epochs),granted:Object.freeze(granted),classification:freezeMap(config.classification),confirmation:freezeMap(config.confirmation),origin:origin,requestAuthorizes:requestAuthorizes,requestTarget:requestTarget,clockTrusted:config.clockTrusted === true,period:period,now:now,expiry:freezeExpiry(windows)});
+  dealSessionFacts = Object.freeze({lifetime:lifetime,epochs:freezeNumbers(config.epochs),granted:Object.freeze(granted),classification:freezeMap(config.classification),confirmation:freezeMap(config.confirmation),origin:origin,requestAuthorizes:requestAuthorizes,requestTarget:requestTarget,requestArguments:requestArguments,clockTrusted:config.clockTrusted === true,period:period,now:now,expiry:freezeExpiry(windows)});
   return '';
 };
 // A host that publishes no window answers -1 for both bounds, so the absence of a window stays
@@ -416,6 +417,7 @@ const dealSession = Object.freeze({
   origin: () => dealSessionFacts.origin,
   requestAuthorizes: () => dealSessionFacts.requestAuthorizes,
   requestTarget: () => dealSessionFacts.requestTarget,
+  requestArguments: () => dealSessionFacts.requestArguments,
   clockTrusted: () => dealSessionFacts.clockTrusted,
   period: () => dealSessionFacts.period,
   now: () => dealSessionFacts.now,

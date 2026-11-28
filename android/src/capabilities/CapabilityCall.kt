@@ -2,9 +2,7 @@ package dev.deal.embedding.capabilities
 
 import dev.deal.embedding.CapabilityContract
 import dev.deal.embedding.CapabilityFunction
-import dev.deal.embedding.FrozenRequest
 import dev.deal.embedding.InvocationContext
-import dev.deal.embedding.RequestAuthority
 import org.json.JSONArray
 
 /**
@@ -21,37 +19,13 @@ internal class CapabilityFacts(
     val origin: String,
     val requestAuthorizes: Boolean,
     val requestTarget: String,
+    /** The validated argument snapshot the determination binds to that target; a call with any other
+     *  payload is not the request-disclosed mutation and needs the host confirmation. */
+    val requestArguments: String = "",
 )
 
 /** The located refusal of one call: the reply code and the reason it publishes. */
 internal class Refusal(val code: String, val reason: String)
-
-/**
- * The frozen-request determination a Session publishes: the one exact `module/function` target the
- * host's determination binds to the request the Experience consumed, or "" when there is none. Only a
- * generated Experience holds a frozen request, so a supplied, catalogue or cold-restored Experience
- * without one authorizes nothing; a determination is derived from the consumed request alone and never
- * from a model quote, the title or the accepted source. A target the accepted contracts do not disclose
- * names no issued operation, so it authorizes nothing either: the mutation falls through to the host
- * confirmation exactly as an ambiguous one does.
- */
-internal fun requestDetermination(origin: String, request: FrozenRequest?, authority: RequestAuthority?, disclosed: Set<String>): String {
-    if (origin != "generated" || request == null || authority == null) { return "" }
-    val named = authority.determine(request)
-    return if (named.isNotEmpty() && disclosed.contains(named)) named else ""
-}
-
-/**
- * Whether the same determination binds this exact validated argument snapshot of [target]: the published
- * target is what compiled admission reads, and the host's own answer for the snapshot the call will send is
- * what the dispatch boundary reads, so the request authorizes that one mutation and no other payload of the
- * same target. A determination the session never issued, or one the host does not bind to these arguments,
- * answers false and the call follows the confirmation path.
- */
-internal fun requestSnapshotDetermined(origin: String, request: FrozenRequest?, authority: RequestAuthority?, target: String, argumentsJson: String): Boolean {
-    if (origin != "generated" || request == null || authority == null) { return false }
-    return authority.authorizes(request, target, argumentsJson)
-}
 
 /**
  * The host's class of one disclosed function: the class its provider disclosed beside the contract, in
@@ -86,17 +60,20 @@ internal fun acceptedClasses(providers: List<Pair<CapabilityContract, Map<String
  * snapshot; an unclassified function is mutating. Every other call is refused before it is dispatched, so no
  * stale or unauthorized call is published.
  */
-internal class CapabilityCall(private val facts: () -> CapabilityFacts, private val snapshotDetermined: (String, String) -> Boolean = { _, _ -> false }) {
+internal class CapabilityCall(private val facts: () -> CapabilityFacts) {
     /** The host's classification of one disclosed function. An unclassified function is mutating: a
      * wrong read classification would silently grant a write, so no classification authorizes a read. */
     fun classification(module: String, function: String): String =
         if (facts().classification[module + "/" + function] == "read") "read" else "mutating"
 
-    /** The frozen request authorizes this exact target and only the argument snapshot it binds. */
+    /** The frozen request authorizes this exact target and only the argument snapshot it binds. The two
+     *  snapshots reach this decision through different JSON codecs, so they are compared structurally: a
+     *  record in another key order or an exponent in another spelling is the same validated argument. */
     private fun requestDetermines(module: String, function: String, argumentsJson: String): Boolean {
         val live = facts()
         val target = module + "/" + function
-        return live.origin == "generated" && live.requestAuthorizes && live.requestTarget == target && snapshotDetermined(target, argumentsJson)
+        return live.origin == "generated" && live.requestAuthorizes && live.requestTarget == target &&
+            sameSnapshot(live.requestArguments, argumentsJson)
     }
 
     /**

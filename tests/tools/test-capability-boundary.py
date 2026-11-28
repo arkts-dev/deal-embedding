@@ -54,20 +54,28 @@ assert 'locals' not in facts, 'every accepted function is classified from the ac
 determination = 'val determination = requestDetermination(origin, request, authority, disclosedTargets())'
 session = registry[registry.index('@Synchronized override fun openSession('):registry.index('private fun cancelRemote(')]
 assert session.count(determination) == 1, 'the Session issues its frozen-request determination from the consumed request: ' + determination
-assert 'private val determination: String' in registry, 'the Session keeps the determination it issued: ' + ' '.join(session.split())[:400]
-assert 'CapabilityFacts(classes, confirmation, origin, determination.isNotEmpty(), determination)' in facts, 'the facts publish the issued determination instead of a constant: ' + ' '.join(facts.split())
+assert 'private val determination: FrozenDetermination' in registry, 'the Session keeps the determination it issued: ' + ' '.join(session.split())[:400]
+assert 'val request = requestAuthorityFact(origin, determination)' in facts, 'the facts publish the issued determination through the one publication rule: ' + ' '.join(facts.split())
+assert 'CapabilityFacts(classes, confirmation, origin, request.authorizes, request.target, request.arguments)' in facts, 'the facts publish the issued determination instead of a constant: ' + ' '.join(facts.split())
 assert 'false, ""' not in facts, 'the published determination is never a hardcoded false: ' + ' '.join(facts.split())
 assert 'disclosedTargets()' in facts and 'provider.contract.module + "/" + function.name' in facts, 'an undisclosed target names no issued operation: ' + ' '.join(facts.split())
-# The published target is not the whole determination: the dispatch boundary asks the same host surface for
-# the exact validated argument snapshot the call will send, so a request authorizes the mutation it
-# disclosed and not every payload of that target. The `request-snapshot` control breaks this decision.
+assert '.put("requestArguments", facts.requestArguments)' in registry, 'the Session publishes the argument snapshot the determination binds: ' + ' '.join(registry.split())[-400:]
+# The published target is not the whole determination: the bound argument snapshot reaches both the
+# dispatch boundary and the emitted compiled admission, and both compare it structurally, so a request
+# authorizes the mutation it disclosed and not every payload of that target while the host codec's key
+# order or number spelling never refuses the snapshot it validated. The `request-snapshot` control breaks
+# this decision.
 declared = (root / 'android/src/capabilities/CapabilityCall.kt').read_text()
-bound = 'return authority.authorizes(request, target, argumentsJson)'
-assert declared.count(bound) == 1, 'the determination binds the validated argument snapshot, not only the target: ' + bound
-snapshotAdmission = 'return live.origin == "generated" && live.requestAuthorizes && live.requestTarget == target && snapshotDetermined(target, argumentsJson)'
+snapshotAdmission = 'sameSnapshot(live.requestArguments, argumentsJson)'
 assert declared.count(snapshotAdmission) == 1, 'the send admission requires the snapshot the determination binds: ' + snapshotAdmission
-wiring = 'CapabilityCall({ facts(origin, determination) }, { target, arguments -> requestSnapshotDetermined(origin, request, authority, target, arguments) })'
-assert registry.count(wiring) == 1, 'the Session asks the consumed request for the snapshot each call will send: ' + wiring
+producer = (root / 'android/src/RequestAuthority.kt').read_text()
+assert 'fun determine(request: FrozenRequest): FrozenDetermination' in producer, 'the host states one target and the validated snapshot it binds: ' + ' '.join(producer.split())[:400]
+assert 'val NONE = FrozenDetermination("", "")' in producer, 'a host that names no single mutation determines nothing'
+comparison = (root / 'android/src/capabilities/RequestAuthority.kt').read_text()
+assert 'internal fun sameSnapshot(left: String, right: String): Boolean' in comparison, 'the determination compares the parsed snapshots, not their spelling: ' + ' '.join(comparison.split())[:400]
+assert 'BigDecimal(left.toString()).compareTo(BigDecimal(right.toString())) == 0' in comparison, 'a number keeps its value across the two codecs: ' + ' '.join(comparison.split())[:400]
+wiring = 'CapabilityCall { facts(origin, determination) }'
+assert registry.count(wiring) == 1, 'the Session decides every call with the determination it issued: ' + wiring
 # Each accepted provider carries the class its own disclosure stated: a local registration's class map or
 # the class a discovered provider published beside its contract. Neither shape can lose it between the
 # disclosure and the facts, so a registry that keeps only the contract record is the defect this asserts.
@@ -88,6 +96,7 @@ sources = [
     root / 'android/src/capabilities/CapabilityCodec.kt',
     root / 'android/src/capabilities/CapabilityContract.kt',
     root / 'android/src/capabilities/CapabilityCall.kt',
+    root / 'android/src/capabilities/RequestAuthority.kt',
     root / 'tests/tools/fixtures/CapabilityBoundaryTest.kt',
 ]
 out.mkdir(parents=True, exist_ok=True)

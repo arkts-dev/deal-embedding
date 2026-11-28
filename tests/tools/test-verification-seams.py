@@ -82,7 +82,7 @@ SEAMS = [
      'new': 'const val nativeTimers = 4',
      'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
     # AC-06's "attempts": the packaged generation entry charges one attempt per candidate check. The
-    # anchored statement is `custom-writing.deal:430 attempts = attempts+1`, the increment the
+    # anchored statement is `custom-writing.deal:452 attempts = attempts+1`, the increment the
     # counted-check mode executes (the ordinary whole-generation loop; the whole-Surface loop's own
     # increment is a different source line and is not what this mode runs). That bundle is compiled from
     # the whole generation module graph, so its statement numbers are a global counter over every module
@@ -94,7 +94,7 @@ SEAMS = [
     # unrelated assertion. The command names that one mode: the unbounded matrix of the packaged entry
     # would otherwise let the control's own bound, not the broken rule, decide the outcome.
     {'id': 'attempts', 'family': 'checking-admission', 'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'custom-writing.deal:430:',
+     'after': 'custom-writing.deal:452:',
      'match': r'\$s\d+ = \(\$rt\.numOf\(\$[sg]\d+\) \+ \$rt\.numOf\(\$[sg]\d+\)\);',
      'mutate': (' + ', ' * '),
      'expect': 'candidate checks are counted as attempts',
@@ -110,6 +110,13 @@ SEAMS = [
     {'id': 'formula', 'family': 'figure-formula', 'path': 'core/formula.deal',
      'old': 'if (token === "choose") {',
      'new': 'if (token === "choose_disabled") {',
+     'command': ['python3', 'tests/tools/test-construction-contracts.py']},
+    # One slot per need: a slot is identified by its need. Dropping the identity rule admits a second
+    # slot for a need the construction contract lane already refuses with its located reason.
+    {'id': 'slot-identity', 'family': 'slots-connections-publication', 'path': 'core/screen.deal',
+     'old': 'if (entry.id !== entry.need) { s.reject("Slot identity differs from its need: "+entry.id); }',
+     'new': 'if (false) { s.reject("Slot identity differs from its need: "+entry.id); }',
+     'expect': 'A slot whose identity differs from its need was admitted',
      'command': ['python3', 'tests/tools/test-construction-contracts.py']},
     # Alignment's once-per-kind rule: dropping it lets a second open need select a kind the
     # composition already holds, which the contract lane refuses with its located reason.
@@ -130,7 +137,7 @@ SEAMS = [
     # header the rule refuses instead of repairing it.
     {'id': 'chat-compact', 'family': 'chat-construction',
      'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'generation/src/custom-writing.deal:115:7',
+     'after': 'generation/src/custom-writing.deal:120:7',
      'match': r'\$s\d+ = \(\$s\d+ === \$s\d+\);',
      'mutate': (' === ', ' !== '),
      'expect': 'the chat header was not repaired by one region edit',
@@ -140,7 +147,7 @@ SEAMS = [
     # The statement is anchored by the compiler's own attribution, like the fresh-draft control above.
     {'id': 'chat-edited-shape', 'family': 'chat-construction',
      'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'generation/src/custom-writing.deal:407:15',
+     'after': 'generation/src/custom-writing.deal:429:15',
      'match': r'\$s\d+ = \(\$s\d+ !== \$s\d+\);',
      'mutate': (' !== ', ' === '),
      'expect': 'a chat header reached the accepted source',
@@ -237,10 +244,26 @@ SEAMS = [
      'expect': 'Readiness change did not advance a reader revision',
      'command': ['python3', 'tests/tools/test-execution-contracts.py']},
     {'id': 'mutation-authority', 'family': 'mutation-authority', 'path': 'core/execution.deal',
-     'old': '  return facts.origin === "generated" && facts.requestAuthorizes && facts.requestTarget === module+"/"+fn;',
+     'old': '  return facts.origin === "generated" && facts.requestAuthorizes && facts.requestTarget === module+"/"+fn && sameSnapshot(facts.requestArguments,argumentsJson);',
      'new': '  return facts.requestAuthorizes;',
      'expect': 'A request determination authorized another target',
      'command': ['python3', 'tests/tools/test-execution-contracts.py']},
+    # The determination binds one validated argument snapshot, not only one target: dropping that
+    # comparison lets an edited payload of the request-disclosed target dispatch without confirmation,
+    # which the capability boundary item observes before any provider is asked. The comparison is
+    # structural, so reverting it to the two codecs' text is the defect this control observes.
+    {'id': 'request-snapshot', 'family': 'mutation-authority', 'path': 'android/src/capabilities/RequestAuthority.kt',
+     'old': '    return sameValue(first, second)',
+     'new': '    return left == right',
+     'expect': 'record argument in another key order was refused by its spelling',
+     'command': ['python3', 'tests/tools/test-capability-boundary.py']},
+    # The publication rule's origin gate: an Experience that is not generated holds no frozen request, so
+    # publishing its claimed determination as authority is the defect this control observes.
+    {'id': 'request-facts', 'family': 'mutation-authority', 'path': 'android/src/capabilities/RequestAuthority.kt',
+     'old': '    if (origin != "generated" || determination.target.isEmpty()) { return RequestAuthorityFact.NONE }',
+     'new': '    if (determination.target.isEmpty()) { return RequestAuthorityFact.NONE }',
+     'expect': 'a supplied Experience bound a request snapshot',
+     'command': ['python3', 'tests/tools/test-capability-boundary.py']},
     # "Disclosure and module grants never authorize mutations": the host dispatch boundary refuses a
     # function it did not classify as a read before any provider is asked, so a boundary that reads
     # every disclosed function as a read is the defect this control observes. The owning item drives the
@@ -268,14 +291,6 @@ SEAMS = [
      'old': 'val determination = requestDetermination(origin, request, authority, disclosedTargets())',
      'new': 'val determination = ""',
      'expect': 'the Session issues its frozen-request determination from the consumed request',
-     'command': ['python3', 'tests/tools/test-capability-boundary.py']},
-    # The determination binds the validated argument snapshot as well as the target: the boundary asks the
-    # host surface for the exact snapshot the call will send, so a determination that admitted every payload
-    # of the target it names is the defect this control observes.
-    {'id': 'request-snapshot', 'family': 'mutation-authority', 'path': 'android/src/capabilities/CapabilityCall.kt',
-     'old': 'return authority.authorizes(request, target, argumentsJson)',
-     'new': 'return target.isNotEmpty()',
-     'expect': 'the determination binds the validated argument snapshot',
      'command': ['python3', 'tests/tools/test-capability-boundary.py']},
     # The classification's one derivation site: the registry states every accepted function's class from
     # the accepted provider disclosures - a local registration's class map or a discovered provider's

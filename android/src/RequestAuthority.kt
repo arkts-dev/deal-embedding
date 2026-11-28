@@ -4,22 +4,23 @@ package dev.deal.embedding
 data class FrozenRequest(val title: String, val intent: String, val context: String)
 
 /**
- * The host's frozen-request determination: which mutation the consumed request unambiguously authorizes.
- * Only a generated Experience holds a frozen request, so a supplied, catalogue or cold-restored Experience
- * never calls this surface; only it mints a determination, and generation never derives one from a model
- * quote, a title or the source. A mutation the determination does not name needs the host confirmation.
+ * The host's frozen-request determination: the one mutation the consumed request unambiguously authorizes,
+ * named by its exact `module/function` target together with the validated argument snapshot it binds. An
+ * empty target means the request authorizes no single mutation. Only a generated Experience holds a frozen
+ * request, so a supplied, catalogue or cold-restored Experience never holds a determination; only the host
+ * mints one, and generation never derives one from a model quote, a title or the source. A mutation the
+ * determination does not name, or another payload of the target it names, needs the host confirmation.
+ */
+data class FrozenDetermination(val target: String, val argumentsJson: String) {
+    companion object { val NONE = FrozenDetermination("", "") }
+}
+
+/**
+ * The host's determination surface: the trusted host-issued decision of which mutation one consumed request
+ * unambiguously authorizes. It states one target and the validated argument snapshot that target receives,
+ * so compiled admission binds the frozen request authorization to the operation, its target and the values
+ * the call will send. A host that names no single mutation returns [FrozenDetermination.NONE].
  */
 interface RequestAuthority {
-    /**
-     * The one exact `module/function` mutation target the request unambiguously authorizes, or an empty
-     * string when it authorizes no mutation or more than one. This is the target compiled admission reads.
-     */
-    fun determine(request: FrozenRequest): String
-
-    /**
-     * Whether this exact validated argument snapshot is the mutation the request authorizes at [target]:
-     * the determination binds the frozen request to the operation, its target and the arguments the call
-     * will send, so a snapshot the request does not disclose follows the confirmation path instead.
-     */
-    fun authorizes(request: FrozenRequest, target: String, argumentsJson: String): Boolean
+    fun determine(request: FrozenRequest): FrozenDetermination
 }

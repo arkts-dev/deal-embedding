@@ -58,6 +58,7 @@ export class Authority {
   origin: string;
   requestAuthorizes: boolean;
   requestTarget: string;
+  requestArguments: string;
   confirmation: string;
   confirmationTarget: string;
   confirmationArguments: string;
@@ -322,7 +323,7 @@ export function retrust(value: Executed, clockTrusted: boolean, periodChanged: b
 
 export function authority(raw: string): Authority {
   const value: Record<string, unknown> = JSON.parse(raw);
-  s.closed(value,["disclosed","classification","granted","epoch","currentEpoch","lifetime","sessionLifetime","argumentsValid","origin","requestAuthorizes","requestTarget","confirmation","confirmationTarget","confirmationArguments"],[]);
+  s.closed(value,["disclosed","classification","granted","epoch","currentEpoch","lifetime","sessionLifetime","argumentsValid","origin","requestAuthorizes","requestTarget","requestArguments","confirmation","confirmationTarget","confirmationArguments"],[]);
   let disclosed: string[] = []; let seen: string[] = [];
   for (let name of decoded.strings(value.disclosed)) { s.unique(seen,s.nonblank(name)); disclosed[disclosed.length] = name; }
   let epoch: number = s.integral(value.epoch); let currentEpoch: number = s.integral(value.currentEpoch);
@@ -332,7 +333,7 @@ export function authority(raw: string): Authority {
   let origin: string = s.oneOf(value.origin,["generated","supplied","catalogue"]);
   let confirmation: string = s.oneOf(value.confirmation,["approved","denied","absent","stale",""]);
   let granted: string[] = decoded.strings(value.granted);
-  return {disclosed:disclosed,classification:mapOf(value.classification),granted:granted,epoch:epoch,currentEpoch:currentEpoch,lifetime:s.nonblank(value.lifetime),sessionLifetime:s.nonblank(value.sessionLifetime),argumentsValid:argumentsValid,origin:origin,requestAuthorizes:requestAuthorizes,requestTarget:s.text(value.requestTarget),confirmation:confirmation,confirmationTarget:s.text(value.confirmationTarget),confirmationArguments:s.text(value.confirmationArguments)};
+  return {disclosed:disclosed,classification:mapOf(value.classification),granted:granted,epoch:epoch,currentEpoch:currentEpoch,lifetime:s.nonblank(value.lifetime),sessionLifetime:s.nonblank(value.sessionLifetime),argumentsValid:argumentsValid,origin:origin,requestAuthorizes:requestAuthorizes,requestTarget:s.text(value.requestTarget),requestArguments:s.text(value.requestArguments),confirmation:confirmation,confirmationTarget:s.text(value.confirmationTarget),confirmationArguments:s.text(value.confirmationArguments)};
 }
 
 function classified(facts: Authority, module: string, fn: string): string {
@@ -368,23 +369,53 @@ export function readAuthority(facts: Authority, module: string, fn: string): Dec
   return {admitted:true,kind:"read",code:"",reason:""};
 }
 
-// The frozen request's host-issued determination names the one operation and target it authorizes, and
-// only a generated Experience can hold one.
-function requestDetermines(facts: Authority, module: string, fn: string): boolean {
-  return facts.origin === "generated" && facts.requestAuthorizes && facts.requestTarget === module+"/"+fn;
+// Structural equality of two JSON argument snapshots. The host records the validated snapshot through
+// its own JSON codec and the generated source publishes the string its own JSON.stringify produces, so the
+// same arguments can arrive in another key order or another number spelling (1e-7 against 1E-7). Comparing
+// the strings would make the determination refuse the very snapshot it validated, so the decision compares
+// the parsed values: numbers by value, arrays element-wise and records by the same key set.
+function sameSnapshotValue(left: unknown, right: unknown): boolean {
+  if (left === null || right === null) { return left === right; }
+  if (typeof left === "number" && typeof right === "number") { return (left as number) === (right as number); }
+  if (typeof left === "string" || typeof left === "boolean") { return left === right; }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    let lefts: readonly unknown[] = left as readonly unknown[]; let rights: readonly unknown[] = right as readonly unknown[];
+    if (lefts.length !== rights.length) { return false; }
+    let index: number = 0;
+    while (index < lefts.length) { if (!sameSnapshotValue(lefts[index],rights[index])) { return false; } index = index+1; }
+    return true;
+  }
+  if (typeof left === "object" && typeof right === "object" && !Array.isArray(left) && !Array.isArray(right)) {
+    let a: Record<string, unknown> = left as Record<string, unknown>; let b: Record<string, unknown> = right as Record<string, unknown>;
+    let keys: string[] = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) { return false; }
+    for (let key of keys) { if (!Object.hasOwn(b,key)) { return false; } if (!sameSnapshotValue(a[key],b[key])) { return false; } }
+    return true;
+  }
+  return false;
+}
+export function sameSnapshot(left: string, right: string): boolean {
+  if (left === right) { return true; }
+  try { return sameSnapshotValue(JSON.parse(left),JSON.parse(right)); } catch (unknownError) { return false; }
+}
+// The frozen request's host-issued determination names the one operation, target and validated argument
+// snapshot it authorizes, and only a generated Experience can hold one. A call with another payload is not
+// the request-disclosed mutation, so it needs the host confirmation surface like any other ambiguous call.
+function requestDetermines(facts: Authority, module: string, fn: string, argumentsJson: string): boolean {
+  return facts.origin === "generated" && facts.requestAuthorizes && facts.requestTarget === module+"/"+fn && sameSnapshot(facts.requestArguments,argumentsJson);
 }
 
 // Mutation authority: only an unambiguous host-issued determination binds the frozen request to this
 // operation, target and argument snapshot, and only a generated Experience holds one. Anything else
 // needs the host confirmation surface bound to the same target. A denial is final for that call.
-export function mutationAuthority(facts: Authority, module: string, fn: string): Decision {
+export function mutationAuthority(facts: Authority, module: string, fn: string, argumentsJson: string): Decision {
   let identity: Decision = admittedIdentity(facts,module,fn);
   if (!identity.admitted) { return identity; }
   if (identity.kind === "read") { return {admitted:false,kind:"read",code:"DENIED",reason:"A read never reaches mutation authority"}; }
   if (facts.confirmation === "denied") { return {admitted:false,kind:"mutation",code:"DENIED",reason:"Host denied the mutation"}; }
-  // The determination binds the frozen request to this exact operation and target. The confirmed
-  // argument snapshot is rechecked by the caller before send, because this decision holds no values.
-  if (requestDetermines(facts,module,fn)) { return {admitted:true,kind:"mutation",code:"",reason:""}; }
+  // The determination binds the frozen request to this exact operation, target and validated argument
+  // snapshot. Anything else needs the confirmed snapshot the caller rechecks before send.
+  if (requestDetermines(facts,module,fn,argumentsJson)) { return {admitted:true,kind:"mutation",code:"",reason:""}; }
   // Request authority is a necessary determination only for a generated Experience; a supplied or
   // catalogue Experience has no frozen request, so the flag can never authorize it.
   if (facts.confirmation === "stale") { return {admitted:false,kind:"mutation",code:"DENIED",reason:"Confirmation no longer correlates"}; }
@@ -400,11 +431,11 @@ export function mutationAuthority(facts: Authority, module: string, fn: string):
 // absent confirmation is not an approval, so it authorizes nothing here either.
 export function confirmationCovers(facts: Authority, module: string, fn: string, argumentsJson: string): boolean {
   if (facts.confirmation !== "approved") { return true; }
-  // A frozen request determination binds the request itself, so a host approval of another payload for
-  // the same target does not narrow a call the request already authorizes. Only a call the confirmation
-  // authorizes is bound to the snapshot it approved.
-  if (requestDetermines(facts,module,fn)) { return true; }
-  return facts.confirmationTarget === module+"/"+fn && facts.confirmationArguments === argumentsJson;
+  // A frozen request determination binds the request itself, target and validated argument snapshot, so
+  // a host approval of another payload for the same target does not narrow the call the request already
+  // authorizes. Only a call the confirmation authorizes is bound to the snapshot it approved.
+  if (requestDetermines(facts,module,fn,argumentsJson)) { return true; }
+  return facts.confirmationTarget === module+"/"+fn && sameSnapshot(facts.confirmationArguments,argumentsJson);
 }
 
 // One provider-bearing part of a generated Experience: the emitted names of its operation record and
@@ -553,6 +584,7 @@ function sessionFacts(part: EmittedExchange): string {
     +"  let origin:string = session.origin();\n"
     +"  let requestAuthorizes:boolean = session.requestAuthorizes();\n"
     +"  let requestTarget:string = session.requestTarget();\n"
+    +"  let requestArguments:string = session.requestArguments();\n"
     +"  let trusted:boolean = session.clockTrusted();\n"
     +"  let period:number = session.period();\n"
     +"  let relative:number = session.relativeMs("+moduleName+","+functionName+");\n"
@@ -572,7 +604,7 @@ function authorityChecks(part: EmittedExchange, template: string): string {
     +"  if(classification === \"\"){"+refuse(template,"\"INVALID_ARGUMENT\"","\"Undisclosed function\"")+"}\n"
     +"  if(classification === \"mutating\"){\n"
     +"    if(confirmation === \"denied\"){"+refuse(template,"\"DENIED\"","\"Host denied the mutation\"")+"}\n"
-    +"    if(!(origin === \"generated\" && requestAuthorizes && requestTarget === "+target+")){\n"
+    +"    if(!(origin === \"generated\" && requestAuthorizes && requestTarget === "+target+" && sameSnapshot(requestArguments,("+part.arguments+" as string)))){\n"
     +"      if(confirmation === \"stale\"){"+refuse(template,"\"DENIED\"","\"Confirmation no longer correlates\"")+"}\n"
     +"      if(confirmation !== \"approved\"){"+refuse(template,"\"DENIED\"","\"Mutation requires host confirmation\"")+"}\n"
     +"    }\n"
@@ -712,7 +744,7 @@ export function send(value: Executed, prerequisites: Live, facts: Authority, mod
     let read: Decision = readAuthority(facts,module,fn);
     if (!read.admitted) { return undecided("read",read.code,read.reason,value); }
   } else {
-    let mutation: Decision = mutationAuthority(facts,module,fn);
+    let mutation: Decision = mutationAuthority(facts,module,fn,argumentsJson);
     if (!mutation.admitted) { return undecided("mutation",mutation.code,mutation.reason,value); }
     // The approval covers one validated argument snapshot, so a host that approved another payload for
     // this target dispatches nothing.
