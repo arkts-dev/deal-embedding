@@ -28,14 +28,43 @@ import * as tables from "std/table";
 export class Result { candidateId: string; attempts: number; diagnostics: string; runnable: boolean; }
 // A catalogue body that reverted to its default or was abandoned is disclosed on its need.
 export class BodyNotice { need: string; status: string; reason: string; }
-// Ownership and disclosure for one configured section, from the first batch's ownership answer. The
-// rule is independent of the winning option and applies to every section whichever stage issued it: a
-// lookup result is judged exactly as a selected one, and unchecked ownership keeps its need open.
-function disclose(entry: catalogue.Configured, plan: plans.Plan, answers: selections.Answer[], context: selecting.Context): void {
-  let userOwned: boolean = selections.userOwned(answers,entry.need);
-  if (userOwned) { for (let need of plan.needs) { if (need.id === entry.need && !disclosure.admitsQuote(context.original,need.quote)) { entry.accepted = false; entry.reason = "User-owned content has no exact request quote"; } } }
+// A user-owned need whose request quote is absent carries no exact provenance evidence, so its section
+// keeps the disclosed content and the need is disclosed unchecked once the coverage ledger exists.
+class Unchecked { need: string; reason: string; }
+function markUnchecked(list: Unchecked[], need: string, reason: string): void {
+  for (let entry of list) { if (entry.need === need) { entry.reason = reason; return; } }
+  list[list.length] = {need:need,reason:reason};
+}
+// Ownership and disclosure for one configured section, in the ownership rule the stage that issued it
+// decides: "initial" for a section an initial selection batch or the missing-need lookup issued and
+// "alignment" for one the alignment stage accepted. Initial ownership reads the selected option and its
+// confidence; alignment reads the user probability regardless of the winner (docs/spec-v0.8.md:283). The
+// rule travels with the entry into this one pass, so neither rule can be applied to the other's section.
+// Returns the located reason a user-owned need's request quote is absent - its disclosed content and its
+// section stay, and the need is disclosed unchecked - or "" when the evidence is checked.
+function disclose(entry: catalogue.Configured, plan: plans.Plan, answers: selections.Answer[], context: selecting.Context, rule: string): string {
+  let userOwned: boolean = selections.initialOwned(answers,entry.need);
+  if (rule === "alignment") { userOwned = selections.userOwned(answers,entry.need); }
+  let unchecked: string = "";
+  if (userOwned) { for (let need of plan.needs) { if (need.id === entry.need) {
+    let quote: disclosure.Quote = disclosure.quoteEvidence(context.original,need.quote);
+    // A quote the request never contains is fabricated evidence, so the section may not reproduce it.
+    if (quote.status === "fabricated") { entry.accepted = false; entry.reason = quote.reason; }
+    // An absent quote evidences nothing either way: the instance keeps its disclosed content and the need
+    // is reported unchecked rather than rejected as a validated missing gap.
+    if (quote.status === "absent") { unchecked = quote.reason; }
+  } } }
   if (!selections.ownershipChecked(answers,entry.need)) { entry.accepted = false; entry.reason = "Content ownership unchecked"; }
   if (entry.accepted) { let undecided: string = catalogue.disclosed(entry,context.original,context.facts,userOwned); if (undecided !== "") { entry.accepted = false; entry.reason = undecided; } }
+  if (!entry.accepted) { return ""; }
+  return unchecked;
+}
+// The ownership rule that judges one issued section, carried from the stage that issued it: a section the
+// alignment stage accepted is judged by the alignment rule, and a section an initial selection batch or
+// the missing-need lookup issued is judged by initial ownership (docs/spec-v0.8.md:283).
+function provenance(entry: catalogue.Configured, aligned: alignment.Outcome): string {
+  for (let accepted of aligned.accepted) { if (accepted.need === entry.need && accepted.kind === entry.definition.kind) { return "alignment"; } }
+  return "initial";
 }
 // One authoring ask per accepted catalogue instance with its own counter. Resolution writes the
 // authored bodies onto the instance; a reverted or abandoned author leaves the compiling defaults in
@@ -375,6 +404,9 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // The entries this stage selected: a catalogue kind is selected at most once, so a later choice of a
   // kind already selected has no entry and its need stays open for a lookup or its own writer.
   let entries: catalogue.Configured[] = catalogue.selected(plan,second.choices);
+  // A user-owned need whose request quote is absent is disclosed unchecked on its need by the ownership
+  // pass below; the reason is kept here until the coverage ledger exists to carry it.
+  let uncheckedEvidence: Unchecked[] = [];
   // A slot names the kind its implementation has, so the issued slot resource says what may fill it. A
   // choice the once-per-kind rule dropped issues no entry and declares no kind: its slot keeps the
   // reserve default until a lookup or the writer fills it, and a lookup fill declares its own kind.
@@ -456,7 +488,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
         try {
           let parameters: Record<string, unknown> = await catalogue.decode(definition,lookup.content(outcome.content));
           let found: catalogue.Configured = {need:outcome.need,definition:definition,parameters:parameters,accepted:true,reason:""};
-          disclose(found,plan,first.answers,context);
+          // A lookup fill is not an alignment: it is judged by the same initial ownership decision as the
+          // selection batches that left its need open (docs/spec-v0.8.md:283).
+          let evidence: string = disclose(found,plan,first.answers,context,"initial");
+          if (evidence !== "") { markUnchecked(uncheckedEvidence,found.need,evidence); }
           // The lookup fills the slot with the kind it found, exactly as the selection stage declares the
           // kind of the alternative it accepted: a slot whose selection was dropped by the once-per-kind
           // rule must not keep naming a kind no instance has.
@@ -482,8 +517,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     }
   }
   await catalogue.fill(context,plan,entries);
-  // Ownership is checked independently of the winning option, at the user threshold.
-  for (let entry of entries) { disclose(entry,plan,first.answers,context); }
+  // The one ownership and disclosure pass, over every issued section after Fill. Each entry is judged by
+  // the rule its issuing stage decided, so an initial selection and an alignment can never be confused
+  // (docs/spec-v0.8.md:283).
+  for (let entry of entries) { let evidence: string = disclose(entry,plan,first.answers,context,provenance(entry,aligned)); if (evidence !== "") { markUnchecked(uncheckedEvidence,entry.need,evidence); } }
   // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
   // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
   // every refusal the stages above recorded, and the same reason joins the candidate diagnostics so a
@@ -542,6 +579,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // the reverted or abandoned body is not re-requested in this operation: the covered instance keeps its
   // compiling default and the need is disclosed (catalogue-sections "Qualified hole contract").
   for (let body of bodyNotices) { for (let need of ledger.needs) { if (need.id === body.need && need.status === "covered") { need.status = "missing"; need.reason = "Catalogue body "+body.status+": "+body.reason; diagnostics = diagnostics+need.id+": missing; "; } } }
+  // A user-owned need whose request quote is absent carries no exact provenance: its section keeps the
+  // disclosed content, and the need is disclosed unchecked rather than covered or reported missing for
+  // evidence the request never supplied (docs/spec-v0.8.md:283).
+  for (let evidence of uncheckedEvidence) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; diagnostics = diagnostics+need.id+": unchecked; "; } } }
   // A validated coverage gap on behavior a catalogue section implements authorizes one structural
   // repair: the selector chooses another issued kind at the structural-edit threshold and the edit route
   // rebuilds the pair from the issued record, compiles, manifest-admits and checks it, and only a checked

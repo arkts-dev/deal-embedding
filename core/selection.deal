@@ -16,9 +16,20 @@ export function threshold(category: string): number {
   if (category === "human-question" || category === "structural-edit") { return 0.6; }
   s.reject("Unknown decision category: "+category);
 }
-// The ownership decision reads the user probability at the ownership threshold regardless of the
-// winning option, so an authored winner under a user-owned probability still keeps exact disclosed
-// content (docs/spec-v0.8.md:283). One predicate serves every call site.
+// Initial ownership reads the selected option and its confidence at the ownership threshold, so an
+// authored winner beside a user probability still authors its own nonfactual content
+// (docs/spec-v0.8.md:283). This is the decision for every section an initial selection batch or the
+// missing-need lookup issues; alignment and a structural replacement read userOwned below instead.
+export function initialOwned(answers: Answer[], need: string): boolean {
+  for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) {
+    if (answer.selected === "user" && answer.probability >= threshold("ownership")) { return true; }
+  } }
+  return false;
+}
+// Alignment and a structural replacement read the user probability at the ownership threshold whatever
+// the winning option, so a need above that probability keeps exact disclosed content even when the
+// authored option won (docs/spec-v0.8.md:283). The two rules are separate predicates because the two
+// decisions are different; each call site states which one it applies.
 export function userOwned(answers: Answer[], need: string): boolean {
   for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) {
     for (let probability of answer.probabilities) { if ((probability.id as string) === "user" && (probability.p as number) >= threshold("ownership")) { return true; } }
