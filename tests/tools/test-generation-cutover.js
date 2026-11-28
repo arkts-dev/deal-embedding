@@ -87,8 +87,9 @@ const lookupPlan={title:'Missing highlight',inputs:[],constants:[],requirements:
 const lookupTwinPlan={title:'Missing highlights',inputs:[],constants:[],requirements:[{id:'preserve',text:'Highlight the disclosed message',sources:['request'],needs:['highlight','second']}],needs:[{id:'highlight',type:'content',words:'Highlight the disclosed message',quote:'',reads:[],spec:{}},{id:'second',type:'content',words:'Highlight the other disclosed message',quote:'',reads:[],spec:{}}],questions:[]};
 // One content need filled by a catalogue kind whose hole body is authored by the model.
 const bodyPlan={title:'Timer section',inputs:[],constants:[],requirements:[{id:'preserve',text:'Count down the disclosed span',sources:['request'],needs:['timed']}],needs:[{id:'timed',type:'content',words:'Count down the disclosed span',quote:'',reads:[],spec:{}}],questions:[]};
-// Six visible chat needs, one of which feeds the others: the projection retains the first five visible
-// needs with that hidden feeder and discloses the sixth as missing.
+// Seven content needs, six of which read the first: every content need presents its own behavior, so the
+// projection retains the first five in plan order and discloses the last two as missing. The shared need a
+// dependent reads is visible, never a hidden feeder.
 const chatPlan={title:'Chat outcome',inputs:[],constants:[],requirements:[{id:'preserve',text:'Show the disclosed messages',sources:['request'],needs:['one','two','three','four','five','six']}],needs:[{id:'shared',type:'content',words:'Shared feeder',quote:'',reads:[],spec:{}},{id:'one',type:'content',words:'First message',quote:'',reads:['shared'],spec:{}},{id:'two',type:'content',words:'Second message',quote:'',reads:['shared'],spec:{}},{id:'three',type:'content',words:'Third message',quote:'',reads:['shared'],spec:{}},{id:'four',type:'content',words:'Fourth message',quote:'',reads:['shared'],spec:{}},{id:'five',type:'content',words:'Fifth message',quote:'',reads:['shared'],spec:{}},{id:'six',type:'content',words:'Sixth message',quote:'',reads:['shared'],spec:{}}],questions:[]};
 const questionPlan={title:'Pick an option',inputs:[],constants:[],requirements:[{id:'preserve',text:'Double the edited value',sources:['request'],needs:['body']}],needs:[{id:'body',type:'other',words:'Double the edited value',reads:[],spec:{}}],questions:[{id:'q1',text:'Which option?',default:'a',options:[{id:'a',label:'A'},{id:'b',label:'B'}]}]};
 const ordinaryPlan={title:'Editable calculation',inputs:[{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99},{id:'active',label:'Active',kind:'toggle',measure:'count',value:false}],constants:[],requirements:[{id:'preserve',text:'Double the edited value',sources:['request'],needs:['calculate']}],needs:[{id:'calculate',type:'figure',words:'Double the edited value',reads:['value'],spec:{label:'Double',format:'count',unit:'',formula:'value * 2',example:{inputs:{value:3},result:6}}}],questions:[]};
@@ -601,11 +602,12 @@ async function run(mode){
   }
   else if(mode==='chat-projection'){
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result));
-   // The projection retained the five visible needs plus their hidden feeder and dropped the sixth
-   // before construction: the selection batch never offers the omitted behavior.
+   // Every content need presents its own behavior, so the projection retained the first five visible needs
+   // in plan order - the shared need a dependent reads among them - and dropped the last two before
+   // construction: the selection batch never offers an omitted behavior.
    const first=JSON.parse(asks.find(r=>r.stage==='selection-first').questions);
-   assert.deepEqual(first.map(question=>question.need).filter((value,index,all)=>all.indexOf(value)===index),[ 'shared','one','two','three','four','five' ],'the projected needs: '+JSON.stringify(first.map(question=>question.id)));
-   assert(!first.some(question=>question.id.includes('six')),'the omitted need reached selection');
+   assert.deepEqual(first.map(question=>question.need).filter((value,index,all)=>all.indexOf(value)===index),[ 'shared','one','two','three','four' ],'the projected needs: '+JSON.stringify(first.map(question=>question.id)));
+   assert(!first.some(question=>question.id.includes('five')||question.id.includes('six')),'an omitted need reached selection');
    // The retained need the catalogue could not fill is written by the gap writer inside the accepted
    // construction, so the omission disclosure is proven on that path and never only on the whole-chat
    // fallback: a writer that succeeds must not drop the projection's disclosure. The authored field is
@@ -613,6 +615,7 @@ async function run(mode){
    assert.equal(asks.filter(r=>r.stage==='custom-section').length,1,'the retained need did not reach the gap writer: '+JSON.stringify(asks.map(r=>r.stage)));
    assert(acceptedSource.dealui.includes('NumberField(label: "Value"'),'the accepted chat is not the gap writer\'s candidate: '+acceptedSource.dealui);
    // The omission is disclosed as missing and the retained fragments are wrapped in labelled Tabs.
+   assert(acceptedSource.dealui.includes('five: missing — Chat retains the first five visible needs'),acceptedSource.dealui);
    assert(acceptedSource.dealui.includes('six: missing — Chat retains the first five visible needs'),acceptedSource.dealui);
    assert(acceptedSource.dealui.includes('ui.Tabs(labels: state.chat_labels'),acceptedSource.dealui);
    assert(acceptedSource.deal.includes('chat_selected'),acceptedSource.deal);

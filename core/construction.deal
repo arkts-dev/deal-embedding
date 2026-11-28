@@ -250,13 +250,16 @@ function portNames(ports: catalogue.PortDecl[]): string[] {
 }
 function alignmentCandidates(plan: plans.Plan, settled: string[]): alignment.Candidate[] {
   let result: alignment.Candidate[] = [];
+  let table: catalogue.Definition[] = catalogue.definitions();
   for (let need of plan.needs) {
     if (s.contains(settled,need.id)) { continue; }
     if (need.type !== "content" && need.type !== "other") { continue; }
-    for (let definition of catalogue.definitions()) {
-      if (!catalogue.offered(definition)) { continue; }
-      if (catalogue.requiresPublishers(definition) && !catalogue.carriesReaders(plan,need)) { continue; }
-      result[result.length] = {need:need.id,id:"cat_"+need.id+"_"+definition.kind,kind:definition.kind,criteria:definition.criteria,reads:portNames(catalogue.requiredReaders(definition)),publishes:portNames(definition.publishes)};
+    // The issued offerings are the catalogue's own eligible facts and behavioural preference, so
+    // alignment offers exactly what the Select batches offer for that need.
+    for (let offering of catalogue.offerings(table,plan,need)) {
+      let criteria: string = offering.definition.criteria;
+      if (offering.reason !== "") { criteria = criteria+" "+offering.reason; }
+      result[result.length] = {need:need.id,id:"cat_"+need.id+"_"+offering.definition.kind,kind:offering.definition.kind,criteria:criteria,reads:portNames(catalogue.requiredReaders(offering.definition)),publishes:portNames(offering.definition.publishes)};
     }
   }
   return result;
@@ -339,14 +342,9 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let choice of second.choices) {
     let allowed: boolean = true;
     if (choice.alternative.startsWith("part_")) {
-      let formulaAccepted: boolean = false; let unitsAccepted: boolean = false; let writtenAccepted: boolean = true;
-      for (let answer of second.answers) {
-        if (answer.id === "formula_"+choice.need && answer.selected === "formula" && answer.accepted) { formulaAccepted = true; }
-        if (answer.id === "units_"+choice.need && answer.selected === "preserved" && answer.accepted) { unitsAccepted = true; }
-        // Over the issueable alternative bound the written formula question must also be accepted.
-        if (answer.id === "written_formula_"+choice.need && !(answer.selected === "written" && answer.accepted)) { writtenAccepted = false; }
-      }
-      allowed = formulaAccepted && unitsAccepted && writtenAccepted;
+      // A figure part is gated on the calculation answer its own issued question decided: the formula and
+      // units answers inside the issueable bound, the written formula over it (core/parts.deal).
+      allowed = parts.figureAccepted(choice.need,second.answers);
     }
     if (allowed) { retained[retained.length] = choice; }
   }

@@ -172,14 +172,87 @@ export function requiredReaders(definition: Definition): PortDecl[] {
   for (let port of definition.reads) { if (!port.optional) { result[result.length] = port; } }
   return result;
 }
+// ---- Behavioural preference ----------------------------------------------------------------
+// The specification prefers one section kind for each of three requested behaviors: the ledger for earn
+// or redeem, the reading section for measurements and the quick log for one-tap logging
+// (docs/spec-v0.8.md:285). The three rows are declared once beside the kind table they name, so the
+// preference reads the same eligible facts every other consumer reads, and a need stating none of the
+// three behaviors keeps the whole eligible candidate set.
+export class Behavior { name: string; kind: string; terms: string[]; phrases: string[]; }
+// One kind offered for a need. `reason` is empty when the kind is this need's own candidate and carries
+// the located reason when a preference named another kind this build cannot offer.
+export class Offering { definition: Definition; reason: string; }
+function behaviors(): Behavior[] {
+  return [
+    {name:"earn or redeem",kind:"points_ledger",terms:["earn","earns","earned","earning","redeem","redeems","redeemed","redeeming","points","ledger"],phrases:[]},
+    {name:"measurement",kind:"reading_status",terms:["measure","measures","measured","measuring","measurement","measurements","reading","readings"],phrases:[]},
+    {name:"one-tap logging",kind:"quick_log",terms:["logging"],phrases:["one-tap","one tap","quick log","quick-log"]}
+  ];
+}
+// The words of a need's requested behavior, lowercased and split on everything but letters, digits and
+// hyphens, so a declared behavior term is matched as a whole word and never as a fragment of one.
+function terms(text: string): string[] {
+  let result: string[] = []; let current: string = ""; let lowered: string = text.toLowerCase();
+  let index: number = 0;
+  while (index < lowered.length) {
+    let ch: string = lowered.substring(index,index+1);
+    if ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "-") { current = current+ch; }
+    else if (current !== "") { result[result.length] = current; current = ""; }
+    index = index+1;
+  }
+  if (current !== "") { result[result.length] = current; }
+  return result;
+}
+// The declared behavior a need states, or null when it states none of the three. The behavior is read
+// from the need's own requested words, never from a kind's criteria or a label.
+export function behavior(need: plans.Need): Behavior | null {
+  let lowered: string = need.words.toLowerCase(); let declared: string[] = terms(need.words);
+  for (let row of behaviors()) {
+    for (let term of row.terms) { if (s.contains(declared,term)) { return row; } }
+    for (let phrase of row.phrases) { if (lowered.includes(phrase)) { return row; } }
+  }
+  return null;
+}
+// The located reason a kind cannot be the candidate for this need, or "" when it can. A kind is
+// ineligible when this build issues no implementation for it, when a required provider parameter has no
+// frozen contract behind it, or when a required reader has no requested publisher to meet.
+export function ineligibility(plan: plans.Plan, need: plans.Need, definition: Definition): string {
+  if (!definition.executable) { return definition.kind+" is not implemented in this build"; }
+  for (let parameter of definition.parameters) { if (parameter.required && parameter.owner === "provider" && !probeOwned(definition,parameter)) { return definition.kind+" requires the provider parameter "+parameter.name+" and no frozen contract provides it"; } }
+  if (requiresPublishers(definition) && !carriesReaders(plan,need)) { return definition.kind+" requires a published reader this need does not request"; }
+  return "";
+}
+// Every kind offered for one need, in catalogue order. A need that states a preferred behavior is offered
+// that behavior's kind alone while that kind is eligible; another eligible kind is offered only when the
+// preferred kind is ineligible, and each of those carries the located reason it displaced the preference.
+// Both call sites that issue catalogue alternatives — the two Select batches and alignment — read this
+// one function, so the preference cannot differ between selection and alignment.
+export function offerings(table: Definition[], plan: plans.Plan, need: plans.Need): Offering[] {
+  let eligible: Definition[] = [];
+  for (let definition of table) { if (ineligibility(plan,need,definition) === "") { eligible[eligible.length] = definition; } }
+  let result: Offering[] = [];
+  let stated: Behavior | null = behavior(need);
+  if (stated === null) { for (let definition of eligible) { result[result.length] = {definition:definition,reason:""}; } return result; }
+  // The preferred kind's own eligibility decides whether the preference is honoured or disclosed.
+  let wanted: Behavior = stated as Behavior; let why: string = wanted.kind+" is not declared by the kind table";
+  for (let definition of table) { if (definition.kind === wanted.kind) { why = ineligibility(plan,need,definition); } }
+  if (why === "") {
+    for (let definition of eligible) { if (definition.kind === wanted.kind) { result[result.length] = {definition:definition,reason:""}; } }
+    return result;
+  }
+  for (let definition of eligible) { result[result.length] = {definition:definition,reason:"Preferred kind "+wanted.kind+" for "+wanted.name+" behavior is ineligible ("+why+"), so "+definition.kind+" is offered instead."}; }
+  return result;
+}
 export function alternatives(plan: plans.Plan): selecting.Alternative[] {
   let result: selecting.Alternative[] = [];
+  let table: Definition[] = definitions();
   for (let need of plan.needs) { if (need.type === "content" || need.type === "other") {
-    let readers: boolean = carriesReaders(plan,need);
-    for (let definition of definitions()) {
-      if (!offered(definition)) { continue; }
-      if (requiresPublishers(definition) && !readers) { continue; }
-      result[result.length] = {id:"cat_"+need.id+"_"+definition.kind,need:need.id,origin:"catalogue",kind:definition.kind,criteria:definition.criteria+" "+facts(definition),eligible:true,reason:""};
+    for (let offering of offerings(table,plan,need)) {
+      let criteria: string = offering.definition.criteria+" "+facts(offering.definition);
+      // A displaced preference is part of the issued alternative's own criteria, so the selector and the
+      // request trace read why this kind is the candidate instead of the behavior's preferred kind.
+      if (offering.reason !== "") { criteria = criteria+" "+offering.reason; }
+      result[result.length] = {id:"cat_"+need.id+"_"+offering.definition.kind,need:need.id,origin:"catalogue",kind:offering.definition.kind,criteria:criteria,eligible:true,reason:""};
     }
   } }
   return result;

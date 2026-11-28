@@ -13,6 +13,13 @@ function joined2(values: string[]): string { return values.join(","); }
 function contentNeed(id: string, reads: string): string { return "{\"id\":\""+id+"\",\"type\":\"content\",\"words\":\""+id+" behavior\",\"reads\":"+reads+",\"spec\":{}}"; }
 function projectionPlan(needs: string, requirements: string, inputs: string): plans.Plan { return plans.decode("{\"title\":\"Chat\",\"inputs\":"+inputs+",\"constants\":[],\"requirements\":"+requirements+",\"needs\":"+needs+",\"questions\":[]}",[],[],"",""); }
 function sixNeeds(): string { return contentNeed("shared","[]")+","+contentNeed("one","[\"shared\"]")+","+contentNeed("two","[\"shared\"]")+","+contentNeed("three","[\"shared\"]")+","+contentNeed("four","[\"shared\"]")+","+contentNeed("five","[\"shared\"]")+","+contentNeed("six","[\"shared\"]"); }
+// A trigger-only action declared first: it is raised by the countdown need that follows it and presents no
+// behavior of its own, so it consumes no chat place and travels with nothing.
+function triggerOnlyNeeds(): string { return "{\"id\":\"done\",\"type\":\"action\",\"words\":\"Log the end of the countdown\",\"reads\":[\"clock\"],\"spec\":{\"on\":\"countdown_end\",\"operation\":\"host/log.write\",\"at\":\"clock\"}},"+countdownNeed()+","+contentNeed("a","[]")+","+contentNeed("b","[]")+","+contentNeed("c","[]")+","+contentNeed("d","[]")+","+contentNeed("e","[]"); }
+function countdownNeed(): string { return "{\"id\":\"clock\",\"type\":\"countdown\",\"words\":\"Count down the disclosed span\",\"reads\":[\"minutes\"],\"spec\":{\"label\":\"Timer\",\"length\":\"minutes\"}}"; }
+// A button action declared first: it presents its own behavior, so it keeps its place like any other.
+function buttonActionNeeds(): string { return "{\"id\":\"save\",\"type\":\"action\",\"words\":\"Save the disclosed answer\",\"reads\":[],\"spec\":{\"on\":\"button\",\"operation\":\"host/save.write\"}},"+contentNeed("a","[]")+","+contentNeed("b","[]")+","+contentNeed("c","[]")+","+contentNeed("d","[]")+","+contentNeed("e","[]")+","+contentNeed("f","[]"); }
+function minutesInput(): string { return "[{\"id\":\"minutes\",\"label\":\"Minutes\",\"kind\":\"count\",\"measure\":\"minutes\",\"value\":5}]"; }
 function inputNeeds(): string { return contentNeed("a","[\"value\"]")+","+contentNeed("b","[\"value\"]")+","+contentNeed("c","[\"value\"]")+","+contentNeed("d","[\"value\"]")+","+contentNeed("e","[\"value\"]")+","+contentNeed("f","[\"value\"]"); }
 // Every read of a retained need resolves to that plan's own disclosed input/constant or to another
 // retained behavior. This is the projection's own invariant: a dropped behavior read by a retained
@@ -35,12 +42,13 @@ async function shape(view: string): Promise<string> {
 }
 // ---- Chat retained-child projection -------------------------------------------------
 export async function chatProjection(): Promise<null> {
-  // A hidden feeder is read by other needs: it consumes no chat place and travels with the retained
-  // behaviors. Six visible needs therefore keep the first five plus the feeder.
+  // Every content need presents its own behavior, so a content need another need reads is visible and
+  // keeps its place: seven presenting needs keep the first five in plan order and the last two are
+  // disclosed as omitted. A presenting feeder is never hidden merely because a dependent reads it.
   let plan: plans.Plan = projectionPlan("["+sixNeeds()+"]","[{\"id\":\"preserve\",\"text\":\"Keep six\",\"sources\":[\"request\"],\"needs\":[\"six\"]},{\"id\":\"keep_one\",\"text\":\"Keep one\",\"sources\":[\"request\"],\"needs\":[\"one\",\"six\"]}]","[]");
   let projected: chat.Projection = chat.project(plan,"chat");
-  insist(joined(projected.plan.needs) === "shared,one,two,three,four,five","Chat projection kept: "+joined(projected.plan.needs));
-  insist(projected.omitted.join(",") === "six","Chat omission: "+projected.omitted.join(","));
+  insist(joined(projected.plan.needs) === "shared,one,two,three,four","Chat projection kept: "+joined(projected.plan.needs));
+  insist(projected.omitted.join(",") === "five,six","Chat omission: "+projected.omitted.join(","));
   // A projected plan is a decodable plan: a requirement names only behaviors the plan still carries,
   // so the omitted need is never reported as a lost requirement and a retained one keeps its own.
   insist(projected.plan.requirements.length === 2 && projected.plan.requirements[0].id === "preserve","Requirement IDs were not preserved");
@@ -48,6 +56,19 @@ export async function chatProjection(): Promise<null> {
   insist(joined2(projected.plan.requirements[1].needs) === "one","A retained requirement need was dropped: "+s.encode(projected.plan.requirements[1]));
   // A screen or card target is never projected.
   insist(chat.project(plan,"screen").omitted.length === 0 && chat.project(plan,"screen").plan.needs.length === 7,"A screen target was projected");
+  // A trigger-only action presents no behavior: a countdown-end action declared before five content
+  // needs consumes no place, so the countdown and the first four behaviors are the five visible needs and
+  // the action is disclosed as omitted beside the fifth behavior.
+  let triggerPlan: plans.Plan = projectionPlan("["+triggerOnlyNeeds()+"]","[]",minutesInput());
+  let triggerProjected: chat.Projection = chat.project(triggerPlan,"chat");
+  insist(joined(triggerProjected.plan.needs) === "clock,a,b,c,d","A trigger-only action consumed a chat place: "+joined(triggerProjected.plan.needs));
+  insist(triggerProjected.omitted.join(",") === "done,e","Trigger-only action omission: "+triggerProjected.omitted.join(","));
+  // A button action presents its own behavior: it keeps its place and the sixth and seventh behaviors are
+  // the omitted ones, so the rule never hides every action.
+  let buttonPlan: plans.Plan = projectionPlan("["+buttonActionNeeds()+"]","[]","[]");
+  let buttonProjected: chat.Projection = chat.project(buttonPlan,"chat");
+  insist(joined(buttonProjected.plan.needs) === "save,a,b,c,d","A button action lost its chat place: "+joined(buttonProjected.plan.needs));
+  insist(buttonProjected.omitted.join(",") === "e,f","Button action omission: "+buttonProjected.omitted.join(","));
   // A need that reads an input is not an orphan: disclosed sources are not chat behaviors.
   let inputPlan: plans.Plan = projectionPlan("["+inputNeeds()+"]","[]","[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}]");
   let inputs: chat.Projection = chat.project(inputPlan,"chat");
@@ -57,6 +78,8 @@ export async function chatProjection(): Promise<null> {
   // must still be in the retained set: a closure that dropped a feeder fails here.
   closedReads(plan,projected.plan.needs);
   closedReads(inputPlan,inputs.plan.needs);
+  closedReads(triggerPlan,triggerProjected.plan.needs);
+  closedReads(buttonPlan,buttonProjected.plan.needs);
   // A whole custom chat is compact, headerless and at most two sections, decided on the parsed view:
   // an element name inside a comment or a text literal is not an element, and structure decides the
   // section count rather than the spelling of a call.

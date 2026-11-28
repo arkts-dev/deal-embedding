@@ -659,6 +659,29 @@ export async function ownership(): Promise<string> {
   let selected: string[] = [];
   for (let alternative of alternatives) { for (let need of plan.needs) { if (alternative.need === need.id && (alternative.kind === "points_ledger" || alternative.kind === "reading_status" || alternative.kind === "quick_log")) { selected[selected.length] = need.id+"/"+alternative.kind; } } }
   result.preference = selected;
+  // Acceptance: while the preferred kind is eligible it is the one catalogue candidate issued for its
+  // need, so a kind that does not implement the stated behavior is never offered beside it.
+  let displaced: string[] = [];
+  for (let alternative of alternatives) { if (alternative.kind === "checklist" || alternative.kind === "actions" || alternative.kind === "record_log") { displaced[displaced.length] = alternative.need+"/"+alternative.kind; } }
+  result.displaced = displaced;
+  result.candidates = alternatives.length;
+  // A need that states none of the three behaviors keeps the whole eligible candidate set.
+  let plainPlan: plans.Plan = {title:"T",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[{id:"facts",type:"content",words:"Show the disclosed facts",quote:"",reads:[],required:true,spec:{}}],questions:[]};
+  let plain: catalogue.Offering[] = catalogue.offerings(catalogue.definitions(),plainPlan,plainPlan.needs[0]);
+  result.unstated = plain.length;
+  // Rejection: another eligible kind is issued only when the preferred kind is ineligible, and each of
+  // those candidates carries the located reason it displaced the preference.
+  let withoutLedger: catalogue.Definition[] = [];
+  for (let entry of catalogue.definitions()) {
+    if (entry.kind === "points_ledger") { withoutLedger[withoutLedger.length] = {kind:entry.kind,criteria:entry.criteria,parameters:entry.parameters,mutable:entry.mutable,publishes:entry.publishes,reads:entry.reads,holes:entry.holes,requirements:entry.requirements,executable:false}; }
+    else { withoutLedger[withoutLedger.length] = entry; }
+  }
+  let fallback: catalogue.Offering[] = catalogue.offerings(withoutLedger,plan,plan.needs[0]);
+  let fallbackKinds: string[] = []; let fallbackReason: string = ""; let fallbackUnreasoned: number = 0;
+  for (let offering of fallback) { fallbackKinds[fallbackKinds.length] = offering.definition.kind; if (offering.reason === "") { fallbackUnreasoned = fallbackUnreasoned+1; } else { fallbackReason = offering.reason; } }
+  result.fallback = fallbackKinds;
+  result.fallbackReason = fallbackReason;
+  result.fallbackUnreasoned = fallbackUnreasoned;
   // Reader optionality is published exactly as the specification row declares it: only the query,
   // currency, itinerary start and deadline readers are optional; every other reader is required, so
   // an unconnected one leaves its need unfilled instead of substituting a factual fallback.

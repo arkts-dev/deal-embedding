@@ -3,13 +3,39 @@ import * as s from "./construction-schema";
 
 // Chat retains the first five visible needs with their hidden dependencies, removes orphan dependents
 // to a fixpoint and discloses every omission as missing (docs/spec-v0.8.md:291;
-// generation-recovery-and-source-editing "Chat projection"). A hidden feeder is a plan need another
-// need reads: it supplies a value to a retained behavior and consumes no chat place. The projection is
-// a plan-level decision made once before construction, so every later stage reads the retained plan.
+// generation-recovery-and-source-editing "Chat construction → Visible and hidden needs"). A need is
+// visible when it presents its own behavior and hidden when it presents none: an action raised by
+// another need's clock, entries or selected row, or a need other needs only read. A hidden need
+// supplies a value to a retained behavior, consumes no chat place and travels with that behavior. The
+// visibility of a need is decided from the plan's declared type and its issued trigger, never from a
+// label or from the fact that another need reads it, and the projection is a plan-level decision made
+// once before construction, so every later stage reads the retained plan.
 export class Projection { plan: plans.Plan; omitted: string[]; }
 function feeder(plan: plans.Plan, id: string): boolean {
   for (let need of plan.needs) { if (!(need.id === id) && s.contains(need.reads,id)) { return true; } }
   return false;
+}
+function raised(need: plans.Need, on: string): boolean { let trigger: unknown = need.spec.on; if (typeof trigger === "string") { return trigger === on; } return false; }
+// The trigger-only actions of the contract: a need raised by a countdown end, an entry addition or a
+// row tap is another need's trigger and presents no behavior of its own.
+function triggerOnly(need: plans.Need): boolean {
+  if (need.type !== "action") { return false; }
+  return raised(need,"countdown_end") || raised(need,"entry_added") || raised(need,"row_tap");
+}
+// A need presents its own behavior when it is a figure, live, countdown, stopwatch, entries, content,
+// scene or other need, or an action raised by a button or a time source. An action a written trigger
+// raises is the one case the plan itself does not classify: it presents behavior unless another need
+// only reads it.
+function presents(need: plans.Need): boolean {
+  if (need.type === "action") { return !triggerOnly(need) && (raised(need,"button") || raised(need,"time")); }
+  return need.type === "figure" || need.type === "live" || need.type === "countdown" || need.type === "stopwatch" || need.type === "entries" || need.type === "content" || need.type === "scene" || need.type === "other";
+}
+// A need is hidden only when it presents no behavior of its own: a trigger-only action, or a need other
+// needs only read. A need that presents a behavior keeps its chat place even when another need reads its
+// value, so a shared content, figure or live need is never dropped as a feeder.
+function hidden(plan: plans.Plan, need: plans.Need): boolean {
+  if (triggerOnly(need)) { return true; }
+  return !presents(need) && feeder(plan,need.id);
 }
 function present(needs: plans.Need[], id: string): boolean { for (let need of needs) { if (need.id === id) { return true; } } return false; }
 function planned(plan: plans.Plan, id: string): boolean { return present(plan.needs,id); }
@@ -22,7 +48,7 @@ function close(plan: plans.Plan, kept: plans.Need[]): plans.Need[] {
   while (cursor < pending.length) {
     let id: string = pending[cursor]; cursor = cursor+1;
     if (present(kept,id)) { continue; }
-    for (let need of plan.needs) { if (need.id === id && feeder(plan,id)) {
+    for (let need of plan.needs) { if (need.id === id && hidden(plan,need)) {
       kept[kept.length] = need;
       for (let read of need.reads) { pending[pending.length] = read; }
     } }
@@ -52,7 +78,7 @@ export function project(plan: plans.Plan, target: string): Projection {
   // Only a chat target is projected; a screen or card target keeps its complete plan.
   if (target !== "chat") { return {plan:plan,omitted:[]}; }
   let visible: plans.Need[] = [];
-  for (let need of plan.needs) { if (!feeder(plan,need.id)) { visible[visible.length] = need; } }
+  for (let need of plan.needs) { if (!hidden(plan,need)) { visible[visible.length] = need; } }
   let kept: plans.Need[] = [];
   let index: number = 0;
   while (index < visible.length && index < 5) { kept[kept.length] = visible[index]; index = index+1; }

@@ -413,10 +413,27 @@ export function applyWritten(plan: plans.Plan, definitions: Definitions, answers
   }
   return result;
 }
+// A figure part is built only when the second batch accepted its calculation: a figure inside the
+// issueable alternative bound is gated on its formula and units answers, and an over-bound figure, whose
+// only calculation question is the written formula, is gated on that answer instead
+// (docs/spec-v0.8.md:375). The written-formula question is issued only over the bound, so its issued
+// answer is what names the gate its figure carries; a rejected or unanswered gate drops the part and the
+// need stays open for custom writing.
+export function figureAccepted(need: string, answers: selections.Answer[]): boolean {
+  let askedWritten: boolean = false; let written: boolean = false; let formula: boolean = false; let units: boolean = false;
+  for (let answer of answers) {
+    if (answer.id === "written_formula_"+need) { askedWritten = true; if (answer.selected === "written" && answer.accepted) { written = true; } }
+    if (answer.id === "formula_"+need && answer.selected === "formula" && answer.accepted) { formula = true; }
+    if (answer.id === "units_"+need && answer.selected === "preserved" && answer.accepted) { units = true; }
+  }
+  if (!units) { return false; }
+  if (askedWritten) { return written; }
+  return formula;
+}
 export function formulaQuestions(plan: plans.Plan, definitions: Definitions, first: selecting.Result): selections.Question[] {
   let questions: selections.Question[] = [];
   for (let figure of definitions.figures) {
-    // The compatible alternative set is issued only up to its bound; over the bound nothing is
+    // The compatible alternative set is enumerated only up to its bound; over the bound nothing is
     // truncated and no figure is rejected, so the written formula question is requested instead.
     let compatible: formula.Enumeration = formula.enumerate(figure.operands,aggregateIds(figure.operands));
     // Ask even when the first implementation batch was unusable: second-stage selections
@@ -427,8 +444,14 @@ export function formulaQuestions(plan: plans.Plan, definitions: Definitions, fir
       formulaText = "Does this exact typed comparison preserve the original requested condition, its operands and dependencies? "+figure.expression.source;
       unitsText = "Independently check the ORIGINAL REQUEST AND FACTS against this exact boolean comparison: "+figure.expression.source+"; label="+figure.label+". The stored and published value stays boolean and displays Yes or No. Accept only if the compared operands, the boundary of the condition and the user-facing spelling preserve the original request; a matching example does not prove this.";
     }
-    questions[questions.length] = selections.question("formula_"+figure.need,figure.need,"formula",formulaText,[{id:"formula",criteria:"The issued formula completely implements the original calculation."},{id:"unavailable",criteria:"It changes or omits requested computation, units or constraints."}]);
-    if (compatible.overCap) { questions[questions.length] = selections.question("written_formula_"+figure.need,figure.need,"written-formula","The compatible formula set for this need holds "+String(compatible.count)+" alternatives including the unavailable option, over the issued bound of "+String(formula.alternativeBound())+". Return a written formula of at most 300 UTF-16 code units over the issued operands and the checked helpers floor, ceil, round, abs, sqrt, min, max and pow, or keep the need open: "+figure.expression.source,[{id:"written",criteria:"A written formula of at most 300 code units over issued operands implements the original calculation exactly."},{id:"unavailable",criteria:"No written formula preserves the original calculation, operands and units; keep the need open."}]); }
+    // A figure at or under the issueable bound is asked its formula question at the formula threshold. A
+    // figure over the bound issues no alternative enumeration and is asked for a written formula instead,
+    // at the written-formula threshold (docs/spec-v0.8.md:375). One figure never carries both questions.
+    if (compatible.overCap) {
+      questions[questions.length] = selections.question("written_formula_"+figure.need,figure.need,"written-formula","The compatible formula set for this need holds "+String(compatible.count)+" alternatives including the unavailable option, over the issued bound of "+String(formula.alternativeBound())+". Return a written formula of at most 300 UTF-16 code units over the issued operands and the checked helpers floor, ceil, round, abs, sqrt, min, max and pow, or keep the need open: "+figure.expression.source,[{id:"written",criteria:"A written formula of at most 300 code units over issued operands implements the original calculation exactly."},{id:"unavailable",criteria:"No written formula preserves the original calculation, operands and units; keep the need open."}]);
+    } else {
+      questions[questions.length] = selections.question("formula_"+figure.need,figure.need,"formula",formulaText,[{id:"formula",criteria:"The issued formula completely implements the original calculation."},{id:"unavailable",criteria:"It changes or omits requested computation, units or constraints."}]);
+    }
     questions[questions.length] = selections.question("units_"+figure.need,figure.need,"units",unitsText,[{id:"preserved",criteria:"All source dimensions, currency and scale match the actual calculation and displayed unit, with every required conversion explicit in checked arithmetic."},{id:"unavailable",criteria:"Wrong, missing or ambiguous units/scale, or an implicit conversion; keep the need open."}]);
   }
   return questions;
