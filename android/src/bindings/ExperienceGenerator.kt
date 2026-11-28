@@ -2,6 +2,7 @@ package dev.deal.embedding
 
 import android.content.Context
 import androidx.javascriptengine.*
+import dev.deal.embedding.FrozenRequest
 import org.json.*
 import java.io.File
 import java.security.MessageDigest
@@ -12,7 +13,7 @@ enum class WorkspaceOrigin { AI_SOURCE, CATALOGUE, SAVED_SOURCE }
 class GenerationRejected(val attempts: Int, val reason: Reason, val diagnostics: String) : IllegalStateException("Generation rejected ($reason, attempts=$attempts): ${diagnostics.take(4000)}") {
     enum class Reason { ATTEMPT_LIMIT }
 }
-internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE) : AutoCloseable {
+internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, internal val frozen: FrozenRequest? = null) : AutoCloseable {
     internal var consumed = false
     override fun close() { if (!consumed) StagingReclamation.remove(context,output.parentFile) }
 }
@@ -30,7 +31,7 @@ internal fun catalogRevision(config: RuntimeConfig): String = MessageDigest.getI
 
 /** Transport/compiler mechanisms for the sole compiled DEAL generation entry. No retries or composition policy. */
 internal class ExperienceGenerator(private val context: Context, private val config: RuntimeConfig, private val engine: JavaScriptSandbox, private val capabilityHost: dev.deal.embedding.capabilities.CapabilityHost) {
-    fun generate(intent: String, disclosedContext: String, model: ModelClient, cancellation: GenerationCancellation, progress: (String) -> Unit, log: EmbeddingLog = EmbeddingLog(context, config.execution), contextId: String = UUID.randomUUID().toString(), contextSchema: JSONObject = WireType("record").json()): CheckedCandidate {
+    fun generate(intent: String, disclosedContext: String, model: ModelClient, cancellation: GenerationCancellation, progress: (String) -> Unit, log: EmbeddingLog = EmbeddingLog(context, config.execution), contextId: String = UUID.randomUUID().toString(), contextSchema: JSONObject = WireType("record").json(), request: FrozenRequest? = null): CheckedCandidate {
         require(intent.isNotBlank())
         val revision=catalogRevision(config)
         val checked=CandidateChecks(context,config,engine,log)
@@ -56,7 +57,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
                     if(id.isEmpty())throw GenerationRejected(result.getInt("attempts"),GenerationRejected.Reason.ATTEMPT_LIMIT,result.getString("diagnostics"))
                     val candidate=checked.take(id)
                     log.event("request","completed",candidate=id)
-                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE).also{accepted=it}
+                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request).also{accepted=it}
                 }
                 val requests=JSONArray(program.evaluateString("dealCapabilities.take()"))
                 for(i in 0 until requests.length()){

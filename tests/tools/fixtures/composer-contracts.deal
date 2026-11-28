@@ -1196,7 +1196,7 @@ export async function clockNeedSource(): Promise<string> {
   let registry: bindings.Registry = bindings.create([]);
   let choices: constructionSelection.Choice[] = [{need:"remaining",alternative:"real_remaining",status:"selected",reason:""},{need:"focus",alternative:"clock_focus",status:"selected",reason:""}];
   // The scalar read part of this composition publishes the live need as a derived number.
-  let readBuilt: scalar.Built = {fields:[{name:"remaining",type:"number",role:"derived",dependencies:[],initial:"null",owner:"parts"}],updates:[],effects:[],declarations:"",helpers:"",view:"",computations:[{instance:"parts",field:"remaining",value:"1.0",ready:"true",reason:"\"Unavailable\"",dependencies:[]}],covers:["remaining"],invalidations:[]};
+  let readBuilt: scalar.Built = {fields:[{name:"remaining",type:"number",role:"derived",dependencies:[],initial:"null",owner:"parts"}],updates:[],effects:[],declarations:"",helpers:"",view:"",computations:[{instance:"parts",field:"remaining",value:"1.0",ready:"true",reason:"\"Unavailable\"",dependencies:[]}],covers:["remaining"],invalidations:[],deadlines:[]};
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,readBuilt,clockConfig());
   insist(s.contains(built.instance.fragment.covers,"focus"),"The countdown sized by an issued live need was not built");
   // The live publication is the source of the need's own identifier, over the scalar read field.

@@ -389,7 +389,10 @@ def main():
     # items; its view keeps the located sequence comparison and consumes the declared number payload.
     scalar = (ROOT / "core/scalar-read.deal").read_text()
     assert ',value:state."+prefix+"sequence,onClick:action app."+start+" {sequence: payload})' in scalar, scalar
-    assert 'ui.Text(text:state."+prefix+"text_display)' in scalar and 'ui.Text(text:state."+prefix+"status)' in scalar, scalar
+    assert 'ui.Text(text:state."+prefix+"text_display)' in scalar and 'ui.Text(text:state."+prefix+"notice_display)' in scalar, scalar
+    # The published status text is the derived notice, so retained evidence past its window says so
+    # instead of repeating the message the reply carried.
+    assert 'Provider evidence expired; load again' in scalar, scalar
     assert 'onClick:action app."+start+" {sequence:state.' not in scalar
     emitted = ROOT / "build/v08-cutover/emitted/scalar-read"
     assert (emitted / "generation.sha256").exists(), "the scalar-read pair is missing; run the cutover test first"

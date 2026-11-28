@@ -725,7 +725,10 @@ async function run(mode){
      // The scalar-read emitter's Load button carries the current sequence and consumes the number payload.
      assert(asks.length>0&&asks[0].input.includes('COMPILER PROVIDER DECLARATIONS\n// host/probe\nexport function read(): Promise<number>;'),'the planning prompt carries the declared provider declaration');
      assert(acceptedSource.dealui.includes('ui.Button(text: "Load Scalar", value: state.f_parts_scalar_0_sequence, onClick: action app.f_parts_Load_scalar_0 {sequence: payload})'),acceptedSource.dealui);
-     assert(acceptedSource.dealui.includes('ui.Text(text: state.f_parts_scalar_0_status)'),acceptedSource.dealui);
+     assert(acceptedSource.dealui.includes('ui.Text(text: state.f_parts_scalar_0_notice_display)'),acceptedSource.dealui);
+     // The status text is a derived value that states expired evidence instead of the reply's message, so
+     // the result it accompanies is displayed stale and never reported as current.
+     assert(acceptedSource.deal.includes('export function f_parts_notice_scalar_0(state: AppState): string')&&acceptedSource.deal.includes('Provider evidence expired; load again'),acceptedSource.deal);
      assert(/export class f_parts_Load_scalar_0 \{\n  sequence: number;\n\}/.test(acceptedSource.deal),acceptedSource.deal);}
     if(mode==='provider-text'){
      // Both provider parts of the owner compose into one instance: the live read's Load control and the

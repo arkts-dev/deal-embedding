@@ -24,11 +24,11 @@ internal interface CapabilitySession : AutoCloseable {
 }
 
 internal interface CapabilityHost {
-    fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String = "supplied"): CapabilitySession
+    fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String = "supplied", request: dev.deal.embedding.FrozenRequest? = null): CapabilitySession
 }
 
 /** Discovery and grants are shared; each isolate owns an independent request/reply session. */
-internal class CapabilityRegistry(private val context: Context, private val discovery: CapabilityDiscovery, local: List<NativeCapabilities>, private val limits: ExecutionLimits) : CapabilityHost, AutoCloseable {
+internal class CapabilityRegistry(private val context: Context, private val discovery: CapabilityDiscovery, local: List<NativeCapabilities>, private val limits: ExecutionLimits, private val authority: RequestAuthority? = null) : CapabilityHost, AutoCloseable {
     private val log = dev.deal.embedding.EmbeddingLog(context, limits)
     private data class Provider(val contract: CapabilityContract, val local: NativeCapabilities? = null, val endpoint: CapabilityDiscovery.Endpoint? = null, val classes: Map<String, String> = emptyMap())
     private val locals = local.toList()
@@ -82,17 +82,27 @@ internal class CapabilityRegistry(private val context: Context, private val disc
         confirmations[module + "/" + function + "#" + arguments.toString()] = Confirmation(module, function, arguments.toString(), status, epoch(module))
     }
     /** The facts of one Session: classification of every accepted function, live confirmation statuses,
-     * the Experience origin and the frozen-request determination. Generation issues no determination,
-     * so the published flag is false and a mutation needs the host confirmation. */
-    private fun facts(origin: String): CapabilityFacts {
+     * the Experience origin and the frozen-request determination. The determination is the one exact
+     * mutation target the host bound to the request this Experience consumed, issued once per Session
+     * from the consumed request and the accepted contracts: nothing here mints authority from a model
+     * quote, a title or the source, and an Experience without a frozen request publishes none, so a
+     * mutation it makes needs the host confirmation. */
+    private fun facts(origin: String, determination: String): CapabilityFacts {
         val classes = acceptedClasses(providers.values.map { it.contract to it.classes })
         val confirmation = mutableMapOf<String, String>()
         for ((key, approval) in confirmations) { confirmation[key] = approval.status(epoch(approval.module)) }
-        return CapabilityFacts(classes, confirmation, origin, false, "")
+        return CapabilityFacts(classes, confirmation, origin, determination.isNotEmpty(), determination)
     }
-    @Synchronized override fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String): CapabilitySession {
+    /** The exact mutation targets the accepted contracts disclose, keyed `module/function`. */
+    private fun disclosedTargets(): Set<String> {
+        val targets = mutableSetOf<String>()
+        for (provider in providers.values) { for (function in provider.contract.functions) { targets.add(provider.contract.module + "/" + function.name) } }
+        return targets
+    }
+    @Synchronized override fun openSession(log: dev.deal.embedding.EmbeddingLog, origin: String, request: dev.deal.embedding.FrozenRequest?): CapabilitySession {
         check(!closed) { "Capability registry is closed" }
-        return Session(log, origin).also { sessions.add(it) }
+        val determination = requestDetermination(origin, request, authority, disclosedTargets())
+        return Session(log, origin, determination, request).also { sessions.add(it) }
     }
     /** One explicit trusted read through the same grant/provider/schema boundary as UI calls.
      * The caller selects disclosed data; this method adds no model or write authority. */
@@ -112,13 +122,13 @@ internal class CapabilityRegistry(private val context: Context, private val disc
     private fun cancelRemote(item: Pending) { io.execute { try { item.provider.endpoint?.remote?.cancel(item.key); log.event("transport", "cancelled", operation = item.key, target = item.provider.contract.module) } catch (_: Exception) { log.event("transport", "failed", operation = item.key, code = "CANCEL_FAILED") } } }
 
     /** Session operations and callbacks serialize; permission queries read trusted isolate epochs. */
-    private inner class Session(private val log: dev.deal.embedding.EmbeddingLog, private val origin: String) : CapabilitySession {
+    private inner class Session(private val log: dev.deal.embedding.EmbeddingLog, private val origin: String, private val determination: String, private val request: dev.deal.embedding.FrozenRequest?) : CapabilitySession {
         // The Session clock period. A suspend and a resume each advance it, so a relative expiry an
         // invocation captured under the previous period is never re-trusted by a later matched reading.
         private var trustPeriod = 0L
         override fun periodChanged() { synchronized(this@CapabilityRegistry) { trustPeriod++ } }
         override val identity = UUID.randomUUID().toString()
-        private val calls = CapabilityCall { facts(origin) }
+        private val calls = CapabilityCall({ facts(origin, determination) }, { target, arguments -> requestSnapshotDetermined(origin, request, authority, target, arguments) })
         private val pending = mutableMapOf<Int, Pending>()
         private val replies = mutableListOf<JSONObject>()
         private var nextId = 1L
@@ -262,7 +272,7 @@ internal class CapabilityRegistry(private val context: Context, private val disc
             // the one fact set the host dispatch boundary also decides with; they are never derived a
             // second way. An approval under another grant epoch is published as stale so no consumer
             // reads a confirmation that no longer correlates with the live permission.
-            val facts = facts(origin)
+            val facts = facts(origin, determination)
             val classification = JSONObject()
             for ((key, value) in facts.classification) { classification.put(key, value) }
             val confirmation = JSONObject()

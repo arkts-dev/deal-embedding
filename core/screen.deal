@@ -29,6 +29,10 @@ export class Driver { need: string; sample: string; tick: string; start: string;
 // field compiled admission reads. It is assembly metadata, never emitted source and never
 // model-supplied.
 export class Activation { carrier: string; action: string; field: string; }
+// Compiler-issued deadline metadata of an instance that owns its own provider result: the recorded
+// instant field and the unexpired prerequisite the independently scheduled expiry transition commits.
+// Assembly issues it, generated source never contains it and no model string can add one.
+export class Deadline { expires: string; expired: string; }
 // One provider attempt a provider-bearing instance dispatches: the issued operation whose own record is the
 // invocation record, the owner action that starts or answers the attempt, the phase admission records for
 // it, and the owner fields composition writes it from and settles it with. `select`/`value` name the action
@@ -37,7 +41,7 @@ export class Activation { carrier: string; action: string; field: string; }
 // the instance field a completion settles with; `instant` names the action field carrying the reply instant.
 // These are issued identities, never model strings, and only composer-emitted code evaluates them.
 export class Dispatch { action: string; operation: string; phase: string; select: string; value: string; attempt: string; outcome: string; instant: string; }
-export class Instance { id: string; kind: string; origin: string; parameters: Record<string, unknown>; fragment: Fragment; bodies: Record<string, string>; position?: string; definition?: Definition; drivers?: Driver[]; readings?: string[]; activations?: Activation[]; dispatches?: Dispatch[]; }
+export class Instance { id: string; kind: string; origin: string; parameters: Record<string, unknown>; fragment: Fragment; bodies: Record<string, string>; position?: string; definition?: Definition; drivers?: Driver[]; readings?: string[]; activations?: Activation[]; dispatches?: Dispatch[]; deadlines?: Deadline[]; }
 export class Screen { title: string; target: string; layout: Layout; slots: Slot[]; instances: Instance[]; }
 export class ActionBinding { module: string; function: string; arguments: Record<string, string>; }
 export class DescriptorInput { sourceId: string; label: string; initial: string; }
@@ -53,7 +57,7 @@ class WireFragment { declarations:string; fields:Field[]; updates:Handler[]; eff
 // The private clock driver and reading carrier an issued instance may carry are compiler metadata:
 // they are optional on a supplied composition and are re-derived by admission for a fresh candidate.
 class WireDriver { need:string; sample:string; tick:string; start:string; pause:string; reset:string; resume:string; request:string; running:string; restore:string; epoch:string; trust:string; intervalMs:number; }
-class WireInstance { id:string; kind:string; origin:string; parameters:Record<string, unknown>; fragment:WireFragment; bodies:Record<string, unknown>; position?:string; definition?:WireDefinition; drivers?:WireDriver[]; readings?:string[]; dispatches?:Dispatch[]; }
+class WireInstance { id:string; kind:string; origin:string; parameters:Record<string, unknown>; fragment:WireFragment; bodies:Record<string, unknown>; position?:string; definition?:WireDefinition; drivers?:WireDriver[]; readings?:string[]; dispatches?:Dispatch[]; deadlines?:Deadline[]; }
 class WireSlot { id:string; need:string; reads:string[]; writes:string[]; event?:string; trigger?:string; action?:string; provider:boolean; allowedKinds:string[]; valueType?:string; status:string; instance:string|null; reason:string; }
 class WireScreen { title:string; target:string; layout:WireLayout; slots:WireSlot[]; instances:WireInstance[]; }
 class WireDefinitionField { name:string; type:string; role:string; initial:string; }
@@ -269,6 +273,13 @@ function instance(value: WireInstance, needIds: string[], catalogue: string[], i
     entry.drivers = drivers;
   }
   if (Object.hasOwn(value,"readings")) { entry.readings = s.stringArray(value.readings as string[]); }
+  // The deadline pair an instance records for its own provider result is compiler metadata: both
+  // identities are read as issued field names, so a decoded composition keeps them unchanged.
+  if (Object.hasOwn(value,"deadlines")) {
+    let deadlines: Deadline[] = [];
+    for (let raw of value.deadlines as Deadline[]) { deadlines[deadlines.length] = {expires:s.identifier(raw.expires),expired:s.identifier(raw.expired)}; }
+    entry.deadlines = deadlines;
+  }
   // The issued operations a provider-bearing instance dispatches are carried metadata: a renamed,
   // duplicated or dropped one would leave its attempts admitted against a record composition never
   // exposes. One record per owner action, and only the start or completion kind its expressions declare.
@@ -323,6 +334,11 @@ function wireInstance(value: Instance): WireInstance {
     entry.drivers = drivers;
   }
   if (Object.hasOwn(value,"readings")) { entry.readings = value.readings as string[]; }
+  if (Object.hasOwn(value,"deadlines")) {
+    let deadlines: Deadline[] = [];
+    for (let deadline of value.deadlines as Deadline[]) { deadlines[deadlines.length] = {expires:deadline.expires,expired:deadline.expired}; }
+    entry.deadlines = deadlines;
+  }
   // A linked operation survives the round trip: the record a structural edit carries must keep the issued
   // operations its attempts are admitted against, or the emitted admission would read resources assembly
   // never exposed.

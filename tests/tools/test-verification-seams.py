@@ -259,6 +259,24 @@ SEAMS = [
      'new': 'if (false) { fail(id, refusal.code, refusal.reason); return@synchronized }',
      'expect': 'the send admission guards dispatch in Session.receive',
      'command': ['python3', 'tests/tools/test-capability-boundary.py']},
+    # The determination's one producer: the registry issues the Session's frozen-request determination from
+    # the request the Experience consumed and the accepted contracts' own targets. A registry that published
+    # a constant false is the defect this replaces - every request-disclosed mutation would need a
+    # confirmation the contract does not require - so dropping the issued determination must fail the item
+    # that drives the boundary.
+    {'id': 'request-determination', 'family': 'mutation-authority', 'path': 'android/src/capabilities/CapabilityRegistry.kt',
+     'old': 'val determination = requestDetermination(origin, request, authority, disclosedTargets())',
+     'new': 'val determination = ""',
+     'expect': 'the Session issues its frozen-request determination from the consumed request',
+     'command': ['python3', 'tests/tools/test-capability-boundary.py']},
+    # The determination binds the validated argument snapshot as well as the target: the boundary asks the
+    # host surface for the exact snapshot the call will send, so a determination that admitted every payload
+    # of the target it names is the defect this control observes.
+    {'id': 'request-snapshot', 'family': 'mutation-authority', 'path': 'android/src/capabilities/CapabilityCall.kt',
+     'old': 'return authority.authorizes(request, target, argumentsJson)',
+     'new': 'return target.isNotEmpty()',
+     'expect': 'the determination binds the validated argument snapshot',
+     'command': ['python3', 'tests/tools/test-capability-boundary.py']},
     # The classification's one derivation site: the registry states every accepted function's class from
     # the accepted provider disclosures - a local registration's class map or a discovered provider's
     # published class payload. Deriving it from the local registrations alone is the cycle-2 defect that
