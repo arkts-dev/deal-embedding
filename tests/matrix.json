@@ -260,19 +260,27 @@
       "id": "target-deterministic",
       "family": "target-transport",
       "owner": "host-protocol-discovery-observation",
-      "requirement": "A frozen screen/chat/card compile-input target is required and out-of-set or absent targets reject with ADMISSION_TARGET before activation.",
+      "requirement": "The host issues exactly one screen/chat/card presentation target with no default of either carrier, so an absent, blank or out-of-set host configuration rejects with ADMISSION_TARGET before any registry, generation, compilation or mount, and every in-repo host call site names its target; a frozen screen/chat/card compile-input target is required and out-of-set or absent targets reject with ADMISSION_TARGET before activation.",
       "status": "covered",
-      "test": "bash tests/tools/test-renderer-rules.sh python3 tests/tools/test-composer.py",
+      "test": "bash tests/tools/test-renderer-rules.sh python3 tests/tools/test-composer.py python3 tests/tools/test-admission-policy.py",
       "sources": [
-        "tests/tools/fixtures/RendererRulesTest.kt"
+        "tests/tools/fixtures/RendererRulesTest.kt",
+        "tests/tools/fixtures/HostTargetConfigTest.kt"
       ],
-      "evidence": "The compiled CompileInput target validator accepts exactly screen/chat/card and resolves an absent or out-of-set value to null; ingress admission rejects an out-of-set or absent target with ADMISSION_TARGET, and the composer path refuses an absent target with ADMISSION_TARGET before writing a manifest and records each issued target when it composes.",
+      "evidence": "The production host configuration has no default target: the packaged classes refuse an absent, blank and out-of-set target with a located ADMISSION_TARGET before any protocol, registry, provider or workspace exists, carry screen/chat/card unchanged and keep it across a copy. The compiled CompileInput target validator accepts exactly screen/chat/card and resolves an absent or out-of-set value to null; ingress admission rejects an out-of-set or absent target with ADMISSION_TARGET, and the composer path refuses an absent target with ADMISSION_TARGET before writing a manifest and records each issued target when it composes. The source item pins that no carrier restates a screen default and that every in-repo host call site names its target.",
       "asserts": [
         "ADMISSION_TARGET",
         "a rejected compile input writes no manifest",
         "manifest['target']==target",
         "CompileInput.target(\"print\") == null",
-        "CompileInput.target(null) == null"
+        "CompileInput.target(null) == null",
+        "an absent host target must be named in its refusal",
+        "an out-of-set host target must be named in its refusal",
+        "EmbeddingConfig(\"host-target-$target\", gateway, target = target).target == target",
+        "ADMISSION_TARGET: the host must issue the presentation target screen|chat|card",
+        "'val target: String = \"screen\"'",
+        "'target=config.hostTarget'",
+        "every in-repo host call site must name its presentation target"
       ]
     },
     {
@@ -281,7 +289,7 @@
       "owner": "host-protocol-discovery-observation",
       "requirement": "The public generate/load/check/mount/edit/save/cold-restore path carries the private target and no promotion or legacy record mounts.",
       "status": "device",
-      "blocker": "Production generate/load/check/mount/edit/save/cold-restore target transport is exercised only by tests/android/TargetTransportChecks.kt on a serialized device. The deterministic lane proves the frozen compile-input target, accepts screen/chat/card through the composer fixture, and rejects print and absent targets with ADMISSION_TARGET in ingress admission (tests/tools/fixtures/RendererRulesTest.kt:284-285); the production manifest writer and the mounted transport remain device-only."
+      "blocker": "Production generate/load/check/mount/edit/save/cold-restore target transport is exercised only by tests/android/TargetTransportChecks.kt on a serialized device, which also observes the omitted-target configuration refused before registration. The deterministic lane proves the host configuration has no default target and refuses an absent, blank or out-of-set one from the packaged classes, the frozen compile-input target, accepts screen/chat/card through the composer fixture, and rejects print and absent targets with ADMISSION_TARGET in ingress admission (tests/tools/fixtures/RendererRulesTest.kt:284-285); the production manifest writer and the mounted transport remain device-only."
     },
     {
       "id": "typed-values",

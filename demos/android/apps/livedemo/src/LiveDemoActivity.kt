@@ -58,7 +58,7 @@ class LiveDemoActivity : ComponentActivity() {
                         facts = picnicFacts, storageName = store, title = "Your picnic", hooks = runHooks,
                         protocolFactory = { context ->
                             Embedding.open(context, EmbeddingConfig(store, GenerationBuild.gateway(),
-                                checkNotNull(AssistanceBuild.discoveryGateway()) { "Build with cloud discovery enabled" }, retainState = true))
+                                checkNotNull(AssistanceBuild.discoveryGateway()) { "Build with cloud discovery enabled" }, retainState = true, target = "screen"))
                                 .also { it.capture(true) } // Inspect retains real model input/output for this disclosed demo note.
                         },
                     ) {

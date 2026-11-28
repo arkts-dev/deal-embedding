@@ -23,7 +23,7 @@ class CutoverPreviewActivity : ComponentActivity() {
         require(name.matches(Regex("[a-z]+")))
         worker.execute {
             try {
-                val protocol=Embedding.open(this,EmbeddingConfig("v08-visual-"+java.util.UUID.randomUUID(),GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture")))
+                val protocol=Embedding.open(this,EmbeddingConfig("v08-visual-"+java.util.UUID.randomUUID(),GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),target="screen"))
                 api=protocol
                 val directory=File(filesDir,"scenario-results")
                 val candidate=protocol.load("Fresh $name",if(name=="target")targetTransportSource() else Source(File(directory,"$name.deal").readText(),File(directory,"$name.dealui").readText()))

@@ -7,7 +7,7 @@ import dev.deal.embedding.*
 import dev.deal.embedding.discovery.*
 
 fun assistanceProtocol(context: Context, storageName: String = "assistance"): ApplicationProtocol {
-    return Embedding.open(context, EmbeddingConfig(storageName, AssistanceBuild.gateway(), AssistanceBuild.discoveryGateway(), retainState = true),
+    return Embedding.open(context, EmbeddingConfig(storageName, AssistanceBuild.gateway(), AssistanceBuild.discoveryGateway(), retainState = true, target = "screen"),
         trustProvider = { uid -> uid != context.applicationInfo.uid && Connections.trusted(context, uid) })
 }
 

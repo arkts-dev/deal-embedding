@@ -25,7 +25,7 @@ class CutoverInstrumentation : Instrumentation() {
         val result=Bundle()
         try {
             if(installedProvidersOnly) {
-                Embedding.open(targetContext,EmbeddingConfig("diagnostic-provider-preflight",GenerationGatewayConfig(scenarioGateway,"cerebras")),trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{targetContext.packageManager.getApplicationInfo(it,0).uid==uid}}).use { api ->
+                Embedding.open(targetContext,EmbeddingConfig("diagnostic-provider-preflight",GenerationGatewayConfig(scenarioGateway,"cerebras"),target="screen"),trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{targetContext.packageManager.getApplicationInfo(it,0).uid==uid}}).use { api ->
                     val modules=api.refresh().map{it.module}.toSet()
                     result.putString("modules",JSONArray(modules.toList()).toString())
                     check(modules.containsAll(setOf("host/trip","host/pizza","host/rental"))){"Required installed providers not discovered: $modules"}
@@ -59,7 +59,7 @@ class CutoverInstrumentation : Instrumentation() {
                     plan.getJSONArray("needs").getJSONObject(0).getJSONObject("spec").put("format","money").put("unit","EUR cents")
                 }
                 if(mode=="mixed" || mode=="partial" || mode=="syntax-recovery" || mode=="gap-reader")plan.getJSONArray("needs").put(JSONObject().put("id","extra").put("type","other").put("words","Retain extra editable text").put("reads",JSONArray(if(mode=="gap-reader")listOf("calculate") else emptyList<String>())).put("spec",JSONObject()))
-                val config=EmbeddingConfig("v08-construction-$mode",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),inference=InferenceProvider { request,cancellation ->
+                val config=EmbeddingConfig("v08-construction-$mode",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),target="screen",inference=InferenceProvider { request,cancellation ->
                     cancellation.check();stages.add(request.stage);check(request.operation.isNotBlank())
                     when(request.stage) {
                         "planning"->{check(request.diagnostics.isBlank()){"$mode planning: ${request.diagnostics}"};plan.toString()}
@@ -121,7 +121,7 @@ class CutoverInstrumentation : Instrumentation() {
                 mapOf("read" to { args:JSONArray->providerCalls++;check(!failProvider){"Fixture read failure"};if(providerMode=="scalar-argument")args.getDouble(0)*2 else 42 },
                       "write" to { _:JSONArray->providerCalls++;true }), mapOf("read" to "read","write" to "mutating"))
             val providerStages=mutableListOf<String>()
-            val providerConfig=EmbeddingConfig("v08-provider-fixture",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),inference=InferenceProvider { request,_->
+            val providerConfig=EmbeddingConfig("v08-provider-fixture",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),target="screen",inference=InferenceProvider { request,_->
                 providerStages.add(request.stage)
                 when(request.stage) {
                     "planning"->if(providerMode=="scalar-argument")"""{"title":"Scalar argument","inputs":[{"id":"value","label":"Value","kind":"count","measure":"count","value":21,"min":0,"max":100}],"constants":[],"requirements":[],"needs":[{"id":"read","type":"live","words":"Read actual result for value","reads":["value"],"spec":{"label":"Scalar","measure":"number","unit":"","query":"host/probe.read"}},{"id":"double","type":"figure","words":"Double result","reads":["read"],"spec":{"label":"Doubled","format":"plain","unit":"","formula":"read*2","example":{"inputs":{"read":42},"result":84}}}],"questions":[]}""" else if(providerMode=="custom" || providerMode=="mutation")"""{"title":"Explicit provider","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"read","type":"other","words":"Explicitly load the provider value","reads":[],"spec":{}}],"questions":[]}""" else """{"title":"Scalar provider","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"read","type":"live","words":"Explicitly read the scalar value","reads":[],"spec":{"label":"Scalar","measure":"number","unit":"","query":"host/probe.read"}},{"id":"double","type":"figure","words":"Double the actual result","reads":["read"],"spec":{"label":"Doubled","format":"plain","unit":"","formula":"read*2","example":{"inputs":{"read":42},"result":84}}}],"questions":[]}"""
@@ -204,7 +204,7 @@ export function bridgeRestoredState(source: Record<string, unknown>): AppState {
             val graphicsView="""import * as app from "./experience"; import * as ui from "./platform.dealui-pack";
 // @ui-root
 export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200,shapes:state.shapes,onFrame:action app.Frame {delta:payload},onPointer:action app.Touch {pointer:payload}) }"""
-            Embedding.open(targetContext,EmbeddingConfig("v08-isolated-checks",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"))).use { api ->
+            Embedding.open(targetContext,EmbeddingConfig("v08-isolated-checks",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),target="screen")).use { api ->
                 val experience=api.load("Surface",Source(graphicsSource,graphicsView));val session=api.run(experience)
                 val initial=api.next(session,"").snapshot;check(initial.fault.isEmpty() && initial.tree.toString().contains("json"))
                 val frame=actions(initial.tree).first().first
@@ -232,7 +232,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
             }
             // Cold-start restoration is checked before persistence in a discarded,
             // fixed-clock isolate. The activation creates another fresh Session.
-            val restoreConfig=EmbeddingConfig("v08-preparation-restore",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),retainState=true)
+            val restoreConfig=EmbeddingConfig("v08-preparation-restore",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),retainState=true,target="screen")
             var savedId=""
             Embedding.open(targetContext,restoreConfig).use { api ->
                 val experience=api.load("Restoration",Source(graphicsSource,graphicsView));savedId=experience.id
@@ -260,7 +260,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
                 val retried=api.run(experience);check(api.next(retried,"").snapshot.tree.toString().contains("73"));api.close(retried);api.forget(experience)
             }
             var calls=0
-            val broken=EmbeddingConfig("v08-construction-failure",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),inference=InferenceProvider { _,_->calls++;throw IllegalStateException("fixture transport failure") })
+            val broken=EmbeddingConfig("v08-construction-failure",GenerationGatewayConfig("http://127.0.0.1:1/generate","fixture"),target="screen",inference=InferenceProvider { _,_->calls++;throw IllegalStateException("fixture transport failure") })
             Embedding.open(targetContext,broken).use { api ->val context=api.snapshot(WireType("record"),"{}");check(runCatching {api.generate(api.request("Failure","Preserve original failure",context))}.isFailure)}
             check(calls==1)
             result.putString("result","PASS: installed isolated handler checking, typed Surface execution/rejection/runaway, ordinary parts, catalogue, gaps, invalid drafts and operational failure")
@@ -279,7 +279,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
             val report=JSONObject().put("scenario",name);val start=android.os.SystemClock.elapsedRealtime()
             val checks=JSONArray();val failures=JSONArray();val limitations=JSONArray()
             try {
-                Embedding.open(targetContext,EmbeddingConfig("v08-scenario-"+name+"-"+java.util.UUID.randomUUID(),GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true),trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}}).use { api ->
+                Embedding.open(targetContext,EmbeddingConfig("v08-scenario-"+name+"-"+java.util.UUID.randomUUID(),GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}}).use { api ->
                     api.capture(true)
                     val discovered=api.refresh();report.put("discoveredModules",JSONArray(discovered.map{it.module}))
                     if(name!="budget" && discovered.isEmpty()) {

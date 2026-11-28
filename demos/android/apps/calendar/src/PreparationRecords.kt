@@ -15,7 +15,7 @@ object PreparationRecords {
         check(p.edit().putString("events", events.toString()).commit())
     }
     fun opportunityApi(context: Context, capabilities: List<dev.deal.embedding.capabilities.NativeCapabilities> = emptyList()): ApplicationProtocol {
-        return Embedding.open(context, EmbeddingConfig("preparation-opportunity", GenerationBuild.gateway(), dev.deal.shell.AssistanceBuild.discoveryGateway(), retainState = true), capabilities,
+        return Embedding.open(context, EmbeddingConfig("preparation-opportunity", GenerationBuild.gateway(), dev.deal.shell.AssistanceBuild.discoveryGateway(), retainState = true, target = "screen"), capabilities,
             trustProvider = { uid -> uid != context.applicationInfo.uid && dev.deal.shell.Connections.trusted(context,uid) })
     }
 }
