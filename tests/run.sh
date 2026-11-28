@@ -149,6 +149,10 @@ gate_sequence_policy() {
     node tests/tools/test-protocol.js
     python3 tests/tools/test-admission-policy.py
     python3 tests/tools/test-capability-boundary.py
+    # The saved-Experience record: the original request and the compiled compiler/pack/contract identity
+    # beside the saved source, the restored request that re-issues the host's determination after a cold
+    # reopen, and the incompatibility verdict that compiles and mounts nothing.
+    python3 tests/tools/test-saved-record.py
     # Typed provider failures across the local and Binder transport: the production failure decision is
     # compiled and executed, and the two Android-only call sites, the configured bound and the observed
     # outcome are pinned from production source.

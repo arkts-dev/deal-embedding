@@ -12,6 +12,9 @@ internal data class RuntimeConfig(val sourceName: String, var contracts: List<Ca
 internal data class ExperienceSource(val deal: String, val ui: String)
 internal data class SavedWorkspace(val id: String, val title: String, val origin: WorkspaceOrigin, val attempts: Int, val target: String?)
 
+/** A saved pair admitted for restore: the source bytes beside the original request they were consumed for. */
+internal class RestoredSource(val source: ExperienceSource, val request: FrozenRequest?)
+
 /** Issued metadata only; suppressed preparation isolates are discarded before retention. */
 internal class PreparedWorkspace(val token:String, val id:String, val title:String, val session:String, val candidate:CheckedCandidate, val trace:String, var persisted:Boolean=false)
 internal class LiveWorkspace internal constructor(val id: String, val title: String, internal val session: UiSession, internal val output: File, internal val source: ExperienceSource, val origin: WorkspaceOrigin, val attempts: Int)
@@ -39,11 +42,40 @@ internal class ExperienceRuntime(private val context: Context, private val capab
     /** The Experience origin is a Session fact compiled admission reads; it is never inferred from source. */
     private fun originName(origin: WorkspaceOrigin): String = when (origin) { WorkspaceOrigin.AI_SOURCE -> "generated"; WorkspaceOrigin.CATALOGUE -> "catalogue"; WorkspaceOrigin.SAVED_SOURCE -> "supplied" }
     /** Provenance is trusted host metadata, never an assertion from application source. */
-    fun check(source: ExperienceSource, origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, attempts: Int = 0): CheckedCandidate = guarded(live = false) {
+    fun check(source: ExperienceSource, origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, attempts: Int = 0, request: FrozenRequest? = null): CheckedCandidate = guarded(live = false) {
         val log = EmbeddingLog(context, config.execution)
         val identity = UUID.randomUUID().toString()
         log.event("route", "saved", candidate = identity)
-        CheckedCandidate(context,source, log.operation("check", candidate = identity) { child -> CandidateChecks(context,config,sandbox(),child).use { it.check(source) } }, catalogRevision(config), attempts, log, identity, origin)
+        val revision = catalogRevision(config)
+        val output = log.operation("check", candidate = identity) { child -> CandidateChecks(context,config,sandbox(),child).use { it.check(source) } }
+        CheckedCandidate(context,source, output, revision, attempts, log, identity, origin, request, savedIdentity(output, contractsIdentity(config.contracts)))
+    }
+    /**
+     * The shipped build's own identity, immutable per build: the compiler imports exactly one pack, so the
+     * pack versions and digests it records for a pair are the shipped pack's. The contract identity is
+     * read per restore, because accepted contracts change without a new build.
+     */
+    private val shippedPackIdentity: Pair<String, String> by lazy {
+        val text = context.assets.open("embedding/platform.dealui-pack").bufferedReader().use { it.readText() }
+        val pack = deal.ui.UiParser.parsePack(java.nio.file.Path.of("/embedding/platform.dealui-pack"), text)
+        pack.version() to pack.digest()
+    }
+    private fun shippedIdentity(): SavedIdentity = shippedPackIdentity.let { (version, digest) ->
+        SavedIdentity(version, digest, listOf(version), listOf(digest), contractsIdentity(config.contracts))
+    }
+    /**
+     * Restore a saved Experience: the recorded compiler, pack and contract identity is compared with the
+     * shipped build before the saved bytes are decoded, compiled or mounted. A mismatch is reported and
+     * nothing is compiled, mounted, rewritten or migrated; the record and its source stay as they are.
+     */
+    internal fun restoreSaved(id: String): RestoredSource {
+        val record = storage.record(id) ?: throw ProtocolFailure("INCOMPATIBLE_SOURCE",
+            "Saved source is incompatible: the record carries no compiler, pack and contract identity")
+        record.incompatibility(shippedIdentity())?.let { reason ->
+            throw ProtocolFailure("INCOMPATIBLE_SOURCE", "Saved source is incompatible: $reason")
+        }
+        val source = storage.source(id) ?: throw ProtocolFailure("INVALID_HANDLE", "Saved source missing")
+        return RestoredSource(source, record.request?.frozen())
     }
     fun savedWorkspaces(): List<SavedWorkspace> = storage.savedWorkspaces()
     fun forgetWorkspace(id: String) { closeWorkspace(id); storage.forgetWorkspace(id); ExperienceScopedStorage.forget(context, config.storageName, id); EmbeddingLog(context, config.execution).event("storage", "deleted", workspace = id) }
@@ -58,7 +90,8 @@ internal class ExperienceRuntime(private val context: Context, private val capab
     internal fun persistPrepared(token:String) {
         val store=prepared[token] ?: throw ProtocolFailure("INVALID_HANDLE","Unknown prepared store")
         val candidate=store.candidate
-        storage.saveWorkspace(store.id,store.title,candidate.source,candidate.origin,candidate.attempts,config.target)
+        storage.saveWorkspace(store.id,store.title,candidate.source,candidate.origin,candidate.attempts,config.target,
+            SavedRecord(candidate.frozen?.let(SavedRequest::of), candidate.compiled))
         store.persisted=true
     }
     internal fun activatePrepared(token:String):Pair<LiveWorkspace,JSONObject> {

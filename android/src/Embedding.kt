@@ -83,7 +83,8 @@ class Embedding internal constructor(private val context: Context, internal val 
         state.cancellation.check()
         val frozen=config.copy(contracts=state.contracts)
         val engine=synchronized(this){check(!stopped);runtime.sandbox()}
-        val candidate=ExperienceGenerator(context,frozen,engine,registry).generate(state.intent,contextJson(state.context),model,state.cancellation,{},state.log,state.context.id,contextSchema(state.context).json(),FrozenRequest(state.title,state.intent,contextJson(state.context)))
+        val contextBytes=contextJson(state.context);val schema=contextSchema(state.context).json()
+        val candidate=ExperienceGenerator(context,frozen,engine,registry).generate(state.intent,contextBytes,model,state.cancellation,{},state.log,state.context.id,schema,FrozenRequest(state.title,state.intent,contextBytes,schema.toString()))
         try { return synchronized(this){state.cancellation.check();check(!stopped);issue(state.title,candidate)} }catch(e:Throwable){runCatching{candidate.close()}.onFailure{e.addSuppressed(it)};throw e}
     }
     @Synchronized fun cancel(request:GenerationRequest){(requests[request.id] ?: error("Invalid request")).cancellation.cancel()}
@@ -110,8 +111,10 @@ class Embedding internal constructor(private val context: Context, internal val 
         val candidate=candidates[e.id] ?: run {
             val saved=runtime.savedWorkspaces().firstOrNull{it.id==e.id} ?: throw ProtocolFailure("INVALID_HANDLE","Saved Experience missing")
             if(saved.target != config.target)throw ProtocolFailure("ADMISSION_TARGET","Saved target is missing or differs from host configuration")
-            val source=ExperienceStorage(context,config.storageName).source(e.id) ?: throw ProtocolFailure("INVALID_HANDLE","Saved source missing")
-            runtime.check(source,saved.origin,saved.attempts).also{candidates[e.id]=it}
+            // The recorded identity is compared, and the original request restored, before the saved
+            // bytes are decided on: an incompatible pair is reported without being compiled or mounted.
+            val restored=runtime.restoreSaved(e.id)
+            runtime.check(restored.source,saved.origin,saved.attempts,restored.request).also{candidates[e.id]=it}
         }
         val store=runtime.prepareWorkspace(e.id,e.title,candidate,session)
         preparedStarts[store.token]=e.id to session

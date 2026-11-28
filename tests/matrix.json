@@ -1709,6 +1709,28 @@
       ]
     },
     {
+      "id": "persistence-record",
+      "family": "persistence-graph",
+      "owner": "execution-provider-workflows-and-persistence",
+      "requirement": "The record beside a saved source carries the original request (title, intent, context schema and value JSON) and the compiler, pack and contract identities the pair was compiled under; a cold reopen restores that request so the host's request-disclosed mutation is determined again with no confirmation surface, and a recorded identity the shipped build does not match is reported incompatible before the saved bytes are decoded, compiled or mounted, with the record left unchanged.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-saved-record.py",
+      "sources": [
+        "tests/tools/fixtures/SavedRecordTest.kt"
+      ],
+      "evidence": "The production record unit is compiled and executed with its fixture: a record round-trips the original request title, intent, context schema and context value JSON byte-for-byte beside the identity its admission manifest recorded; the restored request publishes the host's own determination of the request-disclosed target and validated argument snapshot, and the production send boundary admits that mutation with no confirmation surface configured while a record without the original request publishes none and admits nothing; and each changed pack version, pack digest, compiler pack version, compiler pack digest and contract identity is reported incompatible without rewriting or migrating the record. The Android-only call sites are pinned from production source: the record is written beside the source pair on every save, the restore path compares the recorded identity with the shipped pack and the accepted contracts before it decodes the saved bytes, the run path passes the restored request into the checked candidate, and the frozen request carries its context schema. The stored-source compatibility verdict is the owning item of the saved-identity seam control.",
+      "asserts": [
+        "an unambiguous request-disclosed mutation did not admit without a confirmation surface",
+        "a record without the original request admitted a request-disclosed mutation",
+        "the saved record changed the context value JSON: ",
+        "the restored request issued no determination: ",
+        "a stored pack digest was not reported incompatible: ",
+        "a record with no identity was read as compatible",
+        "the saved record lost its compiled identity",
+        "the saved bytes are read before the identity is compared"
+      ]
+    },
+    {
       "id": "read-authority",
       "family": "read-authority",
       "owner": "execution-provider-workflows-and-persistence",

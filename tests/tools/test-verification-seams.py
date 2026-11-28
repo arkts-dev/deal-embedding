@@ -394,6 +394,16 @@ SEAMS = [
      'new': 'if (pending[id] !== item || ended || closed) { log.event("transport", "discarded", operation = item.key, code = "STALE_CALLBACK"); return@synchronized }\n                    // The provider answered its own call',
      'expect': 'both terminal callbacks correlate their reply with the originating invocation',
      'command': ['python3', 'tests/tools/test-provider-failures.py']},
+    # The saved source's compatibility verdict: a recorded pack digest the shipped build does not match
+    # must be reported before the saved bytes are compiled or mounted, so a comparison that always
+    # passes is the defect this control reintroduces - the restored record is compiled against a
+    # vocabulary it was not compiled under. `expect` keeps a rebound anchor from passing on an unrelated
+    # assertion.
+    {'id': 'saved-identity', 'family': 'persistence-graph', 'path': 'android/src/storage/SavedRecord.kt',
+     'old': '        identity.packDigest != shipped.packDigest -> "saved source pack digest differs from the shipped pack"',
+     'new': '        false -> "saved source pack digest differs from the shipped pack"',
+     'expect': 'a stored pack digest was not reported incompatible',
+     'command': ['python3', 'tests/tools/test-saved-record.py']},
     # The provider lane: a handler queued on the bounded background lane is what keeps a blocking provider
     # off its own UI thread and off the admitting thread. Running the handler inline on the admitting thread
     # - the defect this replaces - is what the control reintroduces.

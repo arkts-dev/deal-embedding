@@ -13,20 +13,11 @@ enum class WorkspaceOrigin { AI_SOURCE, CATALOGUE, SAVED_SOURCE }
 class GenerationRejected(val attempts: Int, val reason: Reason, val diagnostics: String) : IllegalStateException("Generation rejected ($reason, attempts=$attempts): ${diagnostics.take(4000)}") {
     enum class Reason { ATTEMPT_LIMIT }
 }
-internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, internal val frozen: FrozenRequest? = null) : AutoCloseable {
+internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, internal val frozen: FrozenRequest? = null, internal val compiled: SavedIdentity) : AutoCloseable {
     internal var consumed = false
     override fun close() { if (!consumed) StagingReclamation.remove(context,output.parentFile) }
 }
-internal fun canonicalCatalog(config: RuntimeConfig): String {
-    fun encode(value: Any?): String = when(value) {
-        is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { key -> JSONObject.quote(key)+":"+encode(value.get(key)) }
-        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { encode(value.get(it)) }
-        null, JSONObject.NULL -> "null"
-        is String -> JSONObject.quote(value)
-        else -> value.toString()
-    }
-    return encode(JSONArray(config.contracts.map { it.json() }))
-}
+internal fun canonicalCatalog(config: RuntimeConfig): String = canonicalJson(JSONArray(config.contracts.map { it.json() }))
 internal fun catalogRevision(config: RuntimeConfig): String = MessageDigest.getInstance("SHA-256").digest(canonicalCatalog(config).toByteArray()).joinToString("") { "%02x".format(it) }
 
 /** Transport/compiler mechanisms for the sole compiled DEAL generation entry. No retries or composition policy. */
@@ -57,7 +48,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
                     if(id.isEmpty())throw GenerationRejected(result.getInt("attempts"),GenerationRejected.Reason.ATTEMPT_LIMIT,result.getString("diagnostics"))
                     val candidate=checked.take(id)
                     log.event("request","completed",candidate=id)
-                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request).also{accepted=it}
+                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request,savedIdentity(candidate.second, contractsIdentity(config.contracts))).also{accepted=it}
                 }
                 val requests=JSONArray(program.evaluateString("dealCapabilities.take()"))
                 for(i in 0 until requests.length()){

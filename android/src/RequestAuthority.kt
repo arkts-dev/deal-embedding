@@ -1,7 +1,12 @@
 package dev.deal.embedding
 
-/** The consumed request exactly as the host issued it: the frozen request a generated Experience holds. */
-data class FrozenRequest(val title: String, val intent: String, val context: String)
+/**
+ * The consumed request exactly as the host issued it: the frozen request a generated Experience holds.
+ * [contextSchema] is the validated wire schema of [context]; both are preserved data and a cold reopen
+ * restores them beside the accepted source, so the host's own determination of the request is re-issued
+ * from the same request the live Experience consumed.
+ */
+data class FrozenRequest(val title: String, val intent: String, val context: String, val contextSchema: String = "")
 
 /**
  * The host's frozen-request determination: the one mutation the consumed request unambiguously authorizes,
