@@ -44,11 +44,12 @@ const alignmentScript=[
  // checklist it accepts enables asks the summary need for exactly the reader it was never offered.
  {ids:['align_items','align_summary'],none:['cat_summary_list_summary'],pick:{items:{id:'cat_items_checklist',p:1}}},
  {ids:['align_summary'],options:{align_summary:['cat_summary_list_summary','unavailable']},pick:{summary:{id:'cat_summary_list_summary',p:1}}},
- // I: the reader round offers the satisfied reader beside that need's standalone kinds; the answer
- // leaves the need open, the standalone round asks only the other need, and the reader round asks it for
- // exactly the reader the checklist that round accepted enables.
- {ids:['align_reader'],options:{align_reader:['cat_reader_reading_status','cat_reader_metrics','unavailable']}},
- {ids:['align_items'],pick:{items:{id:'cat_items_checklist',p:1}}},
+ // I: the reader round offers only the reader the accepted composition satisfies - the need's
+ // standalone kind is not merged into it - so the unavailable answer leaves the need open for its own
+ // standalone round, which offers only that kind, and the third round asks it for exactly the reader the
+ // checklist accepted there enables.
+ {ids:['align_reader'],options:{align_reader:['cat_reader_reading_status','unavailable']}},
+ {ids:['align_items','align_reader'],options:{align_reader:['cat_reader_metrics','unavailable']},pick:{items:{id:'cat_items_checklist',p:1}}},
  {ids:['align_reader'],options:{align_reader:['cat_reader_list_summary','unavailable']}}
 ];
 let alignments=0;
