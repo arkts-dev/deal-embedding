@@ -6,7 +6,10 @@ class WireAnswer { id: string; selected: string; probabilities: Probability[]; t
 class Envelope { answers: WireAnswer[]; }
 export class Answer { id: string; selected: string; probability: number; accepted: boolean; probabilities: Probability[]; text?: string; }
 export function threshold(category: string): number {
-  if (category === "ordinary") { return 0.25; }
+  // A binding decision selects one issued frozen contract function, and the decision table defines no
+  // binding row, so it copies the ordinary-option row exactly as the events decision does; the value is
+  // never chosen per need (docs/spec-v0.8.md:274-281).
+  if (category === "ordinary" || category === "binding") { return 0.25; }
   if (category === "formula" || category === "argument" || category === "deadline") { return 0.4; }
   if (s.contains(["written-formula","multistep","coverage","units","added-input","added-value","nonlive-alignment"],category)) { return 0.5; }
   if (category === "added-other") { return 0.7; }

@@ -1,0 +1,187 @@
+import * as plans from "./plan";
+import * as selections from "./selection";
+import * as bindings from "./bindings";
+import * as s from "./construction-schema";
+
+// The second Select batch carries every decision category of the decision table
+// (docs/spec-v0.8.md:274-281). This module owns the categories whose producer and consumer are not a
+// part, the catalogue, the scalar read or the events stage: the binding of a requested operation, the
+// deadline of a scheduled operation, a multistep figure calculation, and the addition an uncovered
+// behavior needs. Each producer returns its questions for the one second-batch call; each consumer reads
+// the accepted answers of that same batch, so no category is asked twice or dispatched on its own.
+
+// ---- Binding: the exact frozen contract function behind a requested operation -------------------
+// The exact frozen contract function one issued binding alternative names. The option identity is a
+// DEAL identifier derived from the module and function, so an answer can name exactly one function
+// without a second table and two modules never share an option.
+export class BindingOption { id: string; module: string; function: string; }
+function sanitize(text: string): string {
+  let allowed: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+  let result: string = "";
+  for (let ch of text) { if (allowed.includes(ch)) { result = result+ch; } else { result = result+"_"; } }
+  if (result.length === 0) { result = "binding"; }
+  if (result.length > 60) { result = result.substring(0,60); }
+  return result;
+}
+// Every frozen contract function that carries the operation name the plan declares, in contract then
+// declaration order. The set is the issued alternative set of the binding decision; a name no contract
+// supplies yields no alternative and keeps its located reason at the Bind stage.
+export function bindingOptions(plan: plans.Plan, registry: bindings.Registry, need: string): BindingOption[] {
+  let operation: string = "";
+  for (let entry of plan.needs) { if (entry.id === need && entry.type === "action") { operation = s.text(entry.spec.operation); } }
+  let ids: string[] = []; ids[ids.length] = "unavailable";
+  let result: BindingOption[] = [];
+  for (let contract of registry.contracts) { for (let fn of contract.functions) {
+    if (fn.name !== operation) { continue; }
+    let base: string = sanitize(contract.module)+"_"+sanitize(fn.name);
+    let id: string = base; let index: number = 2;
+    while (s.contains(ids,id)) { id = base+"_"+String(index); index = index+1; }
+    ids[ids.length] = id;
+    result[result.length] = {id:id,module:contract.module,function:fn.name};
+  } }
+  return result;
+}
+// A binding question is issued only for an operation name the frozen contracts supply more than once: a
+// unique resolution is settled by the disclosed facts, and it is decided before any operation is bound.
+export function bindingQuestions(plan: plans.Plan, registry: bindings.Registry): selections.Question[] {
+  let result: selections.Question[] = [];
+  for (let need of plan.needs) { if (need.type !== "action") { continue; }
+    let options: BindingOption[] = bindingOptions(plan,registry,need.id);
+    if (options.length < 2) { continue; }
+    let issued: selections.Option[] = [];
+    for (let option of options) { issued[issued.length] = {id:option.id,criteria:"Bind the requested operation to the frozen capability function "+option.function+" of module "+option.module+" with its declared parameters, result and authority."}; }
+    issued[issued.length] = {id:"unavailable",criteria:"No issued frozen function implements the requested operation; the need stays open with its located reason."};
+    result[result.length] = selections.question("binding_"+need.id,need.id,"binding","The requested operation "+s.text(need.spec.operation)+" is supplied by more than one frozen contract function. Choose the exact disclosed function whose declared parameters, result and requested authority implement this operation; never infer a provider from a label, a title or a quote, and never bind an operation without this decision.",issued);
+  }
+  return result;
+}
+// The Bind stage consumes the decided binding. An unanswered, below-threshold or unavailable answer
+// authorizes no call, and an unissued alternative rejects instead of binding a function the batch never
+// offered. A need whose operation the contracts supply once needs no decision and resolves to null here.
+export function bindingChoice(plan: plans.Plan, registry: bindings.Registry, need: string, answers: selections.Answer[]): BindingOption | null {
+  for (let answer of answers) { if (answer.id === "binding_"+need) {
+    if (!answer.accepted) { return null; }
+    if (answer.selected === "unavailable") { return null; }
+    for (let option of bindingOptions(plan,registry,need)) { if (option.id === answer.selected) { return option; } }
+    s.reject("Ineligible issued binding alternative: "+answer.selected);
+  } }
+  return null;
+}
+
+// ---- Deadline: the scheduled instant a time-triggered operation runs at ------------------------
+// A `time` trigger names an issued time source: the operation runs at that scheduled instant, which is
+// the deadline the original request supplied. The second batch confirms the exact instant at the 0.4
+// deadline row (docs/spec-v0.8.md:275) before any operation is bound, so a date, offset, timezone or
+// period is never derived from another date and a task due date never becomes an operation period.
+function scheduled(need: plans.Need): boolean {
+  if (need.type !== "action") { return false; }
+  if (s.text(need.spec.on) !== "time") { return false; }
+  return Object.hasOwn(need.spec,"at");
+}
+export function deadlineQuestions(plan: plans.Plan): selections.Question[] {
+  let result: selections.Question[] = [];
+  for (let need of plan.needs) { if (!scheduled(need)) { continue; }
+    let at: string = s.identifier(need.spec.at);
+    let options: selections.Option[] = [{id:"preserve",criteria:"The issued scheduled instant "+at+" is the deadline the original request names: its date, offset, timezone and period are preserved exactly and no other date is converted into it."},{id:"unavailable",criteria:"The instant is absent, invented, derived from another date or period, or names no requested deadline; the operation stays open."}];
+    result[result.length] = selections.question("deadline_"+need.id,need.id,"deadline","Confirm the deadline of this requested operation: "+need.words+" ("+s.text(need.spec.operation)+") runs at the issued scheduled instant "+at+". Preserve the requested date, deadline and timezone exactly; never derive a duration or date from a different supplied date.",options);
+  }
+  return result;
+}
+// The Bind stage consumes the decided deadline: an operation whose deadline the batch did not preserve
+// is not bound, and the need keeps its located reason.
+export function deadlineAccepted(need: string, answers: selections.Answer[]): boolean {
+  for (let answer of answers) { if (answer.id === "deadline_"+need) { return answer.accepted && answer.selected === "preserve"; } }
+  return true;
+}
+export function deadlineReason(need: string, answers: selections.Answer[]): string {
+  for (let answer of answers) { if (answer.id === "deadline_"+need) {
+    if (answer.selected === "unavailable") { return "The issued scheduled instant is not the requested deadline; no operation is bound"; }
+    return "Deadline decision below its 0.4 threshold; no operation is bound";
+  } }
+  return "";
+}
+
+// ---- Multistep: a figure whose value is computed from another figure ---------------------------
+function figureNeed(plan: plans.Plan, id: string): boolean {
+  for (let need of plan.needs) { if (need.id === id && need.type === "figure") { return true; } }
+  return false;
+}
+// A figure that reads another figure need is a multistep calculation: its value is computed after an
+// issued intermediate value, so the intermediate rounding, readiness and units are part of the requested
+// behavior. The second batch confirms the whole chain at the 0.5 multistep row (docs/spec-v0.8.md:276).
+export function multistepQuestions(plan: plans.Plan): selections.Question[] {
+  let result: selections.Question[] = [];
+  for (let need of plan.needs) { if (need.type !== "figure") { continue; }
+    let steps: string[] = [];
+    for (let read of need.reads) { if (read !== need.id && figureNeed(plan,read)) { steps[steps.length] = read; } }
+    if (steps.length === 0) { continue; }
+    let options: selections.Option[] = [{id:"preserve",criteria:"Every issued step in order - "+s.encode(steps)+" then "+need.id+" - preserves the original requested calculation, each intermediate value, its rounding and its units, with no step omitted or recomputed differently."},{id:"unavailable",criteria:"A requested step, intermediate value, rounding or unit is changed, merged or omitted; the figure stays open."}];
+    result[result.length] = selections.question("multistep_"+need.id,need.id,"multistep","This requested calculation is multistep: figure "+need.id+" reads the issued figure values "+s.encode(steps)+". Judge the complete ordered chain that computes those intermediate values first and this figure from them, not only the final expression.",options);
+  }
+  return result;
+}
+// The figure part is gated on the accepted multistep answer beside its formula and units answers: a
+// refused or unanswered chain drops the part and leaves the need open for custom writing.
+export function multistepAccepted(need: string, answers: selections.Answer[]): boolean {
+  for (let answer of answers) { if (answer.id === "multistep_"+need) { return answer.accepted && answer.selected === "preserve"; } }
+  return true;
+}
+
+// ---- Uncovered behavior: the addition the written section needs --------------------------------
+// A need the Select stages leave unimplemented is uncovered behavior. The written section cannot use
+// plan resources the plan never declared, so the second batch decides the addition it needs, in one
+// ordered ladder over the issued resources the need already reads: an issued input, then an issued
+// value, then any other issued behavior. The category is the addition, not a label inference, and its
+// threshold is the added input/value 0.5 row or the stricter added other 0.7 row
+// (docs/spec-v0.8.md:276-277).
+//
+// The question is issued for every need still open after the first batch, because only such a need can
+// reach the writer as uncovered behavior; a need the first batch already settled is implemented and
+// carries no addition. A scene need is written by the scene operation under its own contract: it
+// snapshots the plan inputs it reads and owns no plan input, value or other behavior.
+export function additionCategory(plan: plans.Plan, need: plans.Need): string {
+  let input: boolean = false; let value: boolean = false;
+  for (let read of need.reads) {
+    for (let entry of plan.inputs) { if (entry.id === read) { input = true; } }
+    for (let entry of plan.constants) { if (entry.id === read) { value = true; } }
+    for (let entry of plan.needs) { if (entry.id === read && entry.type === "figure") { value = true; } }
+  }
+  if (input && value) { return "added-other"; }
+  if (!input) { return "added-input"; }
+  return "added-value";
+}
+function additionQuestion(plan: plans.Plan, need: plans.Need): selections.Question {
+  let category: string = additionCategory(plan,need);
+  let addition: string = "a new user input it does not declare";
+  if (category === "added-value") { addition = "a new computed value it does not declare"; }
+  if (category === "added-other") { addition = "new other behavior or state it does not declare"; }
+  let options: selections.Option[] = [{id:"added",criteria:"The original request authorizes this one addition, and the written section owns it as its own checked state with validation, readiness and no fabricated data."},{id:"unavailable",criteria:"The request does not authorize an addition beyond the issued plan resources; the behavior stays visibly missing instead of being invented."}];
+  return selections.question("addition_"+need.id,need.id,category,"No first-batch implementation covers this requested behavior, and the plan supplies no issued resource for "+addition+": "+need.words+". Does the original request authorize that one addition to the written section?",options);
+}
+export function additionQuestions(plan: plans.Plan, settled: string[]): selections.Question[] {
+  let result: selections.Question[] = [];
+  for (let need of plan.needs) {
+    if (s.contains(settled,need.id)) { continue; }
+    if (need.type === "scene") { continue; }
+    result[result.length] = additionQuestion(plan,need);
+  }
+  return result;
+}
+// The uncovered need is handed to the custom writer only when its addition cleared its threshold. A
+// below-threshold or unavailable answer leaves the need visibly missing with the located reason and
+// authorizes no invented input, value or behavior; a need no addition question was issued for is not
+// gated here.
+export function additionAccepted(need: string, answers: selections.Answer[]): boolean {
+  for (let answer of answers) { if (answer.id === "addition_"+need) { return answer.accepted && answer.selected === "added"; } }
+  return true;
+}
+export function additionReason(plan: plans.Plan, need: string, answers: selections.Answer[]): string {
+  for (let answer of answers) { if (answer.id === "addition_"+need) {
+    let category: string = "added-input";
+    for (let entry of plan.needs) { if (entry.id === need) { category = additionCategory(plan,entry); } }
+    if (answer.selected === "unavailable") { return "The request authorizes no addition ("+category+"); the behavior stays missing"; }
+    return "The "+category+" decision is below its threshold; the behavior stays missing";
+  } }
+  return "";
+}
+export function main(): void { return; }

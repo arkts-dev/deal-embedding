@@ -19,6 +19,7 @@ import * as literals from "./source-literals";
 import * as graphics from "./graphics";
 import * as strings from "std/string";
 import * as events from "./events";
+import * as decisions from "./select-decisions";
 import * as checking from "./isolated-check";
 import * as classification from "./classification";
 import * as admission from "./admission";
@@ -417,6 +418,111 @@ export function triggers(): null {
   try { events.unsettled(plans.decode("{\"title\":\"x\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"act\",\"type\":\"action\",\"words\":\"Act\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":7,\"operation\":\"host/ops.run\"}}],\"questions\":[]}",[],[],"","")); }
   catch (errorUnknown) { let error: Error = errorUnknown as Error; nontext = error.name+":"+error.message; }
   insist(nontext === "CONSTRUCTION_SCHEMA:need act.at: expected text","Non-text trigger source: "+nontext);
+  return null;
+}
+// ---- The second batch carries every decision category of the decision table ---------------
+// Each decision is answered at its own table threshold and consumed by one owner. The drivers above
+// only serve mechanisms; these assertions execute the production producers and consumers.
+function decided(id: string, selected: string, accepted: boolean): selection.Answer { return {id:id,selected:selected,probability:1,accepted:accepted,probabilities:[{id:selected,p:1},{id:"unavailable",p:0}]}; }
+function wireNumber(): embedding.WireType { let fields: embedding.WireField[] = []; return {kind:"number",fields:fields,element:null,maximum:0,minimumNumber:-1.7976931348623157e308,maximumNumber:1.7976931348623157e308}; }
+function callContract(module: string, name: string): embedding.CapabilityContract {
+  let parameters: embedding.Parameter[] = [];
+  let functions: embedding.CapabilityFunction[] = [{name:name,description:"Test operation",parameters:parameters,result:wireNumber()}];
+  return {module:module,description:"Test contract",version:1,functions:functions};
+}
+function callPlan(operation: string, on: string, at: string): plans.Plan {
+  let source: string = ""; if (at !== "") { source = ",\"at\":\""+at+"\""; }
+  let inputs: string = "[]"; if (on === "time") { inputs = "[{\"id\":\"when\",\"label\":\"When\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}]"; }
+  return plans.decode("{\"title\":\"Call\",\"inputs\":"+inputs+",\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit the value\",\"reads\":[],\"spec\":{\"on\":\""+on+"\""+source+",\"operation\":\""+operation+"\"}}],\"questions\":[]}",[],[],"Submit the value","{\"facts\":[]}");
+}
+function figureSpec(label: string, formula: string, operand: string, operandValue: number, result: number): string {
+  return "{\"label\":\""+label+"\",\"format\":\"count\",\"unit\":\"\",\"formula\":\""+formula+"\",\"example\":{\"inputs\":{\""+operand+"\":"+String(operandValue)+"},\"result\":"+String(result)+"}}";
+}
+function uncoveredPlan(): plans.Plan {
+  let needs: string = "[{\"id\":\"covered\",\"type\":\"content\",\"words\":\"Show the disclosed value\",\"reads\":[],\"spec\":{}},";
+  needs = needs+"{\"id\":\"base\",\"type\":\"figure\",\"words\":\"Double the value\",\"reads\":[\"amount\"],\"spec\":"+figureSpec("Double","amount * 2","amount",3,6)+"},";
+  needs = needs+"{\"id\":\"raw\",\"type\":\"other\",\"words\":\"Capture something new\",\"reads\":[],\"spec\":{}},";
+  needs = needs+"{\"id\":\"compute\",\"type\":\"other\",\"words\":\"Compute from the edited value\",\"reads\":[\"amount\"],\"spec\":{}},";
+  needs = needs+"{\"id\":\"more\",\"type\":\"other\",\"words\":\"More behavior over the issued values\",\"reads\":[\"amount\",\"base\"],\"spec\":{}}]";
+  return plans.decode("{\"title\":\"Additions\",\"inputs\":[{\"id\":\"amount\",\"label\":\"Amount\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":"+needs+",\"questions\":[]}",[],[],"Add what the request asks for","{\"facts\":[]}");
+}
+export function selectDecisions(): null {
+  // A binding decision exists only where the frozen contracts supply the operation name more than
+  // once. Its alternatives are the exact functions; its threshold is the ordinary-option row, because
+  // the decision table defines no binding row and the choice selects among issued alternatives.
+  let plan: plans.Plan = callPlan("write","button","");
+  let ambiguous: bindings.Registry = bindings.create([callContract("demo/facts","write"),callContract("demo/other","write")]);
+  let bindings1: selection.Question[] = decisions.bindingQuestions(plan,ambiguous);
+  insist(bindings1.length === 1 && bindings1[0].id === "binding_submit","One binding question per ambiguous operation");
+  insist(bindings1[0].decision === "binding" && bindings1[0].threshold === 0.25,"Binding copies the ordinary 0.25 row: "+String(bindings1[0].threshold));
+  insist(optionIds(bindings1[0]).join(",") === "demo_facts_write,demo_other_write,unavailable","Issued binding alternatives: "+optionIds(bindings1[0]).join(","));
+  let unique: bindings.Registry = bindings.create([callContract("demo/facts","write")]);
+  insist(decisions.bindingQuestions(plan,unique).length === 0,"A unique frozen operation was asked for a binding decision");
+  let absent: plans.Plan = callPlan("absent","button","");
+  insist(decisions.bindingQuestions(absent,unique).length === 0,"An operation no contract supplies issued a binding alternative");
+  let chosen: decisions.BindingOption | null = decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_other_write",true)]);
+  insist(chosen !== null && (chosen as decisions.BindingOption).module === "demo/other" && (chosen as decisions.BindingOption).function === "write","The accepted binding alternative was not resolved");
+  insist(decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_other_write",false)]) === null,"A below-threshold binding still bound an operation");
+  insist(decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","unavailable",true)]) === null,"An unavailable binding still bound an operation");
+  let unissued: string = "";
+  try { decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_absent_write",true)]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unissued = error.message; }
+  insist(strings.contains(unissued,"Ineligible issued binding alternative"),"An unissued binding alternative was admitted: "+unissued);
+  // A scheduled operation carries the issued instant as its deadline, at the 0.4 deadline row. A button
+  // operation has no deadline to confirm.
+  let scheduled: plans.Plan = callPlan("write","time","when");
+  let deadlines: selection.Question[] = decisions.deadlineQuestions(scheduled);
+  insist(deadlines.length === 1 && deadlines[0].id === "deadline_submit","One deadline question per scheduled operation");
+  insist(deadlines[0].decision === "deadline" && deadlines[0].threshold === 0.4,"Deadline copies the 0.4 row: "+String(deadlines[0].threshold));
+  insist(optionIds(deadlines[0]).join(",") === "preserve,unavailable","Issued deadline alternatives: "+optionIds(deadlines[0]).join(","));
+  insist(decisions.deadlineQuestions(plan).length === 0,"A button operation was asked for a deadline");
+  insist(decisions.deadlineAccepted("submit",[decided("deadline_submit","preserve",true)]),"An accepted deadline was not applied");
+  insist(!decisions.deadlineAccepted("submit",[decided("deadline_submit","preserve",false)]),"A below-threshold deadline was accepted");
+  insist(!decisions.deadlineAccepted("submit",[decided("deadline_submit","unavailable",true)]),"A refused deadline was accepted");
+  insist(decisions.deadlineAccepted("other",[]),"A need with no deadline question was gated");
+  insist(strings.contains(decisions.deadlineReason("submit",[decided("deadline_submit","unavailable",true)]),"not the requested deadline"),"The refused deadline kept no located reason");
+  // A figure that reads another figure is a multistep calculation, at the 0.5 multistep row; a single
+  // step carries no such question and is not gated.
+  let chain: plans.Plan = plans.decode("{\"title\":\"Chain\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"base\",\"type\":\"figure\",\"words\":\"Double\",\"reads\":[\"value\"],\"spec\":"+figureSpec("Double","value * 2","value",3,6)+"},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Double again\",\"reads\":[\"base\"],\"spec\":"+figureSpec("Total","base * 2","base",6,12)+"}],\"questions\":[]}",[],[],"Double twice","{\"facts\":[]}");
+  let chains: selection.Question[] = decisions.multistepQuestions(chain);
+  insist(chains.length === 1 && chains[0].id === "multistep_total","One multistep question for the chained figure: "+s.encode(chains.length));
+  insist(chains[0].decision === "multistep" && chains[0].threshold === 0.5,"Multistep copies the 0.5 row: "+String(chains[0].threshold));
+  insist(strings.contains(chains[0].instructions,"base"),"The multistep question does not name its issued step");
+  insist(decisions.multistepQuestions(uncoveredPlan()).length === 0,"A single-step figure was asked a multistep question");
+  insist(decisions.multistepAccepted("total",[decided("multistep_total","preserve",true)]),"An accepted multistep chain was not applied");
+  insist(!decisions.multistepAccepted("total",[decided("multistep_total","preserve",false)]),"A below-threshold multistep chain was accepted");
+  insist(!decisions.multistepAccepted("total",[decided("multistep_total","unavailable",true)]),"A refused multistep chain was accepted");
+  insist(decisions.multistepAccepted("base",[]),"A single-step figure was gated");
+  // A need still open after the first batch may reach the writer as uncovered behavior. Its addition is
+  // decided in one ordered ladder over the issued resources it reads: no issued input is the added-input
+  // 0.5 row, an issued input without an issued value is the added-value 0.5 row, and both present is the
+  // added-other 0.7 row. A need the first batch already settled carries no addition, and a scene need owns
+  // no added resource.
+  let additions: plans.Plan = uncoveredPlan();
+  let issuedAdditions: selection.Question[] = decisions.additionQuestions(additions,[]);
+  insist(issuedAdditions.length === 5,"One addition question per still-open behavior: "+s.encode(issuedAdditions.length));
+  insist(issuedAdditions[0].id === "addition_covered" && issuedAdditions[0].decision === "added-input" && issuedAdditions[0].threshold === 0.5,"A need with no issued input is not the added-input 0.5 row");
+  insist(issuedAdditions[1].id === "addition_base" && issuedAdditions[1].decision === "added-value" && issuedAdditions[1].threshold === 0.5,"A need reading an issued input but no issued value is not the added-value 0.5 row");
+  insist(issuedAdditions[2].id === "addition_raw" && issuedAdditions[2].decision === "added-input" && issuedAdditions[2].threshold === 0.5,"A need with no issued input is not the added-input 0.5 row");
+  insist(issuedAdditions[4].id === "addition_more" && issuedAdditions[4].decision === "added-other" && issuedAdditions[4].threshold === 0.7,"A need with an issued input and value is not the added-other 0.7 row");
+  insist(decisions.additionQuestions(additions,["covered","base","compute","more"]).length === 1,"A settled need still carried an addition decision");
+  insist(decisions.additionAccepted("raw",[decided("addition_raw","added",true)]),"An authorized addition was refused");
+  insist(!decisions.additionAccepted("raw",[decided("addition_raw","added",false)]),"A below-threshold addition was authorized");
+  insist(!decisions.additionAccepted("raw",[decided("addition_raw","unavailable",true)]),"An unavailable addition was authorized");
+  insist(decisions.additionAccepted("settled",[]),"A need with no addition question was gated");
+  insist(strings.contains(decisions.additionReason(additions,"raw",[decided("addition_raw","unavailable",true)]),"added-input"),"The refused addition kept no located category");
+  // A scene need is owned by its scene contract and carries no addition decision.
+  let scenePlan: plans.Plan = plans.decode("{\"title\":\"Scene\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"scene\",\"type\":\"scene\",\"words\":\"Draw the value\",\"reads\":[\"value\"],\"spec\":{}}],\"questions\":[]}",[],[],"Draw the value","{\"facts\":[]}");
+  insist(decisions.additionQuestions(scenePlan,[]).length === 0,"A scene need carried an addition decision");
+  // Every category is a second-batch decision: each copies its table threshold, and the batch accepts
+  // all of them in one call (the packaged entry proves that call).
+  let categories: string[] = ["binding","deadline","multistep","added-input","added-value","added-other"];
+  let categoryIndex: number = 0;
+  for (const category of categories) {
+    let question: selection.Question = selection.question("second"+String(categoryIndex),"raw",category,"Second-batch decision",[{id:"added",criteria:"Accepted alternative"},{id:"unavailable",criteria:"None applies"}]);
+    insist(question.decision === category && question.threshold > 0,"Second-batch category copied no threshold: "+category);
+    categoryIndex = categoryIndex+1;
+  }
+  insist(selection.threshold("added-other") === 0.7 && selection.threshold("added-input") === 0.5 && selection.threshold("deadline") === 0.4 && selection.threshold("multistep") === 0.5 && selection.threshold("binding") === 0.25,"A second-batch category copied a threshold outside the decision table");
   return null;
 }
 // ---- Human question review closes every proposed question exactly once -----------------------
