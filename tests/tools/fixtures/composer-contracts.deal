@@ -1561,7 +1561,7 @@ export async function bindingReasons(): Promise<null> {
   insist(Object.keys(construction.planBindings(actionPlan,two,unavailableDecision,[]).bindings).length === 0,"An unavailable binding decision still bound an operation");
   // A scheduled operation's deadline is confirmed by the same batch at its own row: without that
   // accepted answer no operation is bound, and the need keeps the located deadline reason.
-  let scheduledPlan: plans.Plan = plans.decode("{\"title\":\"Schedule\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}",[],[],"Submit at 10:00","{\"facts\":[]}");
+  let scheduledPlan: plans.Plan = plans.decode("{\"title\":\"Schedule\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"write\",\"arguments\":{\"value\":\"at\"}}}],\"questions\":[]}",[],[],"Submit at 10:00","{\"facts\":[]}");
   let deadlineRegistry: bindings.Registry = bindings.create([contract()]);
   let keptDeadline: selections.Answer[] = [{id:"deadline_submit",selected:"preserve",probability:1,accepted:true,probabilities:[]}];
   insist(Object.hasOwn(construction.planBindings(scheduledPlan,deadlineRegistry,keptDeadline,[]).bindings,"submit"),"An accepted deadline withheld the scheduled operation");
