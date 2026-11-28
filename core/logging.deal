@@ -11,13 +11,40 @@ export class LogEvent {
 function bounded(value: string, maximum: number): string {
     return value.split("\n").join(" ").split("\r").join(" ").substring(0,maximum);
 }
+// The declared Event field domain (spec v0.8 "Observation"): time and elapsed are decimal millisecond
+// strings, durationMs is finite and nonnegative, version, sequence and bytes are nonnegative integral.
+// The class boundary already holds each field to its declared type, so these decide the value domain.
+function decimal(value: string): boolean {
+    if (value.length === 0) { return false; }
+    let digits: string[] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    for (let unit of value.split("")) { if (!digits.includes(unit)) { return false; } }
+    return true;
+}
+function nonnegative(value: number): boolean {
+    if (!Number.isFinite(value)) { return false; }
+    return value >= 0;
+}
+function integral(value: number): boolean {
+    if (!nonnegative(value)) { return false; }
+    return Math.floor(value) === value;
+}
+// A refused record is classified for the sink instead of being stored: the sink records the loss and
+// appends nothing, so an out-of-domain record can never reach the host as an Event.
+function refused(field: string): string {
+    return JSON.stringify({rejected: field}) as string;
+}
 export function normalize(event: LogEvent): string {
+    if (!decimal(event.time)) { return refused("time"); }
+    if (!decimal(event.elapsed)) { return refused("elapsed"); }
+    if (!nonnegative(event.durationMs)) { return refused("durationMs"); }
+    if (!integral(event.version)) { return refused("version"); }
+    if (!integral(event.sequence)) { return refused("sequence"); }
+    if (!integral(event.bytes)) { return refused("bytes"); }
     let stage: string = event.stage;
     let stages: string[] = ["opportunity", "opportunity-catalogue", "opportunity-input", "opportunity-inference", "opportunity-validation", "opportunity-admission", "opportunity-handoff", "request", "discovery", "grant", "session", "contract", "choice", "source", "policy", "lower", "check", "compiler-ui", "compiler-deal", "candidate", "route", "mount", "action", "capability", "effect-delivery", "snapshot", "storage", "host", "transport", "model-provider", "repair-metrics", "request-summary", "candidate-test", "composition", "composition-assemble", "composition-dependencies", "composition-expand", "composition-view-binding", "composition-lower", "generation-bundle", "generation-initialize", "generation-bridge", "recovery", "logger"];
     if (!stages.includes(stage)) { stage = "logger"; }
     let outcome: string = bounded(event.outcome, 32);
     let duration: number = event.durationMs;
-    if (duration < 0) { duration = 0; }
     let content: string = "omitted";
     if (event.artifact !== "" && event.capture) { content = "captured"; }
     let targetLimit: number = 160;

@@ -19,11 +19,11 @@ class EmbeddingLog private constructor(private val context: Context, val run: St
     private var boundExperience=""
     private var boundSession=""
     val capturesContent: Boolean get() = runCatching { context.getSharedPreferences("embedding-logging", 0).getBoolean("content", false) }.getOrDefault(false)
-    fun event(stage: String, outcome: String, candidate: String = "", workspace: String = "", operation: String = "", code: String = "", durationMs: Long = 0, version: Int = -1, parentOperation: String = "", target: String = "", detail: String? = null, span: String = UUID.randomUUID().toString()) {
+    fun event(stage: String, outcome: String, candidate: String = "", workspace: String = "", operation: String = "", code: String = "", durationMs: Long = 0, version: Int = 0, parentOperation: String = "", target: String = "", detail: String? = null, span: String = UUID.randomUUID().toString()) {
         try {
             sink(context).submit(JSONObject().put("trace", run).put("span", span).put("parent", parentOperation.ifEmpty { defaultParent })
                 .put("stage", stage).put("outcome", outcome).put("candidate", candidate).put("workspace", workspace.ifEmpty{boundExperience}).put("operation", operation).put("session",boundSession)
-                .put("code", code).put("durationMs", durationMs.coerceIn(0, Int.MAX_VALUE.toLong())).put("version", version).put("target", target), detail, capturesContent, execution)
+                .put("code", code).put("durationMs", durationMs).put("version", version).put("target", target), detail, capturesContent, execution)
         } catch (error: Exception) { emergency(context, error) }
     }
     internal fun <T> stage(name: String, candidate: String = "", workspace: String = "", operation: String = "", target: String = "", detail: String? = null, block: () -> T): T = operation(name, candidate, workspace, operation, target, detail) { block() }
@@ -92,7 +92,7 @@ class EmbeddingLog private constructor(private val context: Context, val run: St
                         write(JSONObject().put("trace", "logger").put("span", UUID.randomUUID().toString()).put("parent", "")
                             .put("stage", "logger").put("outcome", "dropped").put("code", "QUEUE_LIMIT").put("bytes", lost)
                             .put("candidate", "").put("workspace", "").put("session", "").put("operation", "")
-                            .put("target", "").put("durationMs", 0).put("version", -1), null, false, false, limits)
+                            .put("target", "").put("durationMs", 0).put("version", 0), null, false, false, limits)
                     }
                     write(value, retained, capture, truncated, limits)
                     recovered()
@@ -123,6 +123,13 @@ class EmbeddingLog private constructor(private val context: Context, val run: St
             val artifact = if (bytes != null && capture) UUID.randomUUID().toString() else ""
             value.put("artifact", artifact)
             val normalized = JSONObject(program!!.evaluate("normalizeLog(${value})"))
+            val rejected = normalized.optString("rejected")
+            if (rejected.isNotEmpty()) {
+                // The one normalizer decides the declared Event field domain. A record it refuses is
+                // recording loss: it appends no event and changes no application outcome.
+                fault("EVENT_INVALID", 1)
+                return
+            }
             if (artifact.isNotEmpty()) {
                 val stored = bytes!!
                 check(stored.size <= normalized.getInt("contentLimit"))
