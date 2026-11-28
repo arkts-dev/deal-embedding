@@ -163,6 +163,19 @@ export async function rejectionMatrix(): Promise<number> {
   count = count+1; await catalogue.decode(definition("master_list"),JSON.parse("{\"items\":["+entries+"]}"));
   count = count+await rejects("master_list","{\"items\":["+entries+",{\"id\":\"e12\",\"label\":\"Row\"}]}","thirteen master rows");
   count = count+await rejects("master_list","{\"items\":[{\"id\":\"a\",\"label\":\"Row\",\"extra\":1}]}","unknown master row field");
+  // Configuration arrays keep the shared 0-12 dataset bound: twelve extra amounts and twelve reading
+  // bands decode, and a thirteenth entry rejects the whole parameter record. The thirteen-band case is
+  // otherwise well formed (twelve increasing uppers and one required final unbounded band), so only the
+  // array bound can refuse it.
+  let extras: string = ""; let extraIndex: number = 0;
+  while (extraIndex < 12) { if (extraIndex > 0) { extras = extras+","; } extras = extras+String(extraIndex+1); extraIndex = extraIndex+1; }
+  count = count+1; await catalogue.decode(definition("quick_log"),JSON.parse("{\"amount\":1,\"unit\":\"Glasses\",\"goal\":8,\"extraAmounts\":["+extras+"]}"));
+  count = count+await rejects("quick_log","{\"amount\":1,\"unit\":\"Glasses\",\"goal\":8,\"extraAmounts\":["+extras+",13]}","thirteen extra amounts");
+  let bandRows: string = ""; let bandIndex: number = 0;
+  while (bandIndex < 11) { if (bandIndex > 0) { bandRows = bandRows+","; } bandRows = bandRows+"{\"upper\":"+String(bandIndex+1)+",\"label\":\"b"+String(bandIndex)+"\",\"level\":0}"; bandIndex = bandIndex+1; }
+  let bandTop: string = "{\"upper\":null,\"label\":\"top\",\"level\":2}";
+  count = count+1; await catalogue.decode(definition("reading_status"),JSON.parse("{\"unit\":\"kg\",\"bands\":["+bandRows+","+bandTop+"]}"));
+  count = count+await rejects("reading_status","{\"unit\":\"kg\",\"bands\":["+bandRows+",{\"upper\":12,\"label\":\"top\",\"level\":1},"+bandTop+"]}","thirteen reading bands");
   return count;
 }
 
