@@ -86,7 +86,7 @@ internal class CapabilityCall(private val facts: () -> CapabilityFacts) {
         if (classification(module, function) == "read") { return null }
         val confirmation = facts().confirmation
         val key = module + "/" + function
-        val status = confirmation[key + "#" + argumentsJson] ?: ""
+        val status = confirmationStatus(confirmation, key, argumentsJson)
         if (status == "denied") { return Refusal("DENIED", "Host denied the mutation") }
         if (requestDetermines(module, function, argumentsJson)) { return null }
         if (status == "stale") { return Refusal("DENIED", "Confirmation no longer correlates") }
@@ -99,6 +99,23 @@ internal class CapabilityCall(private val facts: () -> CapabilityFacts) {
         if (target.any { it.value == "denied" }) { return Refusal("DENIED", "Host denied the mutation") }
         if (confirmation.any { it.value == "approved" }) { return Refusal("DENIED", "Approval names another operation or target") }
         return Refusal("DENIED", "Mutation requires host confirmation")
+    }
+
+    /**
+     * The status the host published for this exact target and validated argument snapshot. The host
+     * records its confirmation through its own JSON codec while the emitted source asks with the text
+     * its own `JSON.stringify` produced, so one snapshot reaches this boundary in another key order or
+     * another number spelling (`[-0]` against `[0]`, `[1.0E-7]` against `[1e-7]`). Comparing the text
+     * would refuse the very snapshot the host approved, so the lookup compares the parsed values and
+     * only a genuinely different snapshot has no confirmation.
+     */
+    private fun confirmationStatus(confirmation: Map<String, String>, target: String, argumentsJson: String): String {
+        val prefix = target + "#"
+        confirmation[prefix + argumentsJson]?.let { return it }
+        for ((key, status) in confirmation) {
+            if (key.startsWith(prefix) && sameSnapshot(key.substring(prefix.length), argumentsJson)) { return status }
+        }
+        return ""
     }
 
     /** The handler's own answer of one admitted local call, dispatched only after [admit] returned null. [check]

@@ -408,12 +408,57 @@ function sessionExpiry(module, functionName) {
   const absolute = typeof spec.absolute === 'number' && Number.isFinite(spec.absolute) && spec.absolute >= 0 ? spec.absolute : -1;
   return Object.freeze({relativeMs:relativeMs,absolute:absolute});
 }
+// Structural equality of two JSON argument snapshots. The host records its confirmation through its
+// own JSON codec while the emitted source asks with the text its own JSON.stringify produced, so the
+// same validated snapshot arrives in another key order or another number spelling (1e-7 against
+// 1.0E-7, -0 against 0). Comparing the text would hide the approval the host made for this very
+// snapshot, so the lookup compares the parsed values: numbers by value, arrays element-wise and
+// records by the same key set.
+function sameSnapshotValue(left, right) {
+  if (left === null || right === null) return left === right;
+  if (typeof left === 'number' && typeof right === 'number') return left === right;
+  if (typeof left === 'string' || typeof left === 'boolean') return left === right;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  if (Array.isArray(left)) {
+    if (left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index++) { if (!sameSnapshotValue(left[index], right[index])) return false; }
+    return true;
+  }
+  if (typeof left !== 'object' || typeof right !== 'object') return false;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(right, key)) return false;
+    if (!sameSnapshotValue(left[key], right[key])) return false;
+  }
+  return true;
+}
+function sameSnapshotText(left, right) {
+  if (left === right) return true;
+  let a, b;
+  try { a = JSON.parse(left); b = JSON.parse(right); } catch (_) { return false; }
+  return sameSnapshotValue(a, b);
+}
+// One host decision about one target and validated argument snapshot. A snapshot published in another
+// spelling is the snapshot the host approved, so the confirmation is found structurally; only a
+// genuinely different snapshot has no confirmation and refuses the call.
+function confirmationStatus(module, functionName, argumentsJson) {
+  if (typeof argumentsJson !== 'string') return '';
+  const prefix = module + '/' + functionName + '#';
+  const exact = dealSessionFacts.confirmation[prefix + argumentsJson];
+  if (exact !== undefined) return exact;
+  for (const key of Object.keys(dealSessionFacts.confirmation)) {
+    if (!key.startsWith(prefix)) continue;
+    if (sameSnapshotText(key.substring(prefix.length), argumentsJson)) return dealSessionFacts.confirmation[key];
+  }
+  return '';
+}
 const dealSession = Object.freeze({
   epoch: module => { const value = dealSessionFacts.epochs[module]; return Number.isInteger(value) ? value : -1; },
   lifetime: () => dealSessionFacts.lifetime,
   granted: module => dealSessionFacts.granted.includes(module),
   classification: (module, functionName) => dealSessionFacts.classification[module + '/' + functionName] || '',
-  confirmation: (module, functionName, argumentsJson) => dealSessionFacts.confirmation[module + '/' + functionName + '#' + argumentsJson] || '',
+  confirmation: (module, functionName, argumentsJson) => confirmationStatus(module, functionName, argumentsJson),
   origin: () => dealSessionFacts.origin,
   requestAuthorizes: () => dealSessionFacts.requestAuthorizes,
   requestTarget: () => dealSessionFacts.requestTarget,

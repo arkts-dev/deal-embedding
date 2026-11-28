@@ -48,7 +48,9 @@ internal class CapabilityRegistry(private val context: Context, private val disc
         /** An approval made under another grant epoch no longer correlates with the live permission. */
         fun status(live: String?): String = if (status == "approved" && live != epoch) "stale" else status
     }
-    /** Host confirmations keyed by `module/function#argumentsJson`, the same shape the facts publish. */
+    /** Host confirmations keyed by `module/function#argumentsJson`, the same shape the facts publish. The
+     *  text is this codec's spelling of the validated snapshot; both consumers compare the parsed
+     *  snapshots, so a spelling the emitted source produced still finds its approval. */
     private val confirmations = mutableMapOf<String, Confirmation>()
     private val epochNumbers = mutableMapOf<String, Int>()
     private var nextEpochNumber = 0
@@ -81,7 +83,12 @@ internal class CapabilityRegistry(private val context: Context, private val disc
         val target = provider.contract.functions.singleOrNull { it.name == function } ?: throw ProtocolFailure("INVALID_ARGUMENT", "Confirmation names no disclosed function '$module.$function'")
         val arguments = JSONArray(argumentsJson)
         target.validateArguments(arguments)
-        confirmations[module + "/" + function + "#" + arguments.toString()] = Confirmation(module, function, arguments.toString(), status, epoch(module))
+        // One host decision about one validated snapshot: another spelling of the same snapshot replaces
+        // it, so re-spelling a confirmation never leaves two statuses for one payload.
+        val snapshot = arguments.toString()
+        val prefix = module + "/" + function + "#"
+        confirmations.keys.removeIf { key -> key.startsWith(prefix) && sameSnapshot(key.removePrefix(prefix), snapshot) }
+        confirmations[prefix + snapshot] = Confirmation(module, function, snapshot, status, epoch(module))
     }
     /** The facts of one Session: classification of every accepted function, live confirmation statuses,
      * the Experience origin and the frozen-request determination the host issued for this Experience. The

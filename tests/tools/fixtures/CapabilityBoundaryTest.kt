@@ -413,5 +413,27 @@ fun main() {
         CapabilityContract.disclosure(org.json.JSONObject().put("contract", contract().json()).toString())
     }
 
+    // A confirmation is one host decision about one validated argument snapshot, and its text is the
+    // spelling the host codec chose: org.json records `-0.0` as `[-0]` and `1e-7` as `[1E-7]`, while the
+    // generated source asks with the text its own `JSON.stringify` produces (`[0]`, `[1e-7]`). The
+    // approval covers the snapshot the host validated, not the spelling, so the re-spelled snapshot
+    // admits its call once and a genuinely different snapshot still dispatches nothing.
+    val dispatchedBeforeSpelling = dispatched
+    val negativeZero = JSONArray("[-0.0]").toString()
+    check(negativeZero == "[-0]") { "org.json no longer re-spells this snapshot, so the case proves nothing: $negativeZero" }
+    live = facts(confirmation = mapOf("host/probe/write#$negativeZero" to "approved"))
+    check(calls.admit("host/probe", "write", "[0]", granted = true) == null) { "an approval of the validated snapshot was refused by the codec's spelling" }
+    check(calls.invoke(staged, write, JSONArray().put(0), InvocationContext(null)) == true && dispatched == dispatchedBeforeSpelling + 1) { "the re-spelled approval did not dispatch exactly once" }
+    check(calls.admit("host/probe", "write", "[1e-7]", granted = true)?.reason == "Confirmation approves another argument snapshot") { "an approval of another snapshot admitted the call" }
+    val exponentSpelling = JSONArray("[1e-7]").toString()
+    check(exponentSpelling == "[1E-7]") { "org.json no longer re-spells this exponent, so the case proves nothing: $exponentSpelling" }
+    live = facts(confirmation = mapOf("host/probe/write#$exponentSpelling" to "approved"))
+    check(calls.admit("host/probe", "write", "[0.0000001]", granted = true) == null) { "an approval of the validated snapshot was refused by its exponent's spelling" }
+    live = facts(confirmation = mapOf("host/probe/write#$exponentSpelling" to "denied"))
+    check(calls.admit("host/probe", "write", "[1e-7]", granted = true)?.reason == "Host denied the mutation") { "the re-spelled denial admitted its call" }
+    live = facts(confirmation = mapOf("host/probe/write#$exponentSpelling" to "approved"))
+    check(calls.admit("host/probe", "write", "[2e-7]", granted = true)?.reason == "Confirmation approves another argument snapshot") { "an approval of another exponent admitted the call" }
+    check(dispatched == dispatchedBeforeSpelling + 1) { "a refused snapshot issued a provider call" }
+
     println("capability boundary: every contract bound rejects with a located INVALID_ARGUMENT, atomic disclosure keeps the accepted set and providers, the send boundary admits only a host-classified read, an exact host confirmation or a frozen-request determination, refusing every stale or unauthorized call before it is invoked, and the determination is issued from the consumed request, one exact target and the validated argument snapshot it binds")
 }
