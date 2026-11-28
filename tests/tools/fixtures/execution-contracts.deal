@@ -757,6 +757,10 @@ export function emitted(): null {
   insist(attempt.includes("action.sequence !== state.sequence_cal_2") && attempt.includes("action.phase !== \"AddEvent\"") && attempt.includes("state.status_cal_2 !== \"pending\""),"The emitted attempt compared no issued sequence, phase or status");
   insist(current.includes("invocationCurrent(expireOperations(state, action.at),\"cal_2\",action.sequence,\"AddEvent\",action.revision)"),"The emitted publish gate did not decide through the live hook and expiry reading");
   insist(refusal.includes("revision: revision") && refusal.includes("phase: \"AddEvent\"") && refusal.includes("at: at") && refusal.includes("ok: false"),"The emitted refusal carried no captured correlation");
+  // A refusal this policy constructs is a definite pre-send, window or revocation decision: it is a
+  // classified failure carrying its code and message, never the idle outcome of an untapped control and
+  // never the unknown outcome an uncertain external mutation records.
+  insist(refusal.includes("ok: false, outcome: \"failure\", code: code, message: message"),"The emitted refusal was not recorded as a classified failure");
   rejects((): void => { execution.emittedSend({id:"1event",operation:"cal_2",moduleName:"host/calendar",functionName:"propose",phase:"AddEvent",pending:"event_pending",sequence:"event_sequence",ready:"true",arguments:"JSON.stringify([])"}); },"An emission accepted an unissued part identity");
   return null;
 }

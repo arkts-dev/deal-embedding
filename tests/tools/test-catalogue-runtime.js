@@ -1235,7 +1235,14 @@ if(group==='all'||group==='calendar') {
   assert.deepEqual(sent,[],'an unconfirmed calendar mutation dispatched');
   assert.strictEqual(s().f_section_event_event_code,'DENIED','an unconfirmed mutation was not refused with DENIED');
   assert.strictEqual(s().f_section_event_event_pending,false,'a refused mutation left the attempt in flight');
-  assert.strictEqual(s().f_section_event_event_outcome,'none','a refused mutation published a business result');
+  // A definite pre-send denial is a classified failure with its located reason, never the idle outcome of
+  // an untapped control and never the unknown outcome an undecidable external mutation records. The reply
+  // it refuses is the only thing that changes: the operation settles as an error and the view explains why.
+  assert.strictEqual(s().f_section_event_event_outcome,'failure','a refused mutation was not recorded as a classified failure');
+  assert.strictEqual(s().f_section_event_event_message,'Mutation requires host confirmation','a refused mutation recorded no located reason');
+  assert.strictEqual(s().status_calendar_op,'error','a refused mutation settled its operation outside the error classification');
+  assert.ok(app.hasText('Mutation requires host confirmation'),'a refused mutation rendered no located reason');
+  assert.strictEqual(app.hasText('Not added yet'),false,'a refused mutation rendered as an untapped control');
   app.configure({classification:{'host/calendar/create':'mutating','host/navigation/open':'read'},confirmation:{'host/calendar/create#[]':'approved'}});
   app.press('Button','Add event');
   sent=await app.pump();
@@ -1246,6 +1253,7 @@ if(group==='all'||group==='calendar') {
   sent=await app.pump();
   assert.deepEqual(sent,[],'a stale confirmation dispatched a mutation');
   assert.strictEqual(s().f_section_event_event_code,'DENIED','a stale confirmation was not refused with DENIED');
+  assert.strictEqual(s().f_section_event_event_outcome,'failure','a stale confirmation was not recorded as a classified failure');
   app.configure({classification:{'host/calendar/create':'mutating','host/navigation/open':'read'},confirmation:{'host/calendar/create#[]':'denied'}});
   app.press('Button','Add event');
   sent=await app.pump();
@@ -1340,6 +1348,7 @@ if(group==='all'||group==='descriptor') {
   assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'failure','a refused reply is classified as a failure');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'PROVIDER_REFUSED','the provider code is preserved');
   assert.strictEqual(s().f_section_panel_tap_status_send_note_display,'refused','a failure is displayed with its message');
+  assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','a provider failure discarded the prior accepted result');
   app.press('Button','Send note');
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'an explicit retry dispatches again');
@@ -1357,8 +1366,11 @@ if(group==='all'||group==='descriptor') {
   sent=await app.pump();
   assert.deepEqual(sent,[],'an ungranted module dispatched a provider call');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'DENIED','an ungranted send was not refused with DENIED');
-  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'none','a refused send published a business result');
+  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'failure','a refused send was not recorded as a classified failure');
   assert.strictEqual(s().f_section_panel_tap_pending_send_note,false,'a refused send left the attempt in flight');
+  assert.strictEqual(s().f_section_panel_tap_status_send_note_display,'Module is not granted','a refused send renders no located reason');
+  assert.strictEqual(s().status_note_op,'error','a refused send settled its operation outside the error classification');
+  assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','a refused send discarded the prior accepted result');
   // A host confirmation binds the target and the validated argument snapshot it approved: a mutating
   // call without one dispatches nothing, the approved snapshot dispatches once, and a denial is final.
   const draft=await app.pump();
@@ -1384,7 +1396,8 @@ if(group==='all'||group==='descriptor') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'a zero relative window refused the send instead of the reply');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'EXPIRED','a reply past its window was not refused with EXPIRED');
-  assert.strictEqual(s().f_section_panel_tap_result_send_note,'','an expired reply published a business result');
+  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'failure','an expired reply was not recorded as a classified failure');
+  assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','an expired reply discarded the prior accepted result');
   assert.strictEqual(s().f_section_panel_tap_pending_send_note,false,'an expired reply left the attempt in flight');
   // An instant that has already passed authorizes no dispatch at all.
   app.configure({expiry:{'host/notes/send':{absolute:1}}});
@@ -1399,7 +1412,7 @@ if(group==='all'||group==='descriptor') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'the revoked reply dispatched instead of answering its call');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'REVOKED','a reply under a moved epoch was not refused with REVOKED');
-  assert.strictEqual(s().f_section_panel_tap_result_send_note,'','a reply under a moved epoch published a business result');
+  assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','a reply under a moved epoch discarded the prior accepted result');
   app.configure();
   app.press('Button','Send note');
   app.configure({lifetime:'session-2'});
@@ -1415,7 +1428,7 @@ if(group==='all'||group==='descriptor') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'the period change refused the send instead of the reply');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'EXPIRED','a reply from another Session period was not refused with EXPIRED');
-  assert.strictEqual(s().f_section_panel_tap_result_send_note,'','a reply from another Session period published a business result');
+  assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','a reply from another Session period discarded the prior accepted result');
   assert.strictEqual(s().f_section_panel_tap_pending_send_note,false,'a reply from another Session period left the attempt in flight');
   app.configure();
   // Downstream invalidation: a committed edit of the argument the issued operation reads advances that
@@ -1428,7 +1441,7 @@ if(group==='all'||group==='descriptor') {
   assert.strictEqual(s().draft_note_draft,'Changed','the committed edit dispatched during the call did not commit: '+JSON.stringify(sent));
   assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'unknown','an obsolete reply published an outcome outside the declared vocabulary');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'STALE','the obsolete reply did not name its classification');
-  assert.strictEqual(s().f_section_panel_tap_result_send_note,'','an obsolete reply published a business result');
+  assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','an obsolete reply discarded the prior accepted result');
   assert.strictEqual(s().f_section_panel_tap_status_send_note_display,'','an obsolete reply changed the descriptor status');
   assert.strictEqual(s().f_section_panel_tap_pending_send_note,false,'an obsolete reply left the attempt in flight');
   app.press('Button','Send note');

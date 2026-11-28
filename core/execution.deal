@@ -550,12 +550,16 @@ function refuse(template: string, code: string, message: string): string {
 // The refusal constructor a catalogue exchange emits beside its admission. It answers the attempt the
 // effect was started for, so a refusal changes no bookkeeping of an invocation already in flight, and it
 // carries the invocation's own phase beside the sequence, the captured revision and the reply instant the
-// reducer revalidates expiry with.
+// reducer revalidates expiry with. Every refusal it constructs is a definite pre-send denial, expired
+// window, invalid argument or revoked reply: that is a classified failure with its code and message, never
+// the idle classification an untapped control keeps and never the unknown outcome reserved for an external
+// mutation whose result cannot be decided. The completion reducer therefore settles the operation as an
+// error, and the view renders the located reason instead of the control's untouched state.
 export function emittedRefusal(id: string, completion: string, text: boolean, phase: string): string {
   s.identifier(id); s.nonblank(completion); s.nonblank(phase);
   if (text !== true && text !== false) { s.reject("Refusal text flag"); }
   let tail: string = text ? ", text: \"\"" : "";
-  return "export function refused_"+id+"(id: string, sequence: number, revision: number, at: number, code: string, message: string): "+completion+" { return {id: id, sequence: sequence, revision: revision, phase: "+literals.quote(phase)+", at: at, ok: false, outcome: \"none\", code: code, message: message"+tail+"}; }";
+  return "export function refused_"+id+"(id: string, sequence: number, revision: number, at: number, code: string, message: string): "+completion+" { return {id: id, sequence: sequence, revision: revision, phase: "+literals.quote(phase)+", at: at, ok: false, outcome: \"failure\", code: code, message: message"+tail+"}; }";
 }
 // The invocation facts of the attempt: the issued operation's own status, sequence, phase and revision
 // beside its recorded deadline. The emitted admission reads them and the composed hook decides, so a
