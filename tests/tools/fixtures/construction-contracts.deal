@@ -156,9 +156,9 @@ export function schemas(): null {
   insist(selection.initialOwned(atThreshold,"remaining"),"A user winner at the inclusive ownership threshold was not user-owned");
   let underThreshold: selection.Answer[] = [{id:"ownership_remaining",selected:"user",probability:0.19,accepted:true,probabilities:[{id:"user",p:0.5},{id:"authored",p:0.5}]}];
   insist(!selection.initialOwned(underThreshold,"remaining"),"A user winner below the ownership threshold was user-owned");
-  // The user-owned need's request quote evidence: an exact quote is its evidence, a quote the request
-  // never contains rejects, and an absent quote leaves the need unchecked rather than rejected
-  // (docs/spec-v0.8.md:283).
+  // Request-quote evidence, applied to every content and action need: an exact quote is the evidence, a
+  // quote the request never contains rejects the need, and an absent quote leaves the need unchecked
+  // rather than rejected (docs/spec-v0.8.md:283).
   let request: string = "Keep the disclosed note: Remember the milk";
   insist(disclosure.quoteEvidence(request,"Remember the milk").status === "exact","An exact request quote was not the quote evidence");
   insist(disclosure.admitsQuote(request,"Remember the milk"),"An exact request quote was refused");
@@ -166,7 +166,7 @@ export function schemas(): null {
   insist(disclosure.quoteEvidence(request,"").reason !== "","An absent quote carried no located reason");
   insist(!disclosure.admitsQuote(request,""),"An absent quote was admitted as exact evidence");
   insist(disclosure.quoteEvidence(request,"Remember the bread").status === "fabricated","A fabricated quote was not rejected");
-  insist(disclosure.quoteEvidence(request,"Remember the bread").reason === "User-owned content has no exact request quote","The fabricated quote's located reason: "+disclosure.quoteEvidence(request,"Remember the bread").reason);
+  insist(disclosure.quoteEvidence(request,"Remember the bread").reason === "Content or action request quote is not an exact request substring","The fabricated quote's located reason: "+disclosure.quoteEvidence(request,"Remember the bread").reason);
   insist(!disclosure.admitsQuote(request,"Remember the bread"),"A fabricated quote was admitted as exact evidence");
   let rejected: boolean = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"second\",\"probabilities\":[{\"id\":\"first\",\"p\":0.5},{\"id\":\"second\",\"p\":0.5}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Wrong tie winner");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":1}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Missing option");

@@ -188,7 +188,13 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
   let facts=[];
   nodes(tree,'Stat',node=>facts.push({label:props(node).label.stringValue,value:props(node).value.stringValue}));
   assert.deepEqual(facts,[{label:'first',value:'items'},{label:'second',value:'done'}],'each fact keeps its label and value roles');
-  assert.deepEqual(texts(tree).filter(entry=>entry.style!==''),[{text:'Highlighted message',style:'heading'}],'only the spotlight message carries a style');
+  // The spotlight is the one styled presentation the section issues: every other styled text is the
+  // muted disclosure of a need whose request quote is absent, which the spec keeps unchecked, and none
+  // of them borrows the body or heading presentation (`docs/spec-v0.8.md:283`).
+  const styled=texts(tree).filter(entry=>entry.style!=='');
+  assert.deepEqual(styled.filter(entry=>entry.style!=='muted'),[{text:'Highlighted message',style:'heading'}],'only the spotlight message carries its heading style');
+  const muted=styled.filter(entry=>entry.style==='muted').map(entry=>entry.text).sort();
+  assert.deepEqual(muted,['details: unchecked — Content or action need has no exact request quote','facts: unchecked — Content or action need has no exact request quote','watch: unchecked — Content or action need has no exact request quote'],'each need with an absent request quote is disclosed unchecked with its located reason: '+JSON.stringify(muted));
   const accents=[];nodes(tree,'Column',node=>{const style=props(node).style;if(style!==undefined&&style.stringValue==='accent')accents.push(node);});
   assert.equal(accents.length,1,'the spotlight is the one accented container');
   assert.deepEqual(accents[0].children.map(child=>props(child).text.stringValue),['Highlighted message'],'the accent tone holds the highlighted message');
