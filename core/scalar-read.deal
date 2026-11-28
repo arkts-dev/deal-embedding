@@ -13,7 +13,7 @@ import * as execution from "./execution";
 // separately selected for requested authority and argument semantics. No provider names.
 export class Candidate { id: string; need: string; module: string; function: string; description: string; label: string; unit: string; argument: string; minimum: number; maximum: number; resultMinimum: number; resultMaximum: number; }
 export class Invalidation { input: string; prefix: string; }
-export class Built { fields: screens.Field[]; updates: screens.Handler[]; effects: screens.Handler[]; declarations: string; helpers: string; view: string; computations: composer.Computation[]; covers: string[]; invalidations: Invalidation[]; }
+export class Built { fields: screens.Field[]; updates: screens.Handler[]; effects: screens.Handler[]; declarations: string; helpers: string; view: string; computations: composer.Computation[]; covers: string[]; invalidations: Invalidation[]; deadlines: screens.Deadline[]; }
 export function candidates(plan: plans.Plan, contracts: embedding.CapabilityContract[]): Candidate[] {
   let result: Candidate[] = [];
   for (let need of plan.needs) { if (need.type === "live") {
@@ -69,7 +69,7 @@ export function operands(candidates: Candidate[]): formula.Operand[] {
 }
 function field(name: string, type: string, initial: string, role: string): screens.Field { return {name:name,type:type,initial:initial,role:role,dependencies:[],owner:"parts"}; }
 export function build(plan: plans.Plan, candidates: Candidate[], first: selecting.Result, second: selecting.Result): Built {
-  let built: Built = {fields:[],updates:[],effects:[],declarations:"",helpers:"",view:"",computations:[],covers:[],invalidations:[]};
+  let built: Built = {fields:[],updates:[],effects:[],declarations:"",helpers:"",view:"",computations:[],covers:[],invalidations:[],deadlines:[]};
   for (let candidate of candidates) { if (admitted(candidate,first,second) && !s.contains(built.covers,candidate.need)) {
     let id: string = candidate.id; let prefix: string = id+"_"; let argument: string = "0"; let ready: string = "true"; let dependencies: string[] = [];
     if (candidate.argument !== "") {
@@ -87,6 +87,13 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     built.fields[built.fields.length] = field(prefix+"valid","boolean","false","authoritative");
     built.fields[built.fields.length] = field(prefix+"value","number","0","authoritative");
     built.fields[built.fields.length] = field(prefix+"status","string","\"Not loaded\"","authoritative");
+    // The admitted invocation's deadline and its unexpired prerequisite: the instants belong to this read
+    // alone, so a reply past its window is display-only and satisfies no calculation or action. Assembly
+    // issues the pair as this instance's own deadline, and the Session's independently scheduled expiry
+    // transition commits it.
+    built.fields[built.fields.length] = field(prefix+"expires","number","0","authoritative");
+    built.fields[built.fields.length] = field(prefix+"expired","boolean","false","authoritative");
+    built.deadlines[built.deadlines.length] = {expires:"f_parts_"+prefix+"expires",expired:"f_parts_"+prefix+"expired"};
     built.fields[built.fields.length] = field(candidate.need,"number","null","derived");
     built.fields[built.fields.length] = field(prefix+"text","string","null","derived");
     let start: string = "Load_"+id; let completion: string = "Loaded_"+id;
@@ -94,7 +101,7 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     // of the invocation it answers, which is what the reducer correlates. The captured epoch and Session
     // lifetime stay in the effect's own scope and are re-read from the host before the reply is admitted,
     // so no permission or lifetime token enters a declared field, an action payload or saved state.
-    built.declarations = built.declarations+"import * as provider_"+id+" from "+literals.quote(candidate.module)+"; import * as session from \"embedding/session\"; export class "+start+" {sequence:number;} export class "+completion+" {accepted:boolean;sequence:number;argument:number;ok:boolean;value:number;code:string;outcome:string;message:string;}";
+    built.declarations = built.declarations+"import * as provider_"+id+" from "+literals.quote(candidate.module)+"; import * as session from \"embedding/session\"; export class "+start+" {sequence:number;} export class "+completion+" {accepted:boolean;sequence:number;argument:number;ok:boolean;value:number;code:string;outcome:string;message:string;expires:number;}";
     built.updates[built.updates.length] = {action:start,function:"start_"+id};
     built.updates[built.updates.length] = {action:completion,function:"complete_"+id};
     built.effects[built.effects.length] = {action:start,function:"read_"+id};
@@ -115,10 +122,15 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     for (let item of built.fields) { resources[resources.length] = "f_parts_"+item.name; }
     for (let input of plan.inputs) { resources[resources.length] = "f_parts_"+input.id; }
     dependencies = execution.dependencySet(id,dependencies,resources,true);
-    built.computations[built.computations.length] = {instance:"parts",field:candidate.need,value:"state."+prefix+"value",ready:"state."+prefix+"valid && state."+prefix+"argument === "+argument,reason:"\"Load the current input explicitly\"",dependencies:dependencies};
+    built.computations[built.computations.length] = {instance:"parts",field:candidate.need,value:"state."+prefix+"value",ready:"state."+prefix+"valid && state."+prefix+"argument === "+argument,reason:"\"Load the current input explicitly\"",dependencies:dependencies,expiry:[{expires:"f_parts_"+prefix+"expires",expired:"f_parts_"+prefix+"expired"}]};
+    // The read's own status text states expired evidence instead of the message the reply carried, so the
+    // retained result is labelled stale where it is shown and nowhere reported as current.
+    built.helpers = built.helpers+"export function notice_"+id+"(state:AppState):string {if (state."+prefix+"expired) {return \"Provider evidence expired; load again\";} return state."+prefix+"status;}";
+    built.fields[built.fields.length] = field(prefix+"notice","string","null","derived");
+    built.computations[built.computations.length] = {instance:"parts",field:prefix+"notice",value:"notice_"+id+"(state)",ready:"true",reason:"\"Result unavailable\"",dependencies:["f_parts_"+prefix+"status","f_parts_"+prefix+"expired"]};
     built.helpers = built.helpers+"export function text_"+id+"(state:AppState):string {return "+literals.quote(candidate.label+": ")+"+String(state."+candidate.need+" as number)+"+literals.quote(" "+candidate.unit)+";}";
     built.computations[built.computations.length] = {instance:"parts",field:prefix+"text",value:"text_"+id+"(state)",ready:"true",reason:"\"Result unavailable\"",dependencies:["f_parts_"+candidate.need]};
-    built.view = built.view+"When(state."+prefix+"text_ready){ui.Text(text:state."+prefix+"text_display)} ui.Button(text:"+literals.quote("Load "+candidate.label)+",value:state."+prefix+"sequence,onClick:action app."+start+" {sequence: payload}) ui.Text(text:state."+prefix+"status)";
+    built.view = built.view+"When(state."+prefix+"text_ready){ui.Text(text:state."+prefix+"text_display)} ui.Button(text:"+literals.quote("Load "+candidate.label)+",value:state."+prefix+"sequence,onClick:action app."+start+" {sequence: payload}) ui.Text(text:state."+prefix+"notice_display)";
     built.covers[built.covers.length] = candidate.need;
   } }
   return built;

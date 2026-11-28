@@ -99,6 +99,10 @@ const expiry=vm.runInContext(`(()=>{const app=dealLoad(dealFactories,'experience
  const restored=app.bridgeRestoredState.$f(app.bridgePersistedState.$f(admitted));
  const restoredSettled=app.bridgeRestoredState.$f(app.bridgePersistedState.$f(settled));
  const restoredExpired=app.bridgeRestoredState.$f(app.bridgePersistedState.$f(past));
+ // A saved record whose deadline is still ahead of the reading restores expired: the monotone instant was
+ // taken by the prior process, so a device restart leaves the current clock unable to decide it.
+ const settledReady=app.settleOperation.$f(admitted,'write',7,'ready',999);
+ const restoredUndecidable=app.bridgeRestoredState.$f(app.bridgePersistedState.$f(settledReady));
  return {admittedStatus:admitted.status_write,admittedSequence:sequence,admittedPhase:phase,admittedExpires:admitted.expires_write,admittedFlag:admitted.expired_write,admittedHook:app.invocationCurrent.$f(admitted,'write',sequence,phase,revision),
   unexpiredFlag:unexpired.expired_write,unexpiredHook:app.invocationCurrent.$f(unexpired,'write',sequence,phase,revision),
   pastFlag:past.expired_write,pastHook:app.invocationCurrent.$f(past,'write',sequence,phase,revision),
@@ -111,6 +115,7 @@ const expiry=vm.runInContext(`(()=>{const app=dealLoad(dealFactories,'experience
   restoredStatus:restored.status_write,restoredHook:app.invocationCurrent.$f(restored,'write',sequence,phase,revision),
   restoredSettledStatus:restoredSettled.status_write,
   restoredExpiredFlag:restoredExpired.expired_write,restoredExpiredHook:app.invocationCurrent.$f(restoredExpired,'write',sequence,phase,revision),
+  restoredUndecidableDeadline:restoredUndecidable.expires_write,restoredUndecidableFlag:restoredUndecidable.expired_write,restoredUndecidableStatus:restoredUndecidable.status_write,
   noDeadline:app.expireOperations.$f(initial,1e15).expired_write,noDeadlineUndecidable:app.expireOperations.$f(initial,0/0).expired_write,
   unissuedHook:app.invocationCurrent.$f(admitted,'other',sequence,phase,revision),
   wrongRevision:app.invocationCurrent.$f(admitted,'write',sequence,phase,revision+1)};})()`,context);
@@ -147,6 +152,9 @@ assert.strictEqual(expiry.restoredHook,false,'a restored pending invocation auth
 assert.strictEqual(expiry.restoredSettledStatus,'error','a settled operation did not restore its classification');
 assert.strictEqual(expiry.restoredExpiredFlag,true,'a saved expired operation restored without its prerequisite');
 assert.strictEqual(expiry.restoredExpiredHook,false,'a saved expired operation restored current');
+assert.strictEqual(expiry.restoredUndecidableDeadline,1000,'a restored undecidable deadline lost its recorded instant');
+assert.strictEqual(expiry.restoredUndecidableFlag,true,'a restored relative deadline the current clock cannot decide restored unexpired');
+assert.strictEqual(expiry.restoredUndecidableStatus,'ready','restoring an expired deadline withdrew the result instead of keeping it displayable');
 assert.strictEqual(expiry.unissuedHook,false,'the hook admitted an unissued operation identity');
 assert.strictEqual(expiry.wrongRevision,false,'the hook admitted a non-current revision');
 console.log('assembly: labelled chat root, authoritative selection, emitted operation revision, expiry prerequisite and downstream-only invalidation passed');

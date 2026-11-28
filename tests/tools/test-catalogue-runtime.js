@@ -231,7 +231,7 @@ function open(mode,source,capabilities){
           // A descriptor workflow replies with the frozen contract's declared result kind: a text result is
           // displayed literally and a numeric one as validated JSON.
           let value=null;
-          if(request.module==='host/notes')value=request.function==='send'?'Sent':3;
+          if(request.module==='host/notes')value=request.function==='send'?'Sent':(request.function==='notify'?'Notified':3);
           return {id:request.id,ok:true,value:value};});
         vm.runInContext('dealCapabilities.deliver(replies)',runtime);
       } else { idle=idle+1; if(idle>=4)break; }
@@ -1082,12 +1082,13 @@ for(const localGroup of localGroups) {
 // itinerary integrations dispatch the issued contract through the packaged runtime. -----------------
 if(group==='all'||group==='calendar') {
   const wire=kind=>({kind,fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0});
-  const app=open('calendar',wired,[
+  const calendarContracts=[
     // Both functions state their class: the host publishes read only for a function that says so, so a
     // contract that leaves the class empty is mutating and would need a confirmation for every tap.
     {module:'host/calendar',description:'',version:1,functions:[{name:'create',description:'Create the selected event',parameters:[],result:wire('null'),classification:'read'}]},
     {module:'host/navigation',description:'',version:1,functions:[{name:'open',description:'Open directions to the selected stop',parameters:[],result:wire('null'),classification:'read'}]}
-  ]),s=()=>app.state();
+  ];
+  const app=open('calendar',wired,calendarContracts),s=()=>app.state();
   // Nothing is scheduled, taken, added or navigated before an explicit tap: the sections start idle and
   // publish the observed counts of the records they actually hold.
   assert.strictEqual(s().f_section_event_event_outcome,'none','the event section is idle before Add');
@@ -1142,6 +1143,29 @@ if(group==='all'||group==='calendar') {
   assert.deepEqual(sent,['host/calendar.create([])'],'the retried reminder schedule dispatched the issued operation');
   assert.strictEqual(s().f_section_remind_scheduled_display,3,'the retry records exactly the refused row');
   assert.deepEqual(s().f_section_remind_scheduled_keys,['pill','appt','rem4'],'the retried row joins the recorded schedules');
+  // A result past its window: the Session's own expiry lane commits the deadline the admission recorded,
+  // and the count the reply published becomes display-only stale. Its readiness is false, so no
+  // calculation publishes it and an action that reads it dispatches nothing, while the retained value and
+  // its published key stay displayed. A fresh Session keeps the schedules above untouched.
+  const retiring=open('calendar',wired,calendarContracts),r=()=>retiring.state();
+  retiring.configure({now:1000,expiry:{'host/calendar/create':{relativeMs:60000}}});
+  retiring.pressAt('Button','accessibilityLabel','Pill',1);
+  assert.deepEqual(await retiring.pump(),['host/calendar.create([])'],'the windowed reminder schedule dispatched the issued operation');
+  assert.strictEqual(r().expires_calendar_op,61000,'the admitted invocation recorded no deadline from the published window');
+  assert.strictEqual(r().expired_calendar_op,false,'the admitted invocation started expired');
+  assert.strictEqual(r().f_section_remind_scheduled_ready,true,'the published count was unready inside its own window');
+  assert.strictEqual(r().f_section_remind_scheduled_display,1,'the scheduled row was not counted');
+  const expiryCarrier=retiring.slotBy('Ticker','id','session_expiry','onTick');
+  retiring.dispatch(must(expiryCarrier,'the pair binds its issued expiry carrier'),'61000');
+  assert.strictEqual(r().expired_calendar_op,true,'the expiry lane did not commit the recorded deadline');
+  assert.strictEqual(r().f_section_remind_scheduled_ready,false,'an expired result still satisfied a calculation');
+  assert.strictEqual(r().f_section_remind_scheduled_display,1,'an expired result lost its retained display value');
+  assert.ok(String(r().f_section_remind_scheduled_reason).includes('Expired'),'an expired result reported no stale reason: '+String(r().f_section_remind_scheduled_reason));
+  assert.deepEqual(r().f_section_remind_scheduled_keys,['pill'],'the expiry discarded the authoritative reply record');
+  // No calculation and no action satisfies it: this readiness is the port readiness `ready_<instance>_<port>`
+  // publishes for the derived output, and every issued binding of that port carries it as its argument
+  // guard, so the emitted start of an action that reads the count refuses before it dispatches.
+  retiring.configure({});
   // A created reminder takes a key no configured row holds, and a title over the shared bound commits
   // nothing even though its draft stays visible.
   app.dispatch(must(app.slotBy('TextField','label','Reminder','onChange'),'the reminder draft binds its title'),'R'.repeat(33));
@@ -1423,7 +1447,8 @@ if(group==='all'||group==='custom') {
   const wire=kind=>({kind,fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0});
   const app=open('custom',source,[{module:'host/notes',description:'',version:1,functions:[
     {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}}],result:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'},
-    {name:'archive',description:'Archive the drafted note',parameters:[],result:wire('number'),classification:'read'}
+    {name:'archive',description:'Archive the drafted note',parameters:[],result:wire('number'),classification:'read'},
+    {name:'notify',description:'Notify about the sent note',parameters:[{name:'text',type:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}}],result:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'}
   ]}]),s=()=>app.state();
   // The emitted pair carries the issued operation link and the composed admission, never a pass-through
   // wrapper: the effect and the writer's publish gate are the policy of core/execution.deal. Both
@@ -1436,6 +1461,15 @@ if(group==='all'||group==='custom') {
   }
   assert.ok(!source.deal.includes('export class Admission_Start {'),'the generated admission class is not instance-qualified');
   assert.ok(!source.deal.includes('effect_f_note_Start(state: AppState, action: f_note_Start): Promise<f_note_Done>'),'the written effect is a pass-through wrapper');
+  // The reply surface of the written effect is issued as the operation's own result, and the prerequisite
+  // is emitted rather than merely declared: the expiry flag joins the issued dependency set of the
+  // operation whose constructed argument reads that reply, so the expiry commit advances its revision, and
+  // both the currentness hook and the derived value over the reply read the live flag.
+  const forwardOp=(source.metadata.operations||[]).find(operation=>operation.id==='forward_op');
+  assert.ok(forwardOp&&forwardOp.dependencies.includes('expired_note_op'),'the operation over a written reply does not depend on the expiry of that reply: '+JSON.stringify(forwardOp&&forwardOp.dependencies));
+  assert.ok(source.deal.includes('state.expired_note_op === false'),'the currentness hook of the operation over a written reply ignores its expiry prerequisite');
+  assert.ok(source.deal.includes('next.expired_note_op !== previous.expired_note_op'),'the expiry commit advances no revision of the operation whose argument reads that reply');
+  assert.ok(source.deal.includes('state.f_note_echo_ready = !(state.expired_note_op)'),'the derived value over the written reply does not depend on its live expiry');
   // An operation with no parameters asks the host about the empty JSON array it publishes for that call,
   // so a host approval of the zero-argument snapshot can admit it.
   assert.ok(source.deal.includes('session.confirmation("host/notes","archive",(JSON.stringify([]) as string))'),'the written effect asks for a zero-argument snapshot no host publishes');
@@ -1571,6 +1605,45 @@ if(group==='all'||group==='custom') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Changed"])'],'the retry after an obsolete result did not dispatch the live argument');
   assert.strictEqual(s().f_note_sent,'ok','the retry after an obsolete result did not publish');
+  // A completed written reply past its recorded window: the derived value built from that reply is unready
+  // with the located stale reason while its retained value stays displayed, the expiry transition advances
+  // the revision of the follow-on operation whose constructed argument reads the reply, and that operation
+  // refuses before it records an invocation, so expired evidence dispatches nothing.
+  app.configure({expiry:{'host/notes/send':{relativeMs:5000}}});
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.send(["Changed"])'],'the admitted written call with a window dispatched nothing: '+JSON.stringify(sent));
+  assert.strictEqual(s().f_note_sent,'ok','the admitted written call with a window published no reply');
+  assert.strictEqual(s().expires_note_op,1005000,'the admitted written call recorded no window: '+String(s().expires_note_op));
+  assert.strictEqual(s().f_note_echo_ready,true,'the derived value over live provider evidence is not ready');
+  assert.strictEqual(s().f_note_echo_display,'ok','the derived value does not publish the retained reply');
+  const forwardRevision=s().revision_forward_op;
+  const expirySlot=must(app.slotBy('Ticker','id','session_expiry','onTick'),'the composition publishes no expiry carrier');
+  app.dispatch(expirySlot,'1005000');
+  assert.strictEqual(s().expired_note_op,true,'a reading at the recorded deadline did not retire the written reply');
+  assert.strictEqual(s().f_note_echo_ready,false,'expired provider evidence still satisfied a calculation');
+  assert.strictEqual(s().f_note_echo_display,'ok','expired evidence withdrew its retained display');
+  assert.ok(String(s().f_note_echo_reason).includes('Expired provider evidence'),'expired evidence kept no located stale reason: '+String(s().f_note_echo_reason));
+  assert.strictEqual(s().revision_forward_op,forwardRevision+1,'the expiry commit did not advance the revision of the operation over that reply: '+String(forwardRevision)+' -> '+String(s().revision_forward_op));
+  must(app.slotBy('Button','text','Forward','onClick'),'the written section binds no follow-on control');
+  app.press('Button','Forward');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'an operation over expired provider evidence dispatched a call: '+JSON.stringify(sent));
+  assert.strictEqual(s().status_forward_op,'idle','an operation over expired evidence recorded an invocation');
+  assert.strictEqual(s().f_note_forwarding,false,'a refused follow-on admission kept its attempt');
+  // An explicit retry that admits a fresh reply clears the prerequisite, and the follow-on operation then
+  // dispatches the retained argument exactly once.
+  app.configure();
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.send(["Changed"])'],'the explicit retry after an expired reply dispatched nothing');
+  assert.strictEqual(s().expired_note_op,false,'a fresh admission kept the retired prerequisite: '+String(s().expired_note_op));
+  assert.strictEqual(s().f_note_echo_ready,true,'a fresh reply did not re-trust the derived value');
+  app.press('Button','Forward');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.notify(["ok"])'],'the follow-on operation over a live reply did not dispatch its argument: '+JSON.stringify(sent));
+  assert.strictEqual(s().status_forward_op,'ready','the follow-on operation did not settle its admitted reply');
+  assert.strictEqual(s().f_note_forwarding,false,'the follow-on operation left its attempt in flight');
   console.log('catalogue custom passed');
 }
 if(group==='all'||group==='live') {

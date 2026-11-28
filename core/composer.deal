@@ -18,7 +18,7 @@ import * as admission from "./admission";
 // text buffers the computation parses. A buffer is a read of the value, not a dependency resource:
 // the derived value and its readiness already capture every semantic change, so an equivalent buffer
 // spelling advances no operation revision.
-export class Computation { instance: string; field: string; value: string; ready: string; reason: string; dependencies: string[]; buffers?: string[]; }
+export class Computation { instance: string; field: string; value: string; ready: string; reason: string; dependencies: string[]; buffers?: string[]; expiry?: DeadlineRecord[]; }
 export class Import { module: string; alias: string; }
 // One composition-level resource a descriptor owns: the seeded draft a panel edits and the readiness its
 // binding consumes, together with the descriptor identity that may see it.
@@ -88,6 +88,24 @@ function closeReads(dependencies: string[], seed: string, producerReads: Record<
     for (let read of producerReads[current] as string[]) { addUnique(dependencies,read); pending[pending.length] = read; }
   }
 }
+// The resources one derived value reads, transitively through the other computations that produce them.
+// A consumer names its producer's readiness companion as well, so a dependency on that companion reads
+// the producer's own dependencies instead of nothing.
+function readClosure(dependencies: string[], producerReads: Record<string, unknown>): string[] {
+  let result: string[] = []; let pending: string[] = [];
+  for (let name of dependencies) { pending[pending.length] = name; }
+  let cursor: number = 0;
+  while (cursor < pending.length) {
+    let current: string = pending[cursor]; cursor = cursor+1;
+    let seed: string = current;
+    for (let companion of ["_ready","_reason","_display"]) { if (current.endsWith(companion) && current.length > companion.length) { let base: string = current.substring(0,current.length-companion.length); if (Object.hasOwn(producerReads,base)) { seed = base; } } }
+    if (s.contains(result,seed)) { continue; }
+    result[result.length] = seed;
+    if (!Object.hasOwn(producerReads,seed)) { continue; }
+    for (let read of producerReads[seed] as string[]) { if (!s.contains(result,read)) { pending[pending.length] = read; } }
+  }
+  return result;
+}
 class SyntaxRequest { function: string; input: string; }
 class SyntaxResult { value: string; code: string; message: string; }
 function syntaxValue(result: SyntaxResult): string {
@@ -116,6 +134,9 @@ function field(fields: Field[], instance: string, local: string): Field {
   return s.reject("Unissued field producer/read");
 }
 function placeholder(type: string): string { if (type === "string") { return "\"\""; } if (type === "boolean") { return "false"; } if (type === "number") { return "0"; } if (type.endsWith("[]")) { return "[]"; } return "null"; }
+// The one located reason an expired provider evidence reports: its retained value stays displayed while
+// its readiness is false, so no calculation, publication or action satisfies it.
+function expiredReason(): string { return "Expired provider evidence; load again"; }
 function primitive(type: string): boolean { return s.contains(["string","boolean","number"],type); }
 // A derived array binds a nonnullable prepared `_display` companion initialized empty, exactly as a
 // derived primitive does; readiness still guards it so an empty array is never a displayed fact.
@@ -649,6 +670,101 @@ export async function assembleWith(composition: screens.Composition, computation
       triggers[triggers.length] = {slot:binding.id,need:binding.id,operation:binding.id,event:triggerKind,trigger:triggerTarget,queue:queue,action:dispatch,carrier:carrier};
     }
   }
+  // The authoritative result surface of every issued operation: the qualified resources the reply
+  // handlers its composed dispatch records name actually write. A derived value that reads one of them
+  // reads that operation's provider evidence, so its readiness depends on that operation's live expiry.
+  // The write facts are the same parsed facts the ownership rules consume, so a reply that supplies no
+  // new value (a proposal or a scheduling acknowledgement) retires no unrelated calculation. The pass
+  // runs before every consumer is emitted: the currentness hook reads the readiness conditions, the
+  // trigger routes captured them and the revision bump compares the issued dependency sets, so a guard
+  // appended after those strings were built would be a declared prerequisite nothing observes.
+  let replyWrites: Record<string, unknown> = {};
+  for (let operation of operations) {
+    let resources: string[] = [];
+    for (let instance of composition.screen.instances) {
+      // The instance that dispatches this operation is the one carrying its dispatch records: the
+      // binding owner is the module identity, never an instance, so the records are the only issued link.
+      if (!Object.hasOwn(dispatchesByInstance,instance.id)) { continue; }
+      let completions: string[] = decoded.strings(completionsByInstance[instance.id]);
+      for (let record of dispatchesByInstance[instance.id] as screens.Dispatch[]) {
+        if (record.operation !== operation.id) { continue; }
+        // A catalogue exchange answers through its own settle dispatch record, whose action is the
+        // completion reducer the fragment publishes.
+        if (record.outcome.trim() !== "") {
+          for (let handler of instance.fragment.updates) {
+            if (handler.action !== record.action) { continue; }
+            for (let written of ownership.handlerWrites(map,instance,ownershipFacts,handler.function)) { if (!s.contains(resources,written)) { resources[resources.length] = written; } }
+          }
+          continue;
+        }
+        // A linked written effect answers through the writer's own completion reducer: composition
+        // declares that completion from the effect's result class, and the fragment handles it at the
+        // effect's own position. A written effect carries the empty outcome of the start record that
+        // names it, so the attempt field alone tells it apart from every exchange start record.
+        if (record.attempt !== "") { continue; }
+        let position: number = 0;
+        for (let effect of instance.fragment.effects) {
+          let completion: string = "";
+          if (position < completions.length) { completion = completions[position] as string; }
+          position = position+1;
+          if (effect.action !== record.action || completion === "") { continue; }
+          for (let handler of instance.fragment.updates) {
+            if (handler.action !== completion) { continue; }
+            for (let written of ownership.handlerWrites(map,instance,ownershipFacts,handler.function)) { if (!s.contains(resources,written)) { resources[resources.length] = written; } }
+          }
+        }
+      }
+    }
+    replyWrites[operation.id] = resources;
+  }
+  // A provider effect's operands are the values its argument sources read: an expired evidence satisfies
+  // no calculation, so every operation whose closure reads a retired result surface also depends on that
+  // operation's prerequisite, both as a readiness guard and as an issued dependency the expiry transition
+  // advances. A trigger route captured the same readiness condition, so it is guarded the same way.
+  let expiryGuards: Record<string, string> = {};
+  let expiryIndex: number = 0;
+  while (expiryIndex < operations.length) {
+    let current: OperationRecord = operations[expiryIndex];
+    expiryIndex = expiryIndex+1;
+    let closure: string[] = readClosure(current.dependencies,producerReads);
+    let guards: string = "";
+    for (let producer of operations) {
+      if (producer.id === current.id) { continue; }
+      let reads: boolean = false;
+      for (let resource of replyWrites[producer.id] as string[]) { if (s.contains(closure,resource)) { reads = true; } }
+      if (!reads) { continue; }
+      addUnique(current.dependencies,producer.expired);
+      guards = guards+" && state."+producer.expired+" === false";
+    }
+    if (guards === "") { continue; }
+    conditions[expiryIndex-1] = conditions[expiryIndex-1]+guards;
+    expiryGuards[current.id] = guards;
+  }
+  let guardIndex: number = 0;
+  while (guardIndex < routeIds.length) {
+    if (Object.hasOwn(expiryGuards,routeIds[guardIndex])) { routeConditions[guardIndex] = routeConditions[guardIndex]+(expiryGuards[routeIds[guardIndex]] as string); }
+    guardIndex = guardIndex+1;
+  }
+  // A provider-bearing part owns its own result, not a composed operation: the deadline it records when
+  // it admits a reply is issued beside its owner's fields and expires in the same independently scheduled
+  // transition. The pair is compiler metadata, so a fragment cannot add one and a pair that names no
+  // issued number/boolean field rejects here instead of leaving a value nothing can retire.
+  for (let instance of composition.screen.instances) {
+    if (!Object.hasOwn(instance,"deadlines")) { continue; }
+    for (let pair of instance.deadlines as screens.Deadline[]) {
+      let expires: string = s.text(pair.expires); let expired: string = s.text(pair.expired);
+      let instant: Field | null = null; let flag: Field | null = null;
+      for (let entry of allFields) { if (entry.name === expires) { instant = entry; } if (entry.name === expired) { flag = entry; } }
+      if (instant === null || flag === null) { s.reject("Instance deadline is not an issued resource: "+instance.id+" "+expires); }
+      if ((instant as Field).type !== "number") { s.reject("Instance deadline instant is not an issued number: "+instance.id+" "+expires); }
+      if ((flag as Field).type !== "boolean") { s.reject("Instance deadline prerequisite is not an issued boolean: "+instance.id+" "+expired); }
+      if ((instant as Field).role !== "authoritative" || (flag as Field).role !== "authoritative") { s.reject("Instance deadline is not authoritative state: "+instance.id+" "+expires); }
+      let known: boolean = false;
+      for (let prior of deadlines) { if (prior.expires === expires && prior.expired === expired) { known = true; } }
+      if (known) { s.reject("Duplicate issued deadline: "+expires); }
+      deadlines[deadlines.length] = {expires:expires,expired:expired};
+    }
+  }
   let routeIndex: number = 0;
   while (routeIndex < routeIds.length) {
     let routeId: string = routeIds[routeIndex]; let routeKind: string = routeKinds[routeIndex]; let routeQueue: string = routeQueues[routeIndex];
@@ -1036,13 +1152,16 @@ export async function assembleWith(composition: screens.Composition, computation
   // reading its lane admitted and compiled policy compares it with each recorded instant. An
   // undecidable reading expires an operation that has a deadline, and an operation that already
   // expired is never re-trusted, so a later matched reading cannot make it current again.
+  // The expiry transition retires every issued deadline, whether it belongs to a composed operation or to
+  // a provider-bearing part. The flag is what every readiness, publication and admission reads, so an
+  // expired evidence is display-only from the reading that retires it.
   let expirySource: string = "export function expireOperations(state: AppState, at: number): AppState {\n";
-  if (operations.length === 0) { expirySource = expirySource+"  return state;\n}\n"; }
+  if (deadlines.length === 0) { expirySource = expirySource+"  return state;\n}\n"; }
   else {
     let expiredChanges: Record<string, string> = {};
-    for (let operation of operations) {
-      let name: string = operation.expired;
-      expirySource = expirySource+"  let "+name+": boolean = state."+name+";\n  if (!"+name+" && state."+operation.expires+" !== 0 && (!Number.isFinite(at) || at >= state."+operation.expires+")) { "+name+" = true; }\n";
+    for (let deadline of deadlines) {
+      let name: string = deadline.expired;
+      expirySource = expirySource+"  let "+name+": boolean = state."+name+";\n  if (!"+name+" && state."+deadline.expires+" !== 0 && (!Number.isFinite(at) || at >= state."+deadline.expires+")) { "+name+" = true; }\n";
       expiredChanges[name] = name;
     }
     expirySource = expirySource+"  return recompute("+copyExpression(allFields,expiredChanges,"state")+");\n}\n";
@@ -1079,8 +1198,15 @@ export async function assembleWith(composition: screens.Composition, computation
   else {
     admitSource = admitSource+"  if (!Number.isFinite(sequence) || sequence < 1 || phase === \"\" || !Number.isFinite(admittedAt) || admittedAt < 1) { return state; }\n";
     admitSource = admitSource+"  if (expiresAt !== 0 && (!Number.isFinite(expiresAt) || expiresAt < 0)) { return state; }\n";
+    // The issued prerequisites are the admission's own decision, not only the send and reply checks: an
+    // unready argument, an invalid draft or an expired evidence refuses the invocation before any record
+    // is written, so a refused admission changes no business state (the owner's candidate included) and
+    // starts no call. The live store is the state the tap was dispatched on.
+    let admissionIndex: number = 0;
     for (let operation of operations) {
       let status: string = "status_"+operation.id;
+      admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && !("+conditions[admissionIndex]+")) { return state; }\n";
+      admissionIndex = admissionIndex+1;
       let changes: Record<string, string> = {}; changes[status] = "\"pending\""; changes["sequence_"+operation.id] = "sequence"; changes["phase_"+operation.id] = "phase"; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false";
       admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && state."+status+" !== \"pending\") { return recompute("+copyExpression(allFields,changes,"candidate")+"); }\n";
     }
@@ -1202,11 +1328,32 @@ export async function assembleWith(composition: screens.Composition, computation
           for (let dependency of computation.dependencies) { for (let input of allFields) { if (input.name === dependency && input.role === "derived") { ready = "state."+input.name+"_ready && ("+ready+")"; } } }
           let value: string = syntaxValue(results[4]);
           let reason: string = syntaxValue(results[5]);
+          // The live expiry prerequisites this value depends on: the operations whose result surface its
+          // read closure reaches, and the deadline pair a provider-bearing part declares for its own
+          // result. Expired evidence stays displayed and is never ready, so no calculation and no action
+          // satisfies it.
+          let stale: string = "";
+          let reach: string[] = readClosure(computation.dependencies,producerReads);
+          for (let operation of operations) {
+            let reached: boolean = false;
+            for (let resource of replyWrites[operation.id] as string[]) { if (s.contains(reach,resource)) { reached = true; } }
+            if (!reached) { continue; }
+            stale = stale === "" ? "state."+operation.expired : stale+" || state."+operation.expired;
+          }
+          if (Object.hasOwn(computation,"expiry")) { let declared: DeadlineRecord[] = computation.expiry as DeadlineRecord[]; for (let pair of declared) {
+            let expired: string = s.text(pair.expired); let held: Field | null = null;
+            for (let entry of allFields) { if (entry.name === expired) { held = entry; } }
+            if (held === null || (held as Field).type !== "boolean") { s.reject("Computation expiry prerequisite is not an issued boolean resource: "+computation.instance+"."+computation.field+" "+expired); }
+            stale = stale === "" ? "state."+expired : stale+" || state."+expired;
+          } }
           let changes: Record<string, string> = {}; changes[target.name] = "null"; changes[target.name+"_ready"] = "false"; changes[target.name+"_reason"] = reason; if (displayable(target.type)) { changes[target.name+"_display"] = placeholder(target.type); }
           recompute = recompute+"  if ("+ready+") {\n    let value: "+target.type+" = "+value+";\n";
           let finite: string = "true"; if (target.type === "number") { finite = "Number.isFinite(value)"; }
           recompute = recompute+"    if ("+finite+") {\n";
           let available: Record<string, string> = {}; available[target.name] = "value"; available[target.name+"_ready"] = "true"; available[target.name+"_reason"] = "\"\""; if (displayable(target.type)) { available[target.name+"_display"] = "value"; }
+          // Expired evidence is kept for display but never ready: the retained value stays available as
+          // the prepared display while the located reason names the stale evidence.
+          if (stale !== "") { available[target.name+"_ready"] = "!("+stale+")"; available[target.name+"_reason"] = "("+stale+") ? "+literals.quote(expiredReason())+" : ("+reason+")"; }
           let setAvailable: string = ""; let setUnavailable: string = "";
           for (let name of Object.keys(available)) { setAvailable += "      state."+name+" = "+(available[name] as string)+";\n"; }
           for (let name of Object.keys(changes)) { setUnavailable += "      state."+name+" = "+(changes[name] as string)+";\n"; }
@@ -1249,11 +1396,19 @@ export async function assembleWith(composition: screens.Composition, computation
   // A restored pending invocation is captured work: no effect of it survives the reopen, so the
   // operation is stale before any view or recomputation reads it and its record never authorizes a
   // reply that can no longer arrive.
+  // A restored deadline is a monotone reading the prior process took, so the current clock cannot decide
+  // it: a device restart starts the reading below the recorded instant, and no later matched reading may
+  // re-trust it. An undecidable expiry restores expired, the same rule the operation model applies to an
+  // expiry it cannot decide, while the recorded instant and the retained result both survive.
   let restoredOperations: string = "";
   for (let operation of operations) {
     let status: string = "status_"+operation.id;
     let stale: Record<string, string> = {}; stale[status] = "\"stale\"";
     restoredOperations = restoredOperations+"  if (candidate."+status+" === \"pending\") { candidate = "+copyExpression(allFields,stale,"candidate")+"; }\n";
+  }
+  for (let deadline of deadlines) {
+    let retired: Record<string, string> = {}; retired[deadline.expired] = "true";
+    restoredOperations = restoredOperations+"  if (candidate."+deadline.expires+" !== 0) { candidate = "+copyExpression(allFields,retired,"candidate")+"; }\n";
   }
   declarations = declarations+"export function bridgePersistedState(state: AppState): Record<string, unknown> {\n  let result: Record<string, unknown> = {};\n"+projection+"  return result;\n}\n";
   declarations = declarations+"export function bridgeRestoredState(source: Record<string, unknown>): AppState {\n  for (let key of Object.keys(source)) {\n"+rejection+"  }\n"+required+"  let candidate: AppState = "+copyExpression(allFields,restored,"")+";\n"+restoredOperations+"  return recompute(candidate);\n}\n";

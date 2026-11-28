@@ -427,7 +427,7 @@ export function emittedInvocation(part: EmittedPart): string {
   // composed instance exactly as it resolves every other emitted helper.
   let prefix: string = part.id+"_";
   let callArguments: string = part.argument === "0" ? "()" : "(argument)";
-  let refused: string = "function refused_"+part.id+"(sequence:number,argument:number,code:string,message:string):"+part.completion+" { return {accepted:false,sequence:sequence,argument:argument,ok:false,value:0,code:code,outcome:\"failure\",message:message}; }";
+  let refused: string = "function refused_"+part.id+"(sequence:number,argument:number,code:string,message:string):"+part.completion+" { return {accepted:false,sequence:sequence,argument:argument,ok:false,value:0,code:code,outcome:\"failure\",message:message,expires:0}; }";
   // A not-admitted effect answers the action it was started for, never the live invocation: the
   // sequence -1 cannot match any issued record, so a duplicate tap's refusal changes no bookkeeping of
   // the read already in flight and that read's own reply still publishes.
@@ -483,13 +483,16 @@ export function emittedInvocation(part: EmittedPart): string {
     +"  let sameWindow:boolean = relative < 0 || livePeriod === period;\n"
     +"  let unexpired:boolean = !windowed || (liveNow >= now && liveNow < expiresAt && liveTrusted && sameWindow);\n"
     +"  if(!unexpired){return refused_"+part.id+"(state."+prefix+"sequence,argument,\"EXPIRED\",\"Invocation expired\");}\n"
-    +"  return {accepted:true,sequence:state."+prefix+"sequence,argument:argument,ok:ok,value:value,code:code,outcome:outcome,message:message};\n"
+    +"  return {accepted:true,sequence:state."+prefix+"sequence,argument:argument,ok:ok,value:value,code:code,outcome:outcome,message:message,expires:windowed ? expiresAt : 0};\n"
     +"}";
   let reducer: string = "export function complete_"+part.id+"(state:AppState, action:"+part.completion+"):AppState {\n"
     +"  if(!state."+prefix+"pending || action.sequence !== state."+prefix+"sequence || action.argument !== state."+prefix+"argument){return state;}\n"
     +"  if(!action.accepted){return {"+prefix+"pending:false,"+prefix+"valid:false,"+prefix+"code:action.code,"+prefix+"outcome:action.outcome,"+prefix+"status:action.message};}\n"
     +"  if(!("+part.ready+") || action.argument !== "+part.argument+"){return {"+prefix+"pending:false,"+prefix+"valid:false,"+prefix+"status:\"Inputs changed; load again\"};}\n"
-    +"  return {"+prefix+"pending:false,"+prefix+"valid:action.ok,"+prefix+"value:action.value,"+prefix+"code:action.code,"+prefix+"outcome:action.outcome,"+prefix+"status:action.message};\n"
+    // The admitted reply records the window it was admitted under, so the result it publishes expires at
+    // that instant and never later. A later reply replaces the deadline of the invocation it answers and
+    // clears the prerequisite the expiry transition set.
+    +"  return {"+prefix+"pending:false,"+prefix+"valid:action.ok,"+prefix+"value:action.value,"+prefix+"code:action.code,"+prefix+"outcome:action.outcome,"+prefix+"status:action.message,"+prefix+"expires:action.expires,"+prefix+"expired:false};\n"
     +"}";
   return refused+"\n"+effect+"\n"+reducer;
 }

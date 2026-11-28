@@ -97,6 +97,15 @@ export function writes(ownership: Ownership, instance: screens.Instance, facts: 
   for (let handler of instance.fragment.updates) { collectWrites(functions,handler.function,instance,ownership,result,[]); }
   return result;
 }
+// The qualified authoritative resources one handler supplies: the same write facts and the same local
+// helper closure `writes` uses, resolved for a single reducer. A provider reply's own result surface is
+// exactly what that reducer writes, so a consumer of it can depend on the reply's live expiry without
+// retiring the unrelated results of the same owner.
+export function handlerWrites(ownership: Ownership, instance: screens.Instance, facts: Record<string, unknown>, handler: string): string[] {
+  let result: string[] = [];
+  collectWrites(functionsOf(facts,instance.id),handler,instance,ownership,result,[]);
+  return result;
+}
 function collectWrites(functions: Record<string, unknown>, name: string, instance: screens.Instance, ownership: Ownership, result: string[], path: string[]): void {
   if (!Object.hasOwn(functions,name)) { s.reject("Unissued owner reducer: "+instance.id+"."+name); }
   if (s.contains(path,name)) { s.reject("Recursive reducer write summary: "+instance.id+"."+name); }

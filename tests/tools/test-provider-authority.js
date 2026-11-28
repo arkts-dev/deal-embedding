@@ -82,7 +82,11 @@ function open(emitted, facts) {
    const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));
    const {entry,rt,checkpointSchema}=dealLoad(factories,'experience_entry.js');
    const scheduleEffect=(invoke,complete,fail,exited)=>{Promise.resolve().then(invoke).then(complete).catch(fail).finally(exited);};
-   globalThis.session=createDealUiSession(entry,rt,null,scheduleEffect,checkpointSchema);`, runtime);
+   globalThis.session=createDealUiSession(entry,rt,null,scheduleEffect,checkpointSchema);
+   // The compiled app module of the same pair: the emitted restore roles are the record's only reader,
+   // so a retained deadline is revalidated exactly as a cold reopen would.
+   globalThis.appEntry=dealLoad(factories,'experience.js').entry;
+   globalThis.liveState=()=>createDealUiCheckpoint(rt,checkpointSchema,entry.bridgeSchemaDigest.$f()).decode(JSON.parse(session.checkpoint()),entry.bridgeInitialState.$sig.substring(4));`, runtime);
   const state = () => JSON.parse(vm.runInContext('session.state()', runtime));
   const tree = () => JSON.parse(vm.runInContext('session.snapshot()', runtime)).tree;
   function props(node) { return Object.fromEntries(node.props.map(prop => [prop.name, prop])); }
@@ -91,7 +95,12 @@ function open(emitted, facts) {
   const requests = () => JSON.parse(vm.runInContext('dealCapabilities.take()', runtime));
   const deliver = reply => { runtime.reply = reply; vm.runInContext('dealCapabilities.deliver([reply])', runtime); };
   const configure = config => { runtime.facts = config; runtime.config = config; vm.runInContext('configureDealSession(config)', runtime); };
-  return { state, tree, loadButton, requests, deliver, configure, runtime };
+  // The Session's own expiry carrier: the emitted ticker the driver dispatches with the reading it took.
+  function expirySlot() { return find(tree(), node => { if (node.component.split('.').pop() !== 'Ticker') return undefined; const all = props(node); return all.id !== undefined && all.id.stringValue === 'session_expiry' ? all.onTick.actionSlot : undefined; }); }
+  const expire = at => { const slot = expirySlot(); assert.ok(Number.isInteger(slot) && slot >= 0, 'the emitted pair binds no expiry carrier'); vm.runInContext('session.dispatch(' + slot + ',' + JSON.stringify(String(at)) + ')', runtime); };
+  // One cold reopen of the live record through the compiled pair's own bridge roles.
+  const reopen = () => JSON.parse(vm.runInContext(`(() => { const live = liveState(); const again = appEntry.bridgeRestoredState.$f(appEntry.bridgePersistedState.$f(live)); return JSON.stringify({deadline: again.${scalar('expires')}, expired: again.${scalar('expired')}, value: again.${scalar('value')}, valid: again.${scalar('valid')}, ready: again.f_parts_rate_ready, reason: again.f_parts_rate_reason, display: again.f_parts_rate_display}); })()`, runtime));
+  return { state, tree, loadButton, requests, deliver, configure, expire, reopen, runtime };
 }
 async function dispatch(app, payload = null) {
   const button = app.loadButton();
@@ -260,6 +269,45 @@ const scalar = name => 'f_parts_scalar_0_' + name;
   current = windowed.state();
   assert.equal(current[scalar('valid')], true, 'a reply inside its window was refused');
   assert.equal(current[scalar('value')], 42, 'a reply inside its window published no value');
+  // The admitted reply records the window it was admitted under; nothing derives it again later.
+  assert.equal(current[scalar('expires')], 1500, 'the admitted reply did not record the window it was admitted under');
+  assert.equal(current[scalar('expired')], false, 'the admitted reply started expired');
+  assert.equal(current.f_parts_rate_ready, true, 'the published result was unready inside its own window');
+
+  // A result past its window: the Session's own expiry lane commits the recorded deadline, and the value
+  // it published becomes display-only stale. Readiness is false, so no calculation, publication or action
+  // satisfies it; the retained value stays displayed and the located reason names the stale evidence,
+  // while the authoritative reply classification survives unchanged.
+  const retiring = open(emitted, grantedFacts({ now: 1000, expiry: { 'host/probe/read': { relativeMs: 500 } } }));
+  await dispatch(retiring);
+  await tick();
+  const retiringCall = retiring.requests();
+  assert.equal(retiringCall.length, 1, 'the windowed read did not reach the provider');
+  retiring.deliver({ id: retiringCall[0].id, ok: true, value: 42 });
+  for (let turn = 0; turn < 200; turn++) await tick();
+  current = retiring.state();
+  assert.equal(current[scalar('expires')], 1500, 'the admitted read recorded no window');
+  assert.equal(current.f_parts_rate, 42, 'the admitted read published no derived value');
+  const open_live = retiring.state();
+  assert.equal(open_live.f_parts_rate_ready, true, 'the derived value was unready before its window passed');
+  retiring.expire(1499);
+  assert.equal(retiring.state()[scalar('expired')], false, 'a reading before the recorded deadline expired the result');
+  assert.equal(retiring.state().f_parts_rate_ready, true, 'a reading before the recorded deadline withdrew the result');
+  retiring.expire(1500);
+  current = retiring.state();
+  assert.equal(current[scalar('expired')], true, 'the expiry lane did not commit the recorded deadline');
+  assert.equal(current.f_parts_rate_ready, false, 'an expired result still satisfied a calculation');
+  assert.equal(current.f_parts_rate_display, 42, 'an expired result lost its retained display value');
+  assert.equal(String(current.f_parts_rate_reason).includes('Expired'), true, 'an expired result reported no stale reason: ' + current.f_parts_rate_reason);
+  assert.equal(current[scalar('status')], 'Loaded', 'the authoritative reply classification was rewritten by the expiry');
+  assert.equal(String(current[scalar('notice') + '_display']).includes('expired'), true, 'the status text still reported the pre-expiry message: ' + current[scalar('notice') + '_display']);
+  // A cold reopen keeps the recorded deadline and restores it expired: the instant was taken by the prior
+  // process, so the current clock cannot decide it and the retained evidence stays display-only.
+  const reopened = retiring.reopen();
+  assert.equal(reopened.deadline, 1500, 'the restored record lost its recorded deadline');
+  assert.equal(reopened.expired, true, 'a restored relative deadline the current clock cannot decide restored unexpired');
+  assert.equal(reopened.ready, false, 'a restored expired result satisfied a calculation');
+  assert.equal(reopened.display, 42, 'a restored expired result lost its retained display value');
 
   // An absolute window as given expires the reply that arrives after it.
   const absolute = open(emitted, grantedFacts({ now: 1000, expiry: { 'host/probe/read': { absolute: 1500 } } }));

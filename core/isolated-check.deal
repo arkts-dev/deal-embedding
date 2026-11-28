@@ -547,10 +547,10 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
     }
   }
   // The expiry transition is issued metadata as well: one action commits the compiled expiry policy at
-  // the reading the Session lane took, and the deadline pairs are exactly one per issued operation,
-  // re-derived from the operation identity. A dropped pair leaves an operation nothing ever expires, so
-  // an invocation past its deadline could still satisfy a calculation or an action while its unexpired
-  // flag stayed false.
+  // the reading the Session lane took, and the deadline pairs are exactly one per issued operation plus
+  // the pair a provider-bearing part declares for its own result, re-derived from the issued identity. A
+  // dropped pair leaves a result nothing ever expires, so evidence past its deadline could still satisfy
+  // a calculation or an action while its unexpired flag stayed false.
   if (Object.hasOwn(composition,"expiry")) {
     let expirySection: Record<string, unknown> = composition.expiry as Record<string, unknown>;
     let action: string = s.optionalText(expirySection,"action"); let carrier: string = s.optionalText(expirySection,"carrier");
@@ -560,18 +560,28 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
     let operationIds: string[] = [];
     for (let record of decoded.records(composition.operations)) { operationIds[operationIds.length] = s.text(record.id); }
     let deadlines: Record<string, unknown>[] = decoded.records(expirySection.deadlines);
-    if (deadlines.length !== operationIds.length) { return "ADMISSION_OWNERSHIP: expiry deadline records differ from the issued operations"; }
-    let expiring: string[] = [];
+    if (deadlines.length < operationIds.length) { return "ADMISSION_OWNERSHIP: expiry deadline records differ from the issued operations"; }
+    let expiring: string[] = []; let issued: string[] = [];
     for (let pair of deadlines) {
       let expires: string = s.optionalText(pair,"expires"); let expired: string = s.optionalText(pair,"expired");
-      if (!expires.startsWith("expires_")) { return "ADMISSION_OWNERSHIP: expiry deadline names no issued operation: "+expires; }
-      let operation: string = expires.substring(8);
-      if (expires !== "expires_"+operation || expired !== "expired_"+operation) { return "ADMISSION_OWNERSHIP: expiry deadline differs from its operation identity: "+operation; }
-      if (!s.contains(operationIds,operation)) { return "ADMISSION_OWNERSHIP: expiry deadline names no issued operation: "+operation; }
-      if (s.contains(expiring,operation)) { return "ADMISSION_OWNERSHIP: operation carries two expiry deadlines: "+operation; }
-      expiring[expiring.length] = operation;
+      if (s.contains(issued,expires+"/"+expired)) { return "ADMISSION_OWNERSHIP: duplicate expiry deadline: "+expires; }
+      issued[issued.length] = expires+"/"+expired;
       if (!s.contains(declared,expires)) { return "ADMISSION_OWNERSHIP: expiry deadline outside the compiled declarations: "+expires; }
       if (!s.contains(declared,expired)) { return "ADMISSION_OWNERSHIP: expiry prerequisite outside the compiled declarations: "+expired; }
+      if (expires.startsWith("expires_")) {
+        let operation: string = expires.substring(8);
+        if (expires !== "expires_"+operation || expired !== "expired_"+operation) { return "ADMISSION_OWNERSHIP: expiry deadline differs from its operation identity: "+operation; }
+        if (!s.contains(operationIds,operation)) { return "ADMISSION_OWNERSHIP: expiry deadline names no issued operation: "+operation; }
+        if (s.contains(expiring,operation)) { return "ADMISSION_OWNERSHIP: operation carries two expiry deadlines: "+operation; }
+        expiring[expiring.length] = operation;
+      } else {
+        // A deadline a provider-bearing part records for its own result names that result's instants: the
+        // pair is the same identity relation, so a renamed or mismatched prerequisite rejects instead of
+        // expiring something else.
+        if (!expires.endsWith("_expires")) { return "ADMISSION_OWNERSHIP: expiry deadline names no issued result: "+expires; }
+        let result: string = expires.substring(0,expires.length-8);
+        if (expired !== result+"_expired") { return "ADMISSION_OWNERSHIP: expiry deadline differs from its result identity: "+result; }
+      }
     }
     for (let id of operationIds) { if (!s.contains(expiring,id)) { return "ADMISSION_OWNERSHIP: issued operation without its expiry deadline: "+id; } }
   }

@@ -17,6 +17,8 @@ data class EmbeddingConfig(
     val clockToleranceMs: Long = 2_000,
     /** Host placement of the compiled human questions; absent means an admitted question stays unanswered. */
     val questions: QuestionProvider? = null,
+    /** Host-issued frozen-request determination; absent means only a host confirmation authorizes a mutation. */
+    val authority: RequestAuthority? = null,
 ) {
     init {
         require(CompileInput.target(target) != null) { "Invalid host presentation target: $target" }

@@ -240,9 +240,11 @@ assert.strictEqual(checkpointState().expires_done,684000,'the re-admitted invoca
 const checkpoint=JSON.parse(vm.runInContext('persistDealUi()',context));
 vm.runInContext(`mountWith(${JSON.stringify(checkpoint)})`,context);
 assert.strictEqual(checkpointState().expires_done,684000,'the restored record lost its recorded deadline');
-assert.strictEqual(checkpointState().expired_done,false,'a restored invocation was expired before its deadline');
+// A restored deadline is a monotone reading the prior process took: the current clock cannot decide it,
+// so it restores expired instead of re-trusting evidence a device restart made undecidable.
+assert.strictEqual(checkpointState().expired_done,true,'a restored relative deadline was trusted again');
 expire(683999);
-assert.strictEqual(checkpointState().expired_done,false,'the expiry driver expired an operation before its deadline');
+assert.strictEqual(checkpointState().expired_done,true,'a reading before a restored deadline re-trusted it');
 expire(684000);
 const expired=checkpointState();
 assert.strictEqual(expired.expired_done,true,'the expiry driver did not commit the recorded deadline at its reading');

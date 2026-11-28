@@ -11,7 +11,7 @@ class Embedding internal constructor(private val context: Context, internal val 
     companion object {
         fun open(context: Context, config: EmbeddingConfig, capabilities: List<NativeCapabilities> = emptyList(), trustProvider: (Int) -> Boolean = { false }): ApplicationProtocol {
             val application = context.applicationContext
-            val registry = CapabilityRegistry(application, CapabilityDiscovery(application,trustProvider,config.execution),capabilities,config.execution)
+            val registry = CapabilityRegistry(application, CapabilityDiscovery(application,trustProvider,config.execution),capabilities,config.execution,config.authority)
             val model = config.inference?.let { provider -> object : ModelClient {
                 override fun complete(request: InferenceRequest, cancellation: GenerationCancellation, log: EmbeddingLog) =
                     provider.complete(request,cancellation)
@@ -83,7 +83,7 @@ class Embedding internal constructor(private val context: Context, internal val 
         state.cancellation.check()
         val frozen=config.copy(contracts=state.contracts)
         val engine=synchronized(this){check(!stopped);runtime.sandbox()}
-        val candidate=ExperienceGenerator(context,frozen,engine,registry).generate(state.intent,contextJson(state.context),model,state.cancellation,{},state.log,state.context.id,contextSchema(state.context).json())
+        val candidate=ExperienceGenerator(context,frozen,engine,registry).generate(state.intent,contextJson(state.context),model,state.cancellation,{},state.log,state.context.id,contextSchema(state.context).json(),FrozenRequest(state.title,state.intent,contextJson(state.context)))
         try { return synchronized(this){state.cancellation.check();check(!stopped);issue(state.title,candidate)} }catch(e:Throwable){runCatching{candidate.close()}.onFailure{e.addSuppressed(it)};throw e}
     }
     @Synchronized fun cancel(request:GenerationRequest){(requests[request.id] ?: error("Invalid request")).cancellation.cancel()}

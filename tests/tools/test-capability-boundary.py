@@ -46,6 +46,28 @@ facts = registry[registry.index('private fun facts('):registry.index('@Synchroni
 derivation = 'val classes = acceptedClasses(providers.values.map { it.contract to it.classes })'
 assert facts.count(derivation) == 1, 'the accepted provider sources state the class of every function: ' + derivation
 assert 'locals' not in facts, 'every accepted function is classified from the accepted providers, not the local registrations: ' + ' '.join(facts.split())
+# The frozen-request determination compiled admission reads is issued once per Session from the request
+# that Experience consumed, through the host's own determination surface and beside the accepted
+# contracts' own targets. The registry is the only producer of that fact: a constant false can never let
+# a request-disclosed mutation through, and a target the registry named itself would be authority
+# generation never received, so the `determination` control breaks this call site.
+determination = 'val determination = requestDetermination(origin, request, authority, disclosedTargets())'
+session = registry[registry.index('@Synchronized override fun openSession('):registry.index('private fun cancelRemote(')]
+assert session.count(determination) == 1, 'the Session issues its frozen-request determination from the consumed request: ' + determination
+assert 'private val determination: String' in registry, 'the Session keeps the determination it issued: ' + ' '.join(session.split())[:400]
+assert 'CapabilityFacts(classes, confirmation, origin, determination.isNotEmpty(), determination)' in facts, 'the facts publish the issued determination instead of a constant: ' + ' '.join(facts.split())
+assert 'false, ""' not in facts, 'the published determination is never a hardcoded false: ' + ' '.join(facts.split())
+assert 'disclosedTargets()' in facts and 'provider.contract.module + "/" + function.name' in facts, 'an undisclosed target names no issued operation: ' + ' '.join(facts.split())
+# The published target is not the whole determination: the dispatch boundary asks the same host surface for
+# the exact validated argument snapshot the call will send, so a request authorizes the mutation it
+# disclosed and not every payload of that target. The `request-snapshot` control breaks this decision.
+declared = (root / 'android/src/capabilities/CapabilityCall.kt').read_text()
+bound = 'return authority.authorizes(request, target, argumentsJson)'
+assert declared.count(bound) == 1, 'the determination binds the validated argument snapshot, not only the target: ' + bound
+snapshotAdmission = 'return live.origin == "generated" && live.requestAuthorizes && live.requestTarget == target && snapshotDetermined(target, argumentsJson)'
+assert declared.count(snapshotAdmission) == 1, 'the send admission requires the snapshot the determination binds: ' + snapshotAdmission
+wiring = 'CapabilityCall({ facts(origin, determination) }, { target, arguments -> requestSnapshotDetermined(origin, request, authority, target, arguments) })'
+assert registry.count(wiring) == 1, 'the Session asks the consumed request for the snapshot each call will send: ' + wiring
 # Each accepted provider carries the class its own disclosure stated: a local registration's class map or
 # the class a discovered provider published beside its contract. Neither shape can lose it between the
 # disclosure and the facts, so a registry that keeps only the contract record is the defect this asserts.
@@ -60,6 +82,7 @@ sources = [
     generated,
     root / 'android/src/ProtocolFailure.kt',
     root / 'android/src/Protocol.kt',
+    root / 'android/src/RequestAuthority.kt',
     root / 'android/src/capabilities/InvocationContext.kt',
     root / 'android/src/capabilities/CapabilityBoundary.kt',
     root / 'android/src/capabilities/CapabilityCodec.kt',

@@ -276,7 +276,7 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
   assert(deal.includes('export class f_parts_Load_scalar_0 {\n  sequence: number;\n}'),'the Load action declares the number sequence payload');
   assert.equal(fs.readFileSync(path.join(emitted,'scalar-read','provider-0.d.deal'),'utf8').trim(),declaration(providerContract),'the pair compiled against the contract this item serves');
   assert(source.includes('ui.Button(text: "Load Scalar", value: state.f_parts_scalar_0_sequence, onClick: action app.f_parts_Load_scalar_0 {sequence: payload})'),source);
-  assert(source.includes('ui.Text(text: state.f_parts_scalar_0_status)'),source);
+  assert(source.includes('ui.Text(text: state.f_parts_scalar_0_notice_display)'),source);
   assert(!source.includes('{sequence: state.'),'the Load action never binds its payload field to a state read');
   const loadButton=()=>{let found;nodes(runtime.tree(),'Button',node=>{if(props(node).text.stringValue==='Load Scalar')found={slot:slot(node,'onClick'),value:props(node).value.numberValue};});return found;};
   let load=loadButton();

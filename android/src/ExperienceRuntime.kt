@@ -66,7 +66,7 @@ internal class ExperienceRuntime(private val context: Context, private val capab
         check(store.persisted){"Prepared store has not been persisted"}
         check(!workspaces.containsKey(store.id)){"Workspace already active"}
         val candidate=store.candidate
-        val live=LiveWorkspace(store.id,store.title,UiSession(context,capabilities,sandbox(),config,candidate.log.bind(store.id,store.session),candidate.identity,store.id,originName(candidate.origin)),candidate.output,candidate.source,candidate.origin,candidate.attempts)
+        val live=LiveWorkspace(store.id,store.title,UiSession(context,capabilities,sandbox(),config,candidate.log.bind(store.id,store.session),candidate.identity,store.id,originName(candidate.origin),candidate.frozen),candidate.output,candidate.source,candidate.origin,candidate.attempts)
         val snapshot=try {
             val restored=if(config.retainState)storage.state(store.id,candidate.source)else null
             live.session.mount(candidate.output,restored)

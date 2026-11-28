@@ -1628,7 +1628,7 @@
       "owner": "execution-provider-workflows-and-persistence",
       "requirement": "A mutation is authorized only by an unambiguous frozen-request determination or a correlated host confirmation; unclassified functions are mutating; denial sends nothing and is final.",
       "status": "partial",
-      "blocker": "The compiled precedence holds (identity, grant, epoch, disclosure, host classification, validated arguments; an unclassified function is mutating; only a generated Experience holds a request determination naming the exact function; an ambiguous, supplied or catalogue mutation needs an approval naming the same function and validated argument snapshot; a denial is final and a stale approval dispatches nothing). The classification is disclosed, not assumed: a provider publishes its per-function read or mutating class beside the version-1 contract (CapabilityService.describe, NativeCapabilities.disclosure, CapabilityBoundary.classification) instead of as a field of the public record, and the consuming registry derives the class of every accepted function - locally registered or discovered - from its own provider disclosure, so a discovered read is admitted and dispatches once while an unclassified function stays mutating (tests/tools/test-capability-boundary.py). The host dispatch boundary decides every provider call an emitted admission does not wrap with the same precedence as core/execution.deal mutationAuthority/confirmationCovers: a host-confirmed denial is final, the frozen-request determination binds one exact module/function, an approved confirmation binds its target and validated argument snapshot, and anything else - including an approval of another snapshot - is refused with DENIED before it becomes pending or reaches a local or remote provider (android/src/capabilities/CapabilityCall.kt, CapabilityRegistry.Session.receive). The host surface for that fact is ApplicationProtocol.confirm, published in the Session facts as confirmation/origin/requestAuthorizes/requestTarget and consumed by the boundary; the emitted read admission still requires the host's read classification and refuses with DENIED without a call (tests/tools/test-provider-authority.py). The emitted form of that precedence now also runs in the generated catalogue effects: core/execution.deal:emittedSend emits the host confirmation bound to the target and the validated argument snapshot, the frozen-request determination and the finality of a denial into every section exchange, and tests/tools/test-catalogue-runtime.py proves that an unconfirmed or denied mutating call dispatches nothing while the approved snapshot dispatches once. The written (custom) route runs that same emitted admission: assembly links a written effect's frozen contract call to the issued operation and wraps it, so an unconfirmed, denied or undisclosed mutation from a written fragment dispatches nothing too (tests/tools/test-catalogue-runtime.py, custom group). Remaining: the compiled send/reply statement of the mutation class (core/execution.deal:send/:reply) has no production caller outside the emitted blocks; generation issues no frozen-request determination, so requestAuthorizes is published false and only a host confirmation authorizes a mutation; and holding a confirmation open across edit, revoke and close stays unproven.",
+      "blocker": "The compiled precedence holds (identity, grant, epoch, disclosure, host classification, validated arguments; an unclassified function is mutating; only a generated Experience holds a request determination naming the exact function; an ambiguous, supplied or catalogue mutation needs an approval naming the same function and validated argument snapshot; a denial is final and a stale approval dispatches nothing). The classification is disclosed, not assumed: a provider publishes its per-function read or mutating class beside the version-1 contract (CapabilityService.describe, NativeCapabilities.disclosure, CapabilityBoundary.classification) instead of as a field of the public record, and the consuming registry derives the class of every accepted function - locally registered or discovered - from its own provider disclosure, so a discovered read is admitted and dispatches once while an unclassified function stays mutating (tests/tools/test-capability-boundary.py). The host dispatch boundary decides every provider call an emitted admission does not wrap with the same precedence as core/execution.deal mutationAuthority/confirmationCovers: a host-confirmed denial is final, the frozen-request determination binds one exact module/function, an approved confirmation binds its target and validated argument snapshot, and anything else - including an approval of another snapshot - is refused with DENIED before it becomes pending or reaches a local or remote provider (android/src/capabilities/CapabilityCall.kt, CapabilityRegistry.Session.receive). The host surface for that fact is ApplicationProtocol.confirm, published in the Session facts as confirmation/origin/requestAuthorizes/requestTarget and consumed by the boundary; the emitted read admission still requires the host's read classification and refuses with DENIED without a call (tests/tools/test-provider-authority.py). The emitted form of that precedence now also runs in the generated catalogue effects: core/execution.deal:emittedSend emits the host confirmation bound to the target and the validated argument snapshot, the frozen-request determination and the finality of a denial into every section exchange, and tests/tools/test-catalogue-runtime.py proves that an unconfirmed or denied mutating call dispatches nothing while the approved snapshot dispatches once. The written (custom) route runs that same emitted admission: assembly links a written effect's frozen contract call to the issued operation and wraps it, so an unconfirmed, denied or undisclosed mutation from a written fragment dispatches nothing too (tests/tools/test-catalogue-runtime.py, custom group). The frozen-request determination is issued: `EmbeddingConfig.authority` is the host's determination surface (`RequestAuthority`), `Embedding.generate` attaches the consumed request to the candidate it built, and `CapabilityRegistry.openSession` issues exactly one determination per Session from that frozen request and the accepted contracts' own disclosed targets (`requestDetermination`, android/src/capabilities/CapabilityCall.kt) into the same Session facts compiled admission and the host dispatch boundary already read, so an unambiguous request-disclosed mutation dispatches once with no confirmation surface configured while an ambiguous, undisclosed or loaded-source one still needs the confirmation (tests/tools/fixtures/CapabilityBoundaryTest.kt). The determination binds the validated argument snapshot too: the host states which exact payload of that target the request authorizes (`RequestAuthority.authorizes`) and the dispatch boundary asks it for the snapshot each call would send (`requestSnapshotDetermined`), so another payload of the same target follows the confirmation path instead of inheriting the request's authority, while the published target compiled admission reads stays the one exact `module/function`. Remaining: the compiled send/reply statement of the mutation class (core/execution.deal:send/:reply) has no production caller outside the emitted blocks; a cold-reopened generated Experience carries no persisted request, so its mutations keep needing the confirmation (persistence-envelope work, not this determination); and holding a confirmation open across edit, revoke and close stays unproven.",
       "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-provider-authority.py python3 tests/tools/test-capability-boundary.py python3 tests/tools/test-catalogue-runtime.py",
       "sources": [
         "tests/tools/fixtures/execution-contracts.deal",
@@ -1663,7 +1663,17 @@
         "an unclassified function was read as a read",
         "discovery did not publish the host classification",
         "a discovered read did not dispatch once",
-        "an unknown function classification"
+        "an unknown function classification",
+        "the consumed request's determination was not issued",
+        "an unambiguous request-disclosed mutation did not admit without a confirmation surface",
+        "the request-disclosed mutation did not dispatch exactly once",
+        "an ambiguous request authority admitted a mutation",
+        "a loaded or catalogue Experience inherited request authority",
+        "a host without a determination surface authorized a mutation",
+        "a determination named an undisclosed function",
+        "a determination authorized another argument snapshot",
+        "the determination bound another argument snapshot",
+        "a supplied Experience bound a request snapshot"
       ]
     },
     {
@@ -1698,15 +1708,17 @@
       "owner": "execution-provider-workflows-and-persistence",
       "requirement": "Relative expiry from request admission, absolute expiry as given, expiry displayable stale but never satisfying a calculation or action, and pause/resume or uncertain time invalidating trust.",
       "status": "covered",
-      "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py node tests/tools/test-assembly.js build/v08-cutover/composed-executable/js python3 tests/tools/test-provider-authority.py python3 tests/tools/test-composer.py",
+      "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py node tests/tools/test-assembly.js build/v08-cutover/composed-executable/js python3 tests/tools/test-provider-authority.py python3 tests/tools/test-composer.py python3 tests/tools/test-catalogue-runtime.py",
       "sources": [
         "tests/tools/fixtures/execution-contracts.deal",
         "tests/tools/test-provider-authority.js",
         "tests/tools/test-trigger-driver.js",
-        "tests/tools/test-admission.js"
+        "tests/tools/test-admission.js",
+        "tests/tools/test-assembly.js",
+        "tests/tools/test-catalogue-runtime.js"
       ],
       "seam": "admit-window-trust",
-      "evidence": "The queued trigger admission records the deadline of the invocation it admits: the route reads the host-published admission instant and the window of the operation's own target, so expires_<operation> carries the invocation's window (0 when the host published none) and an explicit retry replaces the deadline of the invocation it replaced. The Session's expiry lane dispatches its own transition only for a deadline its reading has reached, so a recorded deadline produces no business revision while it is still ahead and expires the operation at its own reading without renderer polling or a published acknowledgement; the pair restores the recorded deadline through the persisted record and proves the restored invocation expires and is never re-trusted.",
+      "evidence": "The queued trigger admission records the deadline of the invocation it admits: the route reads the host-published admission instant and the window of the operation's own target, so expires_<operation> carries the invocation's window (0 when the host published none) and an explicit retry replaces the deadline of the invocation it replaced. The Session's expiry lane dispatches its own transition only for a deadline its reading has reached, so a recorded deadline produces no business revision while it is still ahead and expires the operation at its own reading without renderer polling or a published acknowledgement; the pair restores the recorded deadline through the persisted record and proves the restored invocation expires and is never re-trusted. A completed reply past its window is display-only for every consumer the composition emits: the result surface an operation's own reply handlers write (a catalogue settle dispatch record or a written effect's completion reducer) is the evidence its readers depend on, so the composer issues that producer's expiry prerequisite into each consumer's readiness condition, its captured trigger-route condition and its revision dependency set before any of them is emitted, and an unconsumed expired result advances the consumer's revision through the expiry transition while its retained value keeps being displayed with the located stale reason. Admission itself evaluates those prerequisites, so a tap over retired evidence records no pending invocation and starts no call. tests/tools/test-catalogue-runtime.py (custom group) proves the written route: an operation whose constructed argument reads a written reply refuses to dispatch once that reply is past its window, the expiry commit advances its revision exactly once, the derived value over the same reply turns unready with the stale reason while its retained display stays, and an explicit retry that admits a fresh reply re-trusts the evidence.",
       "asserts": [
         "Relative expiry window",
         "Absolute expiry was not used as given",
@@ -1735,7 +1747,28 @@
         "an expiry transition naming a foreign action was admitted",
         "the compiled pair lost an operation expiry deadline",
         "a composition without its issued ",
-        "a restored pending invocation authorized a reply"
+        "a restored pending invocation authorized a reply",
+        "the expiry lane did not commit the recorded deadline",
+        "an expired result still satisfied a calculation",
+        "an expired result lost its retained display value",
+        "an expired result reported no stale reason",
+        "the status text still reported the pre-expiry message",
+        "a restored relative deadline the current clock cannot decide restored unexpired",
+        "a restored expired result satisfied a calculation",
+        "a restored relative deadline was trusted again",
+        "an expired result lost its retained display value",
+        "the expiry discarded the authoritative reply record",
+        "the operation over a written reply does not depend on the expiry of that reply",
+        "the currentness hook of the operation over a written reply ignores its expiry prerequisite",
+        "the expiry commit advances no revision of the operation whose argument reads that reply",
+        "the derived value over the written reply does not depend on its live expiry",
+        "expired provider evidence still satisfied a calculation",
+        "expired evidence withdrew its retained display",
+        "expired evidence kept no located stale reason",
+        "the expiry commit did not advance the revision of the operation over that reply",
+        "an operation over expired provider evidence dispatched a call",
+        "an operation over expired evidence recorded an invocation",
+        "a fresh admission kept the retired prerequisite"
       ]
     },
     {
@@ -2818,7 +2851,8 @@
         "a wall jump across an interval press advances the epoch",
         "cold restore resumes the interval paused",
         "a completed interval stays complete across a cold restore",
-        "a saved composition round-trips its private clock drivers"      ],
+        "a saved composition round-trips its private clock drivers"
+      ],
       "sources": [
         "tests/tools/fixtures/catalogue-contracts.deal",
         "tests/tools/test-catalogue.js",
