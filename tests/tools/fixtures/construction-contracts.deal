@@ -1090,9 +1090,10 @@ export async function alignmentRounds(): Promise<null> {
   // an accepted instance.
   insist(enabled.open.length === 0,"An accepted need stayed open: "+s.encode(enabled.open));
   insist(alignment.reason(enabled,"summary") === "","An accepted need kept its earlier reason: "+alignment.reason(enabled,"summary"));
-  // I: a need asked in the reader round is not re-asked in the standalone round with a candidate set it
-  // already answered, and the third round offers it only the reader an earlier acceptance enables, not
-  // the reader the accepted composition already satisfied.
+  // I: a need whose required reader the accepted composition already satisfies is asked only that
+  // reader in round one, and the unavailable answer leaves its standalone kind for the standalone round
+  // instead of marking it offered; the third round offers it only the reader an earlier acceptance
+  // enables, not the reader the accepted composition already satisfied.
   let repeatPlan: plans.Plan = alignPlan("[{\"id\":\"counter\",\"type\":\"content\",\"words\":\"Keep the count\",\"reads\":[],\"spec\":{}},{\"id\":\"items\",\"type\":\"content\",\"words\":\"Toggle the items\",\"reads\":[],\"spec\":{}},{\"id\":\"reader\",\"type\":\"content\",\"words\":\"Read the meter\",\"reads\":[\"counter\"],\"spec\":{}}]");
   let repeatCandidates: alignment.Candidate[] = [alignCandidate("items","checklist","[]","[\"done:number\",\"total:number\"]"),alignCandidate("reader","reading_status","[\"latest:number\"]","[]"),alignCandidate("reader","metrics","[]","[]"),alignCandidate("reader","list_summary","[\"done:number\",\"total:number\"]","[]")];
   let repeat: alignment.Outcome = await alignment.run(alignContext(),repeatPlan,repeatCandidates,[],["note"],["latest:number"]);

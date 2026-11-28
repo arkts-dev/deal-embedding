@@ -65,10 +65,12 @@ function unused(candidates: Candidate[], need: string, used: string[]): string[]
 // need's question, so a settled or accepted need is never re-asked, a below-threshold or unavailable
 // answer is never retried with the same candidates, and a reader a publisher accepted in round 1 or 2
 // newly enables is still asked in round 3 instead of being closed by an earlier answer. A question
-// carries every candidate that round enables for that need (so a need asked for a satisfied reader also
-// offers its standalone kinds). Round 1 offers the readers the accepted composition already satisfies
-// plus that need's standalone kinds; round 2 offers only standalone kinds; round 3 offers only the
-// readers an instance accepted in round 1 or 2 enables, and is never reached without such a publisher.
+// carries every candidate that round enables for that need and no candidate another round owns: round 1
+// offers only the readers the accepted composition already satisfies, round 2 only that need's standalone
+// candidates, and round 3 only the readers an instance accepted in round 1 or 2 enables, and is never
+// reached without such a publisher. A standalone section merged into a reader question would be recorded
+// as offered and its own round skipped, so an answer that leaves the need open still reaches it
+// (docs/spec-v0.8.md:285).
 function enabled(round: number, candidates: Candidate[], initial: string[], added: string[]): boolean {
   for (let candidate of candidates) {
     if (round === 1 && candidate.reads.length > 0 && declared(candidate,initial)) { return true; }
@@ -114,7 +116,10 @@ export async function run(context: selecting.Context, plan: plans.Plan, candidat
     let needs: string[] = []; let issuable: Candidate[][] = []; let questions: selections.Question[] = [];
     for (let need of plan.needs) {
       if (s.contains(settled,need.id) || acceptedFor(outcome,need.id) || need.type === "scene") { continue; }
-      let readers: boolean = round !== 2; let standalone: boolean = round !== 3;
+      // Rounds one and three admit only a candidate with required readers and round two only a candidate
+      // with no read port; rounding a need's standalone kinds into its reader question would record them
+      // as offered and skip the round that owns them.
+      let readers: boolean = round !== 2; let standalone: boolean = round === 2;
       let choices: Candidate[] = options(candidates,need.id,publishers,used,readers,standalone);
       if (round === 3) { choices = fresh(choices,initial); }
       if (!enabled(round,choices,initial,added) || answered(offered,need.id,choices)) { continue; }
