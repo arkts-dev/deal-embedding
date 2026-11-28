@@ -114,7 +114,7 @@ assert.equal(decoded.bounds.rows[1][0].length,4,'astral text counts UTF-16 units
 assert.equal(decoded.max_rail.rows[0].detail.length,512,'512 UTF-16 units fit a rail detail');
 
 // --- reject matrix: every bound and wrong type refuses the whole parameter record.
-assert.strictEqual(results.rejections,81,'every rejection and acceptance case ran, none silently dropped');
+assert.strictEqual(results.rejections,85,'every rejection and acceptance case ran, none silently dropped');
 assert.strictEqual(results.disclosure,47,'every disclosure case ran, none silently dropped');
 
 // --- initialized fragments: display-only, immutable, seeded through the compiler mechanism.
