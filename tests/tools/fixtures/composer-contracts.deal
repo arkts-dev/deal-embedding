@@ -853,21 +853,40 @@ export async function disclosureReplay(): Promise<null> {
   insist(strings.contains(denial,"section_facts") && strings.contains(denial,"value"),"Invented key_facts value admitted: "+denial);
   return null;
 }
-// The shared bound decides the written formula question from the figure's own operand set, which
-// includes constants and issued upstream results, not only plan inputs.
+// The shared bound decides which calculation question a figure is asked from the figure's own operand
+// set, which includes constants and issued upstream results, not only plan inputs: at or under the bound
+// it is one formula question at the formula threshold, over it the written-formula question only, and no
+// figure carries both.
 export function writtenFormula(): null {
   let plan: plans.Plan = plans.decode("{\"title\":\"Total\",\"inputs\":[{\"id\":\"op0\",\"label\":\"Op 0\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1},{\"id\":\"op1\",\"label\":\"Op 1\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1},{\"id\":\"op2\",\"label\":\"Op 2\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1},{\"id\":\"op3\",\"label\":\"Op 3\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1},{\"id\":\"op4\",\"label\":\"Op 4\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1},{\"id\":\"op5\",\"label\":\"Op 5\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1}],\"constants\":[{\"id\":\"scale\",\"label\":\"Scale\",\"measure\":\"number\",\"value\":1}],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"op0\",\"op1\",\"op2\",\"op3\",\"op4\",\"op5\",\"scale\"],\"spec\":{\"label\":\"Total\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"op0+op1+op2+op3+op4+op5+scale\",\"example\":{\"inputs\":{\"op0\":1,\"op1\":1,\"op2\":1,\"op3\":1,\"op4\":1,\"op5\":1,\"scale\":1},\"result\":7}}}],\"questions\":[]}",[],[],"","");
   let definitions: parts.Definitions = parts.defineWithProviders(plan,[]);
   insist(definitions.figures.length === 1 && definitions.figures[0].operands.length === 7,"Figure alternative operands lost");
   let issued: selections.Question[] = parts.formulaQuestions(plan,definitions,{choices:[],answers:[],settled:[],usable:true});
-  let written: number = 0; let formula: number = 0;
-  for (let question of issued) { if (question.id === "written_formula_total") { written = written+1; } if (question.id === "formula_total") { formula = formula+1; } }
-  insist(written === 1 && formula === 1,"Over-cap figure did not request the written formula");
-  // A figure whose own set stays inside the bound requests no written formula.
+  let written: number = 0; let formula: number = 0; let decision: string = "";
+  for (let question of issued) { if (question.id === "written_formula_total") { written = written+1; decision = question.decision; } if (question.id === "formula_total") { formula = formula+1; } }
+  insist(written === 1 && decision === "written-formula" && formula === 0,"Over-cap figure did not request only the written formula at its own decision: "+s.encode(issued));
+  // A figure whose own set stays inside the bound requests its formula question and no written formula.
   let bounded: plans.Plan = booleanPlan();
   let boundedDefinitions: parts.Definitions = parts.defineWithProviders(bounded,[]);
   let boundedQuestions: selections.Question[] = parts.formulaQuestions(bounded,boundedDefinitions,{choices:[],answers:[],settled:[],usable:true});
-  for (let question of boundedQuestions) { insist(question.id !== "written_formula_over","Bounded figure requested a written formula"); }
+  let boundedFormula: number = 0;
+  for (let question of boundedQuestions) { insist(question.id !== "written_formula_over","Bounded figure requested a written formula"); if (question.id === "formula_over") { boundedFormula = boundedFormula+1; } }
+  insist(boundedFormula === 1,"A bounded figure requested no formula question: "+s.encode(boundedQuestions));
+  // The built part is gated on the answer its own question issued: an over-bound figure whose formula
+  // question was answered unavailable is still built when its written formula was accepted, and one whose
+  // written formula was unavailable is not built at all.
+  let unitsPreserved: selections.Answer = {id:"units_total",selected:"preserved",probability:1,accepted:true,probabilities:[]};
+  let writtenAccepted: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:"op0+op1"};
+  let writtenRefused: selections.Answer = {id:"written_formula_total",selected:"unavailable",probability:1,accepted:true,probabilities:[]};
+  let formulaRefused: selections.Answer = {id:"formula_total",selected:"unavailable",probability:1,accepted:true,probabilities:[]};
+  insist(parts.figureAccepted("total",[unitsPreserved,writtenAccepted,formulaRefused]),"An accepted written formula was discarded by the formula question the over-cap figure never issued");
+  insist(!parts.figureAccepted("total",[unitsPreserved,writtenRefused,formulaRefused]),"A refused written formula still built its figure part");
+  // Inside the bound the formula answer decides and no written answer exists.
+  let formulaKept: selections.Answer = {id:"formula_over",selected:"formula",probability:1,accepted:true,probabilities:[]};
+  let formulaDropped: selections.Answer = {id:"formula_over",selected:"unavailable",probability:1,accepted:true,probabilities:[]};
+  let unitsOver: selections.Answer = {id:"units_over",selected:"preserved",probability:1,accepted:true,probabilities:[]};
+  insist(parts.figureAccepted("over",[unitsOver,formulaKept]),"An accepted bounded formula was not built");
+  insist(!parts.figureAccepted("over",[unitsOver,formulaDropped]),"A refused bounded formula still built its figure part");
   return null;
 }
 function booleanPlan(): plans.Plan { return plans.decode("{\"title\":\"Check\",\"inputs\":[{\"id\":\"spent\",\"label\":\"Spent\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":12},{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":10}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"over\",\"type\":\"figure\",\"words\":\"Over budget\",\"reads\":[\"spent\",\"limit\"],\"spec\":{\"label\":\"Over budget\",\"format\":\"yes_no\",\"unit\":\"\",\"formula\":\"spent > limit\",\"example\":{\"inputs\":{\"spent\":12,\"limit\":10},\"result\":1}}}],\"questions\":[]}",[],[],"",""); }

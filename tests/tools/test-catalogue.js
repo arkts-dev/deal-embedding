@@ -281,6 +281,17 @@ assert.ok(owned.located.includes('probe')&&owned.located.includes('text'),'an un
 assert.ok(owned.offered.length>0&&owned.offered.includes('live_figure'),'the live figure is offered because the public probe is a host mechanism, not a discovered provider contract');
 assert.ok(owned.offered.includes('intent_panel'),'the descriptor panel is offered because it needs no provider contract');
 for (const pair of ['earn/points_ledger','measure/reading_status','tap/quick_log']) assert.ok(owned.preference.includes(pair),'the preferred kind is offered for its need: '+pair+' in '+JSON.stringify(owned.preference));
+// The preferred kind displaces every other eligible kind while it is eligible, so a section that does not
+// implement the stated behavior is never offered beside it.
+assert.deepEqual(owned.displaced,[],'a nonpreferred kind was offered beside an eligible preferred kind: '+JSON.stringify(owned.displaced));
+assert.equal(owned.candidates,3,'each of the three preferred-behavior needs carries exactly its own preferred candidate: '+String(owned.candidates));
+assert.ok(owned.unstated>1,'a need stating no preferred behavior lost its eligible candidate set: '+String(owned.unstated));
+// Another eligible kind is offered only when the preferred kind is ineligible, and each of those
+// candidates carries the located reason.
+assert.ok(owned.fallback.length>1&&owned.fallback.includes('checklist'),'the other eligible kinds were not offered when the preferred kind was ineligible: '+JSON.stringify(owned.fallback));
+assert.ok(!owned.fallback.includes('points_ledger'),'an ineligible preferred kind was still offered: '+JSON.stringify(owned.fallback));
+assert.equal(owned.fallbackUnreasoned,0,'a displaced preference kept no located reason for one of its candidates: '+String(owned.fallbackUnreasoned));
+assert.ok(owned.fallbackReason.includes('points_ledger')&&owned.fallbackReason.includes('earn or redeem')&&owned.fallbackReason.includes('not implemented'),'the displaced preference does not locate the preferred kind, the behavior and the reason: '+owned.fallbackReason);
 // --- decode strictness over the full row and domain table, including the shared decimals field.
 const strict=await step('strictness');
 assert.equal(strict,148,'the strictness matrix runs every listed row and domain case exactly once');
