@@ -253,6 +253,27 @@ export async function disclosure(): Promise<number> {
   let invented_detail_row: catalogue.Configured = await configured("checklist","{\"items\":[{\"id\":\"a\",\"label\":\"Alpha\",\"detail\":\"secret\"}]}");
   let located_detail_row: string = catalogue.disclosed(invented_detail_row,"Alpha","",false);
   count = count+checked(located_detail_row.includes("(checklist): row 0 detail"),"Unlocated checklist detail refusal: "+located_detail_row);
+  // An `Entry.done` mark is a personal completion claim, so the initial checked state and the done count
+  // are seeded only from a disclosed mark. An undisclosed completed row is refused with its row and
+  // field instead of being rendered and counted as history the request or facts never disclosed.
+  let completed_row: catalogue.Configured = await configured("checklist","{\"items\":[{\"id\":\"a\",\"label\":\"Alpha\",\"done\":true}]}");
+  count = count+checked(admits(completed_row,"","{\"items\":[{\"label\":\"Alpha\",\"detail\":\"\",\"done\":true}]}",false),"Disclosed completed row refused");
+  let undisclosed_done: catalogue.Configured = await configured("checklist","{\"items\":[{\"id\":\"a\",\"label\":\"Alpha\",\"done\":true}]}");
+  let located_done: string = catalogue.disclosed(undisclosed_done,"Alpha","{\"items\":[{\"label\":\"Alpha\",\"detail\":\"\"}]}",false);
+  count = count+checked(located_done.includes("(checklist): row 0 done"),"Unlocated completed-row refusal: "+located_done);
+  // The shared entry rows of the search and master lists carry the same mark, so the one predicate
+  // decides it there too and the refusal locates the row and the field.
+  let completed_master: catalogue.Configured = await configured("master_list","{\"items\":[{\"id\":\"a\",\"label\":\"Alpha\",\"done\":true}]}");
+  let located_master_done: string = catalogue.disclosed(completed_master,"Alpha","{\"items\":[{\"label\":\"Alpha\"}]}",false);
+  count = count+checked(located_master_done.includes("(master_list): row 0 done"),"Unlocated master completed-row refusal: "+located_master_done);
+  // An absent or unchecked mark initializes empty marks and history, so it supplies no personal content
+  // and needs no evidence: requiring the spelling of `false` would refuse every ordinary open row.
+  let unchecked_row: catalogue.Configured = await configured("checklist","{\"items\":[{\"id\":\"a\",\"label\":\"Alpha\",\"done\":false}]}");
+  count = count+checked(admits(unchecked_row,"Alpha","",false),"An unchecked row demanded completion evidence");
+  // The mark belongs to the row it completes: a mark disclosed in an unrelated record does not complete
+  // a label disclosed elsewhere.
+  let split_done: catalogue.Configured = await configured("checklist","{\"items\":[{\"id\":\"a\",\"label\":\"Alpha\",\"done\":true}]}");
+  count = count+checked(!admits(split_done,"","{\"items\":[{\"label\":\"Alpha\"}],\"marks\":[{\"done\":true}]}",false),"A completion mark from an unrelated record admitted");
   // A user-owned note keeps exact disclosed text; the same note not marked user-owned is admitted.
   let owned_note: catalogue.Configured = await configured("note","{\"text\":\"invented\"}");
   let located_note: string = catalogue.disclosed(owned_note,"","",true);

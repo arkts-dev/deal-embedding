@@ -689,6 +689,20 @@ export async function decode(definition: Definition, raw: unknown): Promise<Reco
 // The empty string admits the instance; a refusal names the issued catalogue instance, its kind and
 // the supplied row or field that no evidence admits, so a rejected instance keeps a located reason.
 function refusal(entry: Configured, where: string): string { return "Undisclosed personal or factual content: section_"+entry.need+" ("+entry.definition.kind+"): "+where; }
+// A number value contributes its shortest round-trip decimal spelling, matched the way a text value is
+// matched: the spelling occurs in the evidence. The one predicate of
+// `plan-schemas-values-and-parts` "Seed disclosure" is deliberately string-based, so a label likewise
+// matches inside a longer word and a digit likewise matches inside a longer number. This domain
+// applies that predicate and never a second, stricter numeric rule of its own.
+function numeric(value: number, data: string): boolean { return disclosure.admitsNumber(data,value); }
+// An entry's completion mark is a personal claim: a checked row is admitted only when the evidence
+// carries that mark. An absent or unchecked mark initializes empty marks and history
+// (`docs/spec-v0.8.md:412`), so it carries no personal content and needs no evidence of its own.
+function marked(row: Record<string, unknown>, data: string): boolean {
+  if (!Object.hasOwn(row,"done")) { return true; }
+  if (s.encode(row.done) !== "true") { return true; }
+  return disclosure.admitsToggle(data,true);
+}
 export function disclosed(entry: Configured, original: string, facts: string, userOwned: boolean): string {
   let data: string = disclosure.evidence(original,facts);
   if (entry.definition.kind === "metrics" || entry.definition.kind === "key_facts") {
@@ -703,8 +717,9 @@ export function disclosed(entry: Configured, original: string, facts: string, us
   if (entry.definition.kind === "checklist") {
     let index: number = 0;
     for (let row of s.records(entry.parameters,"items")) {
-      if (!disclosure.admitsText(data,s.text(row.label))) { return refusal(entry,"row "+String(index)+" label"); }
-      if (!disclosure.admitsText(data,s.text(row.detail))) { return refusal(entry,"row "+String(index)+" detail"); }
+      if (!supplied(s.text(row.label),data)) { return refusal(entry,"row "+String(index)+" label"); }
+      if (!supplied(s.text(row.detail),data)) { return refusal(entry,"row "+String(index)+" detail"); }
+      if (!marked(row,data)) { return refusal(entry,"row "+String(index)+" done"); }
       index = index+1;
     }
   }
@@ -745,6 +760,7 @@ export function disclosed(entry: Configured, original: string, facts: string, us
     for (let row of s.records(entry.parameters,"items")) {
       if (!supplied(s.text(row.label),data)) { return refusal(entry,"row "+String(index)+" label"); }
       if (!supplied(s.text(row.detail),data)) { return refusal(entry,"row "+String(index)+" detail"); }
+      if (!marked(row,data)) { return refusal(entry,"row "+String(index)+" done"); }
       index = index+1;
     }
   }
@@ -826,8 +842,10 @@ export function disclosed(entry: Configured, original: string, facts: string, us
   if (userOwned && !supplied(s.text(entry.parameters.title),data)) { return refusal(entry,"title"); }
   if (userOwned && !supplied(s.text(entry.parameters.subtitle),data)) { return refusal(entry,"subtitle"); }
   if (userOwned && entry.definition.kind === "note" && !supplied(s.text(entry.parameters.text),data)) { return refusal(entry,"note text"); }
-  // Each configured row must trace to one source row or one request statement.
-  // Generated record IDs and interaction defaults are not factual values.
+  // Each configured row must trace to one source row or one request statement. Generated record IDs,
+  // interaction defaults (`selected`, `completed`) and a reminder's declared recurrence (`daily`) are
+  // configuration rather than factual values, while an entry's completion mark is personal content
+  // whenever it claims one, so it joins the same row record as the label it completes.
   for (let parameter of entry.definition.parameters) { if (parameter.origin === "disclosed" && Object.hasOwn(entry.parameters,parameter.name)) {
     let raw: unknown = entry.parameters[parameter.name];
     if (!Array.isArray(raw)) { continue; }
@@ -838,7 +856,16 @@ export function disclosed(entry: Configured, original: string, facts: string, us
       if (typeof row === "string") { values.value = row; }
       else if (typeof row === "object" && row !== null) {
         if (Array.isArray(row)) { let cell: number = 0; const cells: readonly unknown[] = row as readonly unknown[]; for (let value of cells) { values["cell"+String(cell)] = value; cell = cell+1; } }
-        else { let record: Record<string, unknown> = row as Record<string, unknown>; for (let key of tables.keys(record)) { if (key !== "id" && key !== "done" && key !== "selected" && key !== "completed" && key !== "daily") { let value: unknown = record[key]; if (value !== null) { values[key] = value; } } } }
+        else {
+          let record: Record<string, unknown> = row as Record<string, unknown>;
+          for (let key of tables.keys(record)) {
+            if (key === "id" || key === "selected" || key === "completed" || key === "daily") { continue; }
+            let value: unknown = record[key];
+            // An unchecked completion mark seeds empty history and claims nothing, so it supplies no value.
+            if (key === "done" && s.encode(value) !== "true") { continue; }
+            if (value !== null) { values[key] = value; }
+          }
+        }
       }
       if (!disclosure.admitsRecord(data,values)) { return refusal(entry,parameter.name+" row "+String(index)+" fields are not one disclosed record"); }
       index = index+1;
