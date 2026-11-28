@@ -302,21 +302,22 @@ function ownership(plan: plans.Plan, alternatives: selecting.Alternative[]): sel
   }
   return result;
 }
-// Every catalogue kind the catalogue issues is an alternative for a need no accepted choice fills. A
+// Every catalogue kind the eligible set issues is an alternative for a need no accepted choice fills. A
 // reader section is offered only for a need that requests a dependency another need publishes
-// (catalogue.carriesReaders), so an alignment the connection step can never wire is never selected. Only
-// content and other needs are issued kinds today, which is what keeps a scene need out of alignment: the
-// scene is written by the ordinary writing operation (generation-recovery-and-source-editing
-// "Alignment"). Kind eligibility for the remaining need types is catalogue-owned and missing.
+// (catalogue.carriesReaders), so an alignment the connection step can never wire is never selected. The
+// offered needs are the catalogue's own servable needs - every presentational need, including live,
+// figure, countdown, stopwatch and entries needs - and the eligibility predicate decides which kinds can
+// carry each one (catalogue.ineligibility). A scene need is written by the ordinary writing operation and
+// a figure need whose accepted alternative is a written formula is emitted by the parts owner, so both
+// bypass alignment instead of being offered a section (generation-recovery-and-source-editing "Alignment").
 function portNames(ports: catalogue.PortDecl[]): string[] {
   let result: string[] = []; for (let port of ports) { result[result.length] = port.name+":"+port.type; } return result;
 }
-function alignmentCandidates(plan: plans.Plan, settled: string[]): alignment.Candidate[] {
+function alignmentCandidates(plan: plans.Plan, settled: string[], bypassed: string[]): alignment.Candidate[] {
   let result: alignment.Candidate[] = [];
   let table: catalogue.Definition[] = catalogue.definitions();
   for (let need of plan.needs) {
-    if (s.contains(settled,need.id)) { continue; }
-    if (need.type !== "content" && need.type !== "other") { continue; }
+    if (s.contains(settled,need.id) || s.contains(bypassed,need.id) || !catalogue.servable(need)) { continue; }
     // The issued offerings are the catalogue's own eligible facts and behavioural preference, so
     // alignment offers exactly what the Select batches offer for that need.
     for (let offering of catalogue.offerings(table,plan,need)) {
@@ -501,7 +502,14 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let alignmentSettled: string[] = [];
   for (let id of second.settled) { alignmentSettled[alignmentSettled.length] = id; }
   for (let id of rejectedIds) { alignmentSettled[alignmentSettled.length] = id; }
-  let aligned: alignment.Outcome = await alignment.run(context,plan,alignmentCandidates(plan,alignmentSettled),alignmentSettled,usedKinds(entries),published(entries));
+  // A scene need and a figure need whose accepted alternative is a written formula never enter an
+  // alignment batch: the scene is written by the ordinary writing operation and the written formula is
+  // lowered and emitted by the parts owner, so no catalogue section may replace either
+  // (generation-recovery-and-source-editing "Alignment"). The two bypasses are the only ones: every other
+  // need no accepted choice fills is offered its eligible kinds here.
+  let bypassed: string[] = [];
+  for (let need of plan.needs) { if (parts.writtenFormula(need.id,second.answers)) { bypassed[bypassed.length] = need.id; } }
+  let aligned: alignment.Outcome = await alignment.run(context,plan,alignmentCandidates(plan,alignmentSettled,bypassed),alignmentSettled,usedKinds(entries),published(entries));
   for (let accepted of aligned.accepted) {
     for (let definition of catalogue.definitions()) { if (definition.kind === accepted.kind) { entries[entries.length] = {need:accepted.need,definition:definition,parameters:{},accepted:false,reason:catalogue.notFilled()}; } }
   }
@@ -515,7 +523,11 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // (docs/spec-v0.8.md:495).
   let missing: plans.Need[] = [];
   for (let need of plan.needs) {
-    if (need.type !== "content" && need.type !== "other") { continue; }
+    // The lookup is the grounding/live discovery stage of Fill, so it offers the same kinds the two Select
+    // batches issue for the same needs: a scene need and an action need are never looked up, because the
+    // scene is written and the action is bound to its issued operation, and a figure whose accepted
+    // alternative is a written formula keeps its written implementation.
+    if (!catalogue.servable(need) || s.contains(bypassed,need.id)) { continue; }
     // A rejected need is never looked up: its quote already refused an implementation, so a lookup
     // finding cannot bypass that verdict.
     if (needReason(quotePass.rejected,need.id) !== "") { continue; }
@@ -848,7 +860,7 @@ async function structuralRepair(input: writing.Input, context: selecting.Context
     let choices: string[] = [];
     // The applicable issued kinds are every eligible catalogue kind this record does not already hold
     // in that position: replacing a section with its own kind is not a structural change.
-    for (let candidate of alignmentCandidates(plan,[])) {
+    for (let candidate of alignmentCandidates(plan,[],[])) {
       if (candidate.need !== need || candidate.kind === (held as screens.Instance).kind || s.contains(choices,candidate.kind)) { continue; }
       choices[choices.length] = candidate.kind;
     }

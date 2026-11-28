@@ -293,6 +293,17 @@ for (const pair of ['earn/points_ledger','measure/reading_status','tap/quick_log
 assert.deepEqual(owned.displaced,[],'a nonpreferred kind was offered beside an eligible preferred kind: '+JSON.stringify(owned.displaced));
 assert.equal(owned.candidates,3,'each of the three preferred-behavior needs carries exactly its own preferred candidate: '+String(owned.candidates));
 assert.ok(owned.unstated>1,'a need stating no preferred behavior lost its eligible candidate set: '+String(owned.unstated));
+// Eligibility is decided for a live, figure, clock or entries need too, and a kind that publishes no port
+// carrying the value the need publishes is refused with the located reason instead of being offered.
+assert.ok(owned.live.includes('reading_status')&&owned.live.includes('live_figure'),'a live need is offered the sections that publish its value: '+JSON.stringify(owned.live));
+assert.ok(!owned.live.includes('metrics')&&!owned.live.includes('spotlight')&&!owned.live.includes('note')&&!owned.live.includes('timer'),'a section that publishes no value was offered for a live need: '+JSON.stringify(owned.live));
+assert.strictEqual(owned.liveCarried,'','an eligible section was refused for a live need: '+owned.liveCarried);
+assert.ok(owned.liveUncovered.includes('metrics')&&owned.liveUncovered.includes('number'),'the published-value eligibility refusal does not locate the kind and the value: '+owned.liveUncovered);
+assert.ok(owned.entries.includes('checklist')&&owned.entries.includes('reading_status'),'an entries need is offered the sections that publish its value: '+JSON.stringify(owned.entries));
+assert.ok(!owned.entries.includes('spotlight')&&!owned.entries.includes('metrics'),'a section that publishes no value was offered for an entries need: '+JSON.stringify(owned.entries));
+assert.ok(owned.entriesUncovered.includes('spotlight')&&owned.entriesUncovered.includes('number'),'the published-value eligibility refusal is not located for an entries need: '+owned.entriesUncovered);
+assert.equal(owned.sceneKinds,0,'a scene need is a catalogue candidate: '+String(owned.sceneKinds));
+assert.equal(owned.actionKinds,0,'an action need is a catalogue candidate: '+String(owned.actionKinds));
 // Another eligible kind is offered only when the preferred kind is ineligible, and each of those
 // candidates carries the located reason.
 assert.ok(owned.fallback.length>1&&owned.fallback.includes('checklist'),'the other eligible kinds were not offered when the preferred kind was ineligible: '+JSON.stringify(owned.fallback));
