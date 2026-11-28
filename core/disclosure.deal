@@ -162,16 +162,16 @@ export function admitsTimestamp(facts: string, value: number): string {
   }
   return "";
 }
-// The evidence of one user-owned need's request quote, and the only place the three outcomes are
-// decided: an exact quote is the disclosed content's evidence, a quote the request never contains is
-// fabricated evidence and rejects the section, and an absent quote evidences nothing either way, so the
-// need stays unchecked instead of being reported as a validated gap (docs/spec-v0.8.md:283). The status
-// is the outcome and the reason is the located missing evidence, so a notice states both once.
+// The evidence of one need's request quote, and the only place the three outcomes are decided: an exact
+// quote is exact request evidence, a quote the request never contains is fabricated evidence, and an
+// absent quote evidences nothing either way, so the need stays unchecked instead of being reported as a
+// validated gap (docs/spec-v0.8.md:283). Every content and action need applies this one predicate. The
+// status is the outcome and the reason is the located missing evidence, so a notice states both once.
 export class Quote { status: string; reason: string; }
 export function quoteEvidence(original: string, quote: string): Quote {
-  if (quote === "") { return {status:"absent",reason:"User-owned content has no exact request quote"}; }
+  if (quote === "") { return {status:"absent",reason:"Content or action need has no exact request quote"}; }
   if (original.includes(quote)) { return {status:"exact",reason:""}; }
-  return {status:"fabricated",reason:"User-owned content has no exact request quote"};
+  return {status:"fabricated",reason:"Content or action request quote is not an exact request substring"};
 }
 // A record that supplies no field values is evidenced only when the need quote is nonempty and occurs
 // exactly in the request text, because nothing else evidences that a logging event happened.

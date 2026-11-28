@@ -68,9 +68,24 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     let ordinary: construction.Result = await construction.run(writingInput,context,planned as plans.Plan,bindings.create(request.capabilities),lookups,omitted);
     if (ordinary.runnable) { return {candidateId:ordinary.candidateId,attempts:ordinary.attempts,diagnostics:ordinary.diagnostics,origin:"generated",classification:trace,classificationReason:reason}; }
   }
-  // The only whole-writing admission: no runnable ordinary composition (or no usable plan).
+  // The only whole-writing admission: no runnable ordinary composition (or no usable plan). This route
+  // writes against the plan itself rather than against a per-need ledger, so the one request-quote pass
+  // is applied here too and every verdict it reaches travels with the write: a need whose quote the
+  // frozen request never contains is refused, removed from the plan this writer receives and disclosed
+  // with its located reason, so no written operation or section can make asserted request wording real,
+  // and a need with no exact quote keeps its behavior but is disclosed unchecked instead of being
+  // reported covered (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
+  let quoted: string = "";
+  if (planned !== null) {
+    let evidence: construction.QuotePass = construction.quotes(planned as plans.Plan,request.intent);
+    let notices: writing.Evidence[] = [];
+    for (let entry of evidence.rejected) { quoted = quoted+entry.need+": missing — "+entry.reason+"; "; notices[notices.length] = {need:entry.need,status:"missing",reason:entry.reason}; }
+    for (let entry of evidence.unchecked) { quoted = quoted+entry.need+": unchecked — "+entry.reason+"; "; notices[notices.length] = {need:entry.need,status:"unchecked",reason:entry.reason}; }
+    if (evidence.rejected.length > 0) { writingInput.plan = construction.evidenced(planned as plans.Plan,evidence.rejected); }
+    if (notices.length > 0) { writingInput.evidence = notices; }
+  }
   let written: writing.Result = await writing.run(writingInput);
-  return {candidateId:written.candidateId,attempts:written.attempts,diagnostics:written.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
+  return {candidateId:written.candidateId,attempts:written.attempts,diagnostics:quoted+written.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
 }
 export function main(): void { return; }
 

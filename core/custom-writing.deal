@@ -19,8 +19,14 @@ import * as admission from "./admission";
 import * as chat from "./chat";
 import * as scenePolicy from "./scene";
 
-export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: string[]; }
+export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: string[]; evidence?: Evidence[]; }
 export class Result { candidateId: string; attempts: number; diagnostics: string; }
+// One verdict of the one request-quote pass over the plan a route writes in full: a need whose quote the
+// frozen request never contains is missing and a need with no exact quote is unchecked. This route has no
+// composition ledger to carry the verdict, so it is emitted as a notice beside the written behavior
+// instead of being dropped with the plan (docs/spec-v0.8.md:283; plan-schemas-values-and-parts
+// "Request evidence").
+export class Evidence { need: string; status: string; reason: string; }
 // The emitted pair with the issued assembly metadata the compiler and checking admission consume.
 export class Assembled { deal: string; dealui: string; metadata: string; }
 function readers(input: Input): screens.Port[] {
@@ -172,11 +178,15 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   // The chat projection is decided once, before construction, and construction owns the omission
   // disclosure on the route that carries a composition; the whole-draft route below is the only one
   // that needs to add it here because no construction ran for it.
-  let omittedInstances: screens.Instance[] = [];
-  if (!Object.hasOwn(input,"base") && Object.hasOwn(input,"omitted")) { for (let id of input.omitted as string[]) { omittedInstances[omittedInstances.length] = screens.notice("notice_chat_"+s.identifier(id),chat.omission(id)); } }
+  let disclosedInstances: screens.Instance[] = [];
+  if (!Object.hasOwn(input,"base") && Object.hasOwn(input,"omitted")) { for (let id of input.omitted as string[]) { disclosedInstances[disclosedInstances.length] = screens.notice("notice_chat_"+s.identifier(id),chat.omission(id)); } }
+  // A request-quote verdict travels with the plan this route writes: the refused need is disclosed missing
+  // and the need with no exact quote unchecked, under the identities and reasons the same pass records on
+  // the ordinary route's ledger, so no shipped pair leaves the verdict behind (docs/spec-v0.8.md:283).
+  if (!Object.hasOwn(input,"base") && Object.hasOwn(input,"evidence")) { for (let notice of input.evidence as Evidence[]) { disclosedInstances[disclosedInstances.length] = screens.notice("notice_"+notice.need,notice.need+": "+notice.status+" — "+notice.reason); } }
   let title: string = "Requested outcome"; if (input.plan !== null) { title = (input.plan as plans.Plan).title; }
   let composition: screens.Composition = {screen:{title:title,target:input.target,layout:{kind:"stack",positions:[]},slots:slots,instances:[instance]},bindings:{},actions:{},connections:[]};
-  for (let omittedInstance of omittedInstances) { composition.screen.instances[composition.screen.instances.length] = omittedInstance; }
+  for (let disclosedInstance of disclosedInstances) { composition.screen.instances[composition.screen.instances.length] = disclosedInstance; }
   let computations: composer.Computation[] = [];
   if (Object.hasOwn(input,"base")) {
     let base: screens.Composition = input.base as screens.Composition;

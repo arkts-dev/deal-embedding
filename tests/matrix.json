@@ -529,6 +529,33 @@
       ]
     },
     {
+      "id": "request-quote-evidence",
+      "family": "bindings-descriptors",
+      "owner": "plan-schemas-values-and-parts",
+      "requirement": "plan-schemas-values-and-parts \"Request evidence\" and docs/spec-v0.8.md:283: every content and action need's request quote is evidence, never authority. A nonempty quote that is not an exact substring of the frozen request is fabricated evidence, so the need is rejected with the located reason, issues no operation or section and stays visibly missing; an absent quote evidences nothing either way, so the need is disclosed unchecked instead of covered while its exactly quoted counterpart is covered. The rule is independent of content ownership and applies to the bind stage's operations exactly as it does to catalogue, part and custom-written sections, and every route that ships a pair carries the verdict: the gap writer a rejected need's refusal and an absent quote's unchecked status, and the whole-writing fallback, which writes against the plan instead of a per-need ledger, both verdicts too, with its writer receiving a plan without the refused need and the requirement keeping only the remaining needs.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js python3 tests/tools/test-construction-contracts.py",
+      "sources": [
+        "tests/tools/fixtures/construction-contracts.deal"
+      ],
+      "evidence": "core/construction.deal quotes() decides the three outcomes once over every content and action need with disclosure.quoteEvidence: a fabricated quote fills QuotePass.rejected, which drops the need's selected alternatives before entries and parts, refuses its missing-need lookup, keeps it out of alignment and the custom writer, refuses its binding in planBindings and forces its slot and coverage record to missing with the located reason. A need with an absent quote is carried in QuotePass.unchecked and downgraded from covered to unchecked after the coverage judgment. disclosure.quoteEvidence is the single predicate the construction fixture drives for the exact, absent and fabricated outcomes. The packaged generation entry drives the production path end to end: exactly quoted scheduled operations bind and their needs stay covered, the same operations with no quote are bound and disclosed unchecked, and the same operations with a fabricated quote issue no operation and are disclosed missing with the located reason; the catalogue-owned cases cover the exact, absent and fabricated outcomes on an issued section. The gap-writer success return is driven by the quote-gap case: a fabricated-quote content need beside a need the second batch authorizes for the writer, whose plan carries only the authorized need while the refusal reaches the result and the pair the writer ships. The fallback route in core/generation.deal recomputes the same pass and hands the writer construction.evidenced() and the pass's own verdicts, so a refused need is absent from the plan with its requirement keeping only the remaining needs, and an absent quote keeps its behavior while the notice is emitted into the pair; the quote-whole case drives that route: a fabricated-quote action need, an exactly quoted one and one with no quote share one plan, the empty second batch admits the fallback, and the writer plan carries the exactly quoted and the unquoted need only while the refusal and the unchecked status are disclosed in the result and the shipped pair.",
+      "asserts": [
+        "Content or action request quote is not an exact request substring",
+        "Content or action need has no exact request quote",
+        "a fabricated action quote still issued an operation",
+        "an exactly quoted action need was disclosed unproven",
+        "an action need with no quote was reported covered",
+        "An absent quote was not reported unchecked",
+        "A fabricated quote was not rejected",
+        "a need whose quote the request never contains reached the whole writer",
+        "the exactly quoted need was dropped from the whole writer plan",
+        "a need whose quote the request never contains was handed to the gap writer",
+        "the written pair shipped no disclosure of the refused need",
+        "the fallback shipped no unchecked disclosure for the need with no exact quote",
+        "the need with no exact quote was dropped from the whole writer plan"
+      ]
+    },
+    {
       "id": "slots-connections",
       "family": "slots-connections-publication",
       "owner": "ownership-slots-operations-and-assembly",
@@ -585,7 +612,7 @@
       "id": "ownership",
       "family": "selection-alignment",
       "owner": "ownership-slots-operations-and-assembly",
-      "requirement": "Initial ownership reads the selected option and its confidence at the 0.2 threshold for every section an initial selection batch or the missing-need lookup issues, while alignment and a structural replacement read the user probability at the 0.2 threshold regardless of the winning option; an answer the batch did not accept leaves ownership unchecked so the need stays open; a user-owned section keeps exact disclosed text, an absent request quote leaves its need unchecked instead of rejected, and a present quote the request never contains rejects the section with the located reason; one owner per authoritative resource and one producer per derived resource; a composite transaction commits once from one candidate.",
+      "requirement": "Initial ownership reads the selected option and its confidence at the 0.2 threshold for every section an initial selection batch or the missing-need lookup issues, while alignment and a structural replacement read the user probability at the 0.2 threshold regardless of the winning option; an answer the batch did not accept leaves ownership unchecked so the need stays open; a user-owned section keeps exact disclosed text; request-quote evidence is not an ownership decision and is owned by the request-quote-evidence row; one owner per authoritative resource and one producer per derived resource; a composite transaction commits once from one candidate.",
       "status": "covered",
       "test": "python3 tests/tools/test-construction-contracts.py python3 tests/tools/test-composer.py node tests/tools/test-generation-cutover.js",
       "seam": "alignment-kind",
@@ -595,15 +622,14 @@
         "tests/tools/test-assembly.js",
         "tests/tools/test-admission.js"
       ],
-      "evidence": "selection.initialOwned and selection.userOwned are separate production predicates: core/construction.deal judges each issued section by the rule its issuing stage records - provenance() reads the alignment outcome - so an initial-batch or lookup section uses the selected option and an alignment section uses the user probability. disclosure.quoteEvidence decides the three quote outcomes in one place. The construction fixture exercises the inclusive 0.2 selected confidence, an authored winner beside a user probability in [0.2,0.5), a user winner, a probability below the threshold, an absent answer and the exact, absent and fabricated quotes; the packaged generation entry drives the same cases end to end, including a fabricated quote accepted on an initial-batch section and refused on an alignment section under the identical ownership answer, and a user-owned section with an absent quote disclosed unchecked instead of missing. The composer fixture and its assembly runtime prove one owner per resource, the rejection of a write to a derived resource, and a composite that applies its arms to one candidate and recomputes once; the compiled admission manifest carries the issued ownership map and refuses a changed role. The alignment-kind seam control covers the selection-alignment family.",
+      "evidence": "selection.initialOwned and selection.userOwned are separate production predicates: core/construction.deal judges each issued section by the rule its issuing stage records - provenance() reads the alignment outcome - so an initial-batch or lookup section uses the selected option and an alignment section uses the user probability. The construction fixture exercises the inclusive 0.2 selected confidence, an authored winner beside a user probability in [0.2,0.5), a user winner, a probability below the threshold and an absent answer. The packaged generation entry drives the same cases end to end: an exactly quoted section the initial batch issued stays covered, a section with no quote keeps its disclosed content and is disclosed unchecked instead of missing, and a section whose quote the frozen request never contains is refused before alignment and before the writer under the identical ownership answer. The composer fixture and its assembly runtime prove one owner per resource, the rejection of a write to a derived resource, and a composite that applies its arms to one candidate and recomputes once; the compiled admission manifest carries the issued ownership map and refuses a changed role. The alignment-kind seam control covers the selection-alignment family.",
       "asserts": [
         "An authored winner beside a user probability in [0.2,0.5) was read as user-owned initial content",
         "A user winner at the inclusive ownership threshold was not user-owned",
         "An absent quote was not reported unchecked",
         "A fabricated quote was not rejected",
-        "an authored-winning section was refused by the alignment rule",
-        "an alignment-owned section with a fabricated quote reached the composition",
-        "a user-owned need with an absent quote was handed to a writer",
+        "a section with a fabricated request quote reached the composition",
+        "a need with an absent quote was handed to a writer",
         "Write to a derived resource admitted",
         "The composite update does not recompute and commit exactly once",
         "The composite arms are not in declaration order",
