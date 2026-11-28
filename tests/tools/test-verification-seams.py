@@ -125,6 +125,15 @@ SEAMS = [
      'new': 'if (false) { note(outcome,need,"Catalogue kind already selected: "+chosen.kind);',
      'expect': 'Once-per-kind kept the first answer only',
      'command': ['python3', 'tests/tools/test-construction-contracts.py']},
+    # The second batch's addition decision: the uncovered behavior reaches the writer only when its
+    # addition cleared its own row. Admitting every addition hands the refused behavior to the writer,
+    # which the contract lane's consumer assertion observes on the same production predicate the
+    # packaged decisions-addition mode drives end to end.
+    {'id': 'selection-decisions', 'family': 'selection-alignment', 'path': 'core/select-decisions.deal',
+     'old': 'if (answer.id === "addition_"+need) { return answer.accepted && answer.selected === "added"; }',
+     'new': 'if (answer.id === "addition_"+need) { return true; }',
+     'expect': 'A below-threshold addition was authorized',
+     'command': ['python3', 'tests/tools/test-construction-contracts.py']},
     # The chat projection retains five visible needs. Admitting a sixth consumes a place the omitted
     # behavior keeps and the interaction lane refuses the projection.
     {'id': 'chat-projection', 'family': 'chat-construction', 'path': 'core/chat.deal',

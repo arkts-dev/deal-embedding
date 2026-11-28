@@ -89,7 +89,7 @@ export async function first(context: Context, plan: plans.Plan, alternatives: Al
 }
 export async function second(context: Context, plan: plans.Plan, alternatives: Alternative[], first: Result, bindings: selections.Question[]): Promise<Result> {
   let questions: selections.Question[] = implementationQuestions(plan,alternatives,first.settled);
-  for (let question of bindings) { if (!s.contains(["ordinary","formula","argument","deadline","written-formula","multistep","coverage","units","added-input","added-value","added-other"],question.decision)) { s.reject("Wrong second-stage decision"); } questions[questions.length] = question; }
+  for (let question of bindings) { if (!s.contains(["ordinary","binding","formula","argument","deadline","written-formula","multistep","coverage","units","added-input","added-value","added-other"],question.decision)) { s.reject("Wrong second-stage decision"); } questions[questions.length] = question; }
   let answers: selections.Answer[] = await batch("selection-second",context,plan,questions,true);
   if (questions.length > 0 && answers.length === 0) { return {choices:[],answers:[],settled:[],usable:false}; }
   let choices: Choice[] = []; for (let prior of first.choices) { choices[choices.length] = prior; }

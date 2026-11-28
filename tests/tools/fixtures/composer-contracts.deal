@@ -219,7 +219,7 @@ export async function planOperation(): Promise<string> {
   let definitions: parts.Definitions = parts.defineWithProviders(plan,[]);
   let registry: bindings.Registry = bindings.create([contract()]);
   let built: parts.Built = parts.buildWithProviders(plan,definitions,[],registry,null,clockConfig());
-  let issued: Record<string, unknown> = construction.planBindings(plan,registry).bindings;
+  let issued: Record<string, unknown> = construction.planBindings(plan,registry,[]).bindings;
   insist(Object.hasOwn(issued,"submit") && Object.hasOwn(issued,"annotate"),"a plan action need issued no binding input");
   let rejected: string[] = await bindings.issueComposition(registry,issued,{},"Record the value","");
   insist(rejected.length === 0,"the production binding path rejected an issued plan input: "+s.encode(rejected));
@@ -257,7 +257,7 @@ export async function contextOperation(): Promise<string> {
   // instances yet, so placement and slot filling are proved by the same call that issues the bindings.
   let composition: screens.Composition = {screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]};
   for (let slot of composition.screen.slots) { if (slot.need === "focus") { slot.allowedKinds = ["clock"]; } }
-  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,original,facts);
+  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,original,facts,[]);
   insist(bound.unbound.length === 0,"the production binding path rejected an issued argument source: "+s.encode(bound.unbound));
   insist(bound.placed,"a parts implementation read by an issued operation was not placed");
   insist(composition.screen.instances.length === 1 && composition.screen.instances[0].id === "parts","the placed parts implementation is not in the composition");
@@ -289,7 +289,7 @@ export async function contextOperation(): Promise<string> {
   // need at all, so the getter an emitted operation names always exists in the composition.
   let coverlessRegistry: bindings.Registry = bindings.create([contract()]);
   let coverless: parts.Built = parts.buildWithProviders(plan,definitions,[],coverlessRegistry,null,clockConfig());
-  let coverlessBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]},plan,coverless,coverlessRegistry,original,facts);
+  let coverlessBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]},plan,coverless,coverlessRegistry,original,facts,[]);
   insist(coverless.instance.fragment.covers.length === 0 && coverlessBound.placed,"an operation over a parts data source did not place the need-less parts implementation");
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   insist(result.metadata.operations.length === 5,"each issued binding did not back exactly one operation");
@@ -346,7 +346,7 @@ export async function contextOperation(): Promise<string> {
   let boundsPlan: plans.Plan = plans.decode("{\"title\":\"Bounds\",\"inputs\":[],\"constants\":[{\"id\":\"inside\",\"label\":\"Inside\",\"measure\":\"number\",\"value\":50},{\"id\":\"outside\",\"label\":\"Outside\",\"measure\":\"number\",\"value\":500}],\"requirements\":[],\"needs\":[{\"id\":\"ok\",\"type\":\"action\",\"words\":\"Record the rate\",\"reads\":[\"inside\"],\"spec\":{\"on\":\"button\",\"operation\":\"writeBounded\",\"arguments\":{\"value\":\"inside\"}}},{\"id\":\"bad\",\"type\":\"action\",\"words\":\"Record the rate\",\"reads\":[\"outside\"],\"spec\":{\"on\":\"button\",\"operation\":\"writeBounded\",\"arguments\":{\"value\":\"outside\"}}}],\"questions\":[]}",[],[],original,"");
   let boundsRegistry: bindings.Registry = bindings.create([contract()]);
   let boundsBuilt: parts.Built = parts.buildWithProviders(boundsPlan,parts.defineWithProviders(boundsPlan,[]),[],boundsRegistry,null,clockConfig());
-  let boundsBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(boundsPlan,"screen"),bindings:{},actions:{},connections:[]},boundsPlan,boundsBuilt,boundsRegistry,original,"{}");
+  let boundsBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(boundsPlan,"screen"),bindings:{},actions:{},connections:[]},boundsPlan,boundsBuilt,boundsRegistry,original,"{}",[]);
   insist(boundsRegistry.bindings.length === 1 && boundsRegistry.bindings[0].id === "ok","an in-range literal source issued no binding");
   insist(boundsBound.unbound.length === 1 && strings.contains(boundsBound.unbound[0],"value"),"an out-of-range literal source issued a callable operation instead of keeping its need open: "+s.encode(boundsBound.unbound));
   return s.encode(result);
@@ -646,7 +646,7 @@ export async function rowTapPart(): Promise<string> {
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
   let composition: screens.Composition = {screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]};
   for (let slot of composition.screen.slots) { if (slot.need === "spend") { slot.allowedKinds = ["entries"]; } }
-  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"coffee 4 at 1700000000000",timestampFacts);
+  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"coffee 4 at 1700000000000",timestampFacts,[]);
   insist(bound.unbound.length === 0 && bound.placed,"the row tap issued no operation: "+s.encode(bound.unbound));
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   let operations: composer.OperationRecord[] = [];
@@ -683,7 +683,7 @@ export async function presentationCases(): Promise<string> {
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
   let composition: screens.Composition = {screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]};
   for (let slot of composition.screen.slots) { if (slot.need === "log") { slot.allowedKinds = ["entries"]; } if (slot.need === "total" || slot.need === "wake") { slot.allowedKinds = ["figure"]; } }
-  await construction.issueBindings(composition,plan,built,registry,"","{}");
+  await construction.issueBindings(composition,plan,built,registry,"","{}",[]);
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   let view: string = built.instance.fragment.view;
   insist(strings.contains(view,"ui.NumberText(value: state.total_display, prefix: \"Total: \", suffix: \"EUR\", decimals: 2)"),"a numeric figure binds no NumberText with its issued decimals: "+view);
@@ -1470,11 +1470,11 @@ export function writtenFormulaCases(): null {
   // The Bind stage resolves a plan action need against the frozen contracts.
   let actionPlan: plans.Plan = plans.decode("{\"title\":\"Call\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit\",\"reads\":[\"value\"],\"spec\":{\"on\":\"button\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}",[],[],"","");
   let bindRegistry2: bindings.Registry = bindings.create([contract()]);
-  let issuedBindings: Record<string, unknown> = construction.planBindings(actionPlan,bindRegistry2).bindings;
+  let issuedBindings: Record<string, unknown> = construction.planBindings(actionPlan,bindRegistry2,[]).bindings;
   insist(Object.hasOwn(issuedBindings,"submit"),"The plan action need issued no binding");
   insist(s.text((issuedBindings.submit as Record<string, unknown>).module) === "demo/facts","The plan binding did not resolve its module");
   let unknownPlan: plans.Plan = plans.decode("{\"title\":\"Call\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit\",\"reads\":[],\"spec\":{\"on\":\"button\",\"operation\":\"absent\"}}],\"questions\":[]}",[],[],"","");
-  let unknown: construction.Planned = construction.planBindings(unknownPlan,bindRegistry2);
+  let unknown: construction.Planned = construction.planBindings(unknownPlan,bindRegistry2,[]);
   insist(Object.keys(unknown.bindings).length === 0,"An unknown operation issued a binding");
   insist(unknown.reasons.length === 1 && strings.contains(unknown.reasons[0],"submit") && strings.contains(unknown.reasons[0],"absent"),"An unknown operation recorded no located reason: "+s.encode(unknown.reasons));
   let overBound: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:long};
@@ -1516,20 +1516,40 @@ export function writtenFormulaCases(): null {
 // with the located reason instead of being indistinguishable from an unimplemented need.
 export async function bindingReasons(): Promise<null> {
   let actionPlan: plans.Plan = plans.decode("{\"title\":\"Call\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit\",\"reads\":[\"value\"],\"spec\":{\"on\":\"button\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}",[],[],"","");
-  // Two frozen contracts exporting one function name make the operation ambiguous.
+  // Two frozen contracts exporting one function name make the operation ambiguous: the second Select
+  // batch decides it, and the Bind stage binds only the accepted frozen function.
   let second: embedding.CapabilityContract = contract(); second.module = "demo/other";
-  let ambiguous: construction.Planned = construction.planBindings(actionPlan,bindings.create([contract(),second]));
-  insist(Object.keys(ambiguous.bindings).length === 0,"An ambiguous operation issued a binding");
+  let two: bindings.Registry = bindings.create([contract(),second]);
+  let ambiguous: construction.Planned = construction.planBindings(actionPlan,two,[]);
+  insist(Object.keys(ambiguous.bindings).length === 0,"An ambiguous operation issued a binding without its decision");
   insist(ambiguous.reasons.length === 1 && strings.contains(ambiguous.reasons[0],"submit") && strings.contains(ambiguous.reasons[0],"resolves to 2 frozen contract function(s)"),"An ambiguous operation recorded no located reason: "+s.encode(ambiguous.reasons));
+  let decided: selections.Answer[] = [{id:"binding_submit",selected:"demo_other_write",probability:1,accepted:true,probabilities:[]}];
+  let boundAmbiguous: construction.Planned = construction.planBindings(actionPlan,two,decided);
+  insist(Object.hasOwn(boundAmbiguous.bindings,"submit") && s.text((boundAmbiguous.bindings.submit as Record<string,unknown>).module) === "demo/other","The decided binding was not bound to the accepted frozen function: "+s.encode(boundAmbiguous.bindings));
+  insist(boundAmbiguous.reasons.length === 0,"A decided binding recorded a located reason: "+s.encode(boundAmbiguous.reasons));
+  let refusedDecision: selections.Answer[] = [{id:"binding_submit",selected:"demo_other_write",probability:0.1,accepted:false,probabilities:[]}];
+  let openAmbiguous: construction.Planned = construction.planBindings(actionPlan,two,refusedDecision);
+  insist(Object.keys(openAmbiguous.bindings).length === 0 && openAmbiguous.reasons.length === 1 && strings.contains(openAmbiguous.reasons[0],"submit"),"A below-threshold binding decision still bound an operation: "+s.encode(openAmbiguous.reasons));
+  let unavailableDecision: selections.Answer[] = [{id:"binding_submit",selected:"unavailable",probability:1,accepted:true,probabilities:[]}];
+  insist(Object.keys(construction.planBindings(actionPlan,two,unavailableDecision).bindings).length === 0,"An unavailable binding decision still bound an operation");
+  // A scheduled operation's deadline is confirmed by the same batch at its own row: without that
+  // accepted answer no operation is bound, and the need keeps the located deadline reason.
+  let scheduledPlan: plans.Plan = plans.decode("{\"title\":\"Schedule\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}",[],[],"Submit at 10:00","{\"facts\":[]}");
+  let deadlineRegistry: bindings.Registry = bindings.create([contract()]);
+  let keptDeadline: selections.Answer[] = [{id:"deadline_submit",selected:"preserve",probability:1,accepted:true,probabilities:[]}];
+  insist(Object.hasOwn(construction.planBindings(scheduledPlan,deadlineRegistry,keptDeadline).bindings,"submit"),"An accepted deadline withheld the scheduled operation");
+  let refusedDeadline: selections.Answer[] = [{id:"deadline_submit",selected:"unavailable",probability:1,accepted:true,probabilities:[]}];
+  let deadlineOpen: construction.Planned = construction.planBindings(scheduledPlan,deadlineRegistry,refusedDeadline);
+  insist(Object.keys(deadlineOpen.bindings).length === 0 && deadlineOpen.reasons.length === 1 && strings.contains(deadlineOpen.reasons[0],"submit") && strings.contains(deadlineOpen.reasons[0],"not the requested deadline"),"A refused deadline still bound the scheduled operation: "+s.encode(deadlineOpen.reasons));
   let unknownPlan: plans.Plan = plans.decode("{\"title\":\"Call\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit\",\"reads\":[],\"spec\":{\"on\":\"button\",\"operation\":\"absent\"}}],\"questions\":[]}",[],[],"","");
   let unknownRegistry: bindings.Registry = bindings.create([contract()]);
-  let unknown: construction.Planned = construction.planBindings(unknownPlan,unknownRegistry);
+  let unknown: construction.Planned = construction.planBindings(unknownPlan,unknownRegistry,[]);
   insist(Object.keys(unknown.bindings).length === 0 && unknown.reasons.length === 1 && strings.contains(unknown.reasons[0],"absent") && strings.contains(unknown.reasons[0],"resolves to 0 frozen contract function(s)"),"An unknown operation recorded no located reason: "+s.encode(unknown.reasons));
   // The Bind stage returns the same located reason through its unbound diagnostics.
   let definitions: parts.Definitions = parts.defineWithProviders(unknownPlan,[]);
   let built: parts.Built = parts.buildWithProviders(unknownPlan,definitions,[],unknownRegistry,null,clockConfig());
   let composition: screens.Composition = {screen:screens.reserve(unknownPlan,"screen"),bindings:{},actions:{},connections:[]};
-  let bound: construction.Bound = await construction.issueBindings(composition,unknownPlan,built,unknownRegistry,"Record the value","{\"facts\":[]}");
+  let bound: construction.Bound = await construction.issueBindings(composition,unknownPlan,built,unknownRegistry,"Record the value","{\"facts\":[]}",[]);
   insist(bound.unbound.length === 1 && strings.contains(bound.unbound[0],"submit") && strings.contains(bound.unbound[0],"absent"),"The Bind stage dropped the located operation reason: "+s.encode(bound.unbound));
   // A checked trigger whose clock this candidate does not implement keeps its need open with the
   // located reason and issues no operation, so the failure is a reported gap, not a hard abort.
@@ -1538,7 +1558,7 @@ export async function bindingReasons(): Promise<null> {
   let absentRegistry: bindings.Registry = bindings.create([contract()]);
   let absentBuilt: parts.Built = parts.buildWithProviders(absentTarget,absentDefinitions,[],absentRegistry,null,clockConfig());
   let absentComposition: screens.Composition = {screen:screens.reserve(absentTarget,"screen"),bindings:{},actions:{},connections:[]};
-  let absentBound: construction.Bound = await construction.issueBindings(absentComposition,absentTarget,absentBuilt,absentRegistry,"Record the value of 2","{\"facts\":[]}");
+  let absentBound: construction.Bound = await construction.issueBindings(absentComposition,absentTarget,absentBuilt,absentRegistry,"Record the value of 2","{\"facts\":[]}",[]);
   insist(absentRegistry.bindings.length === 0,"a trigger over an unimplemented clock issued an operation");
   insist(absentBound.unbound.length === 1 && strings.contains(absentBound.unbound[0],"done") && strings.contains(absentBound.unbound[0],"no issued implementation"),"a trigger over an unimplemented clock recorded no located reason: "+s.encode(absentBound.unbound));
   // A row tap over a list this candidate does not implement, with an operation that takes no payload,
@@ -1551,7 +1571,7 @@ export async function bindingReasons(): Promise<null> {
   let rowRegistry: bindings.Registry = bindings.create([rowContract]);
   let rowBuilt: parts.Built = parts.buildWithProviders(rowPlan,parts.defineWithProviders(rowPlan,[]),[],rowRegistry,null,clockConfig());
   let rowComposition: screens.Composition = {screen:screens.reserve(rowPlan,"screen"),bindings:{},actions:{},connections:[]};
-  let rowBound: construction.Bound = await construction.issueBindings(rowComposition,rowPlan,rowBuilt,rowRegistry,"Show rows","{\"facts\":[]}");
+  let rowBound: construction.Bound = await construction.issueBindings(rowComposition,rowPlan,rowBuilt,rowRegistry,"Show rows","{\"facts\":[]}",[]);
   insist(rowRegistry.bindings.length === 0,"a row_tap over an unimplemented list issued an operation");
   insist(rowBound.unbound.length === 1 && strings.contains(rowBound.unbound[0],"mark") && strings.contains(rowBound.unbound[0],"row_tap"),"a row_tap over an unimplemented list recorded no located reason: "+s.encode(rowBound.unbound));
   // The need the dropped binding served is reported missing, never covered: nothing raises it.
@@ -1567,7 +1587,7 @@ export async function bindingReasons(): Promise<null> {
   let coveredRegistry: bindings.Registry = bindings.create([rowContract]);
   let coveredChoices: constructionSelection.Choice[] = [{need:"log",alternative:"input_log",status:"selected",reason:""}];
   let coveredBuilt: parts.Built = parts.buildWithProviders(coveredPlan,coveredDefinitions,coveredChoices,coveredRegistry,null,clockConfig());
-  let coveredBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(coveredPlan,"screen"),bindings:{},actions:{},connections:[]},coveredPlan,coveredBuilt,coveredRegistry,"Show the value","{\"facts\":[]}");
+  let coveredBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(coveredPlan,"screen"),bindings:{},actions:{},connections:[]},coveredPlan,coveredBuilt,coveredRegistry,"Show the value","{\"facts\":[]}",[]);
   insist(coveredRegistry.bindings.length === 0,"a row_tap over an input-covered other need issued an operation");
   insist(coveredBound.unbound.length === 1 && strings.contains(coveredBound.unbound[0],"mark") && strings.contains(coveredBound.unbound[0],"no issued implementation"),"a row_tap over an input-covered other need recorded no located reason: "+s.encode(coveredBound.unbound));
   // A time trigger over a parts-owned source needs the parts implementation placed; a candidate that
@@ -1575,7 +1595,7 @@ export async function bindingReasons(): Promise<null> {
   let timePlan: plans.Plan = plans.decode("{\"title\":\"Clock\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"content\",\"words\":\"Show notes\",\"reads\":[],\"spec\":{}},{\"id\":\"later\",\"type\":\"action\",\"words\":\"Reload at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}],\"questions\":[]}",[],[],"Show notes","{\"facts\":[]}");
   let timeRegistry: bindings.Registry = bindings.create([rowContract]);
   let timeBuilt: parts.Built = parts.buildWithProviders(timePlan,parts.defineWithProviders(timePlan,[]),[],timeRegistry,null,clockConfig());
-  let timeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(timePlan,"screen"),bindings:{},actions:{},connections:[]},timePlan,timeBuilt,timeRegistry,"Show notes","{\"facts\":[]}");
+  let timeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(timePlan,"screen"),bindings:{},actions:{},connections:[]},timePlan,timeBuilt,timeRegistry,"Show notes","{\"facts\":[]}",[]);
   insist(timeRegistry.bindings.length === 0,"a time trigger over an unplaced parts source issued an operation");
   insist(timeBound.unbound.length === 1 && strings.contains(timeBound.unbound[0],"later") && strings.contains(timeBound.unbound[0],"no parts implementation is placed"),"a time trigger over an unplaced parts source recorded no located reason: "+s.encode(timeBound.unbound));
   // Placement evidence comes from issued bindings only: a binding the frozen contract rejects cannot
@@ -1583,7 +1603,7 @@ export async function bindingReasons(): Promise<null> {
   let forgePlan: plans.Plan = plans.decode("{\"title\":\"Forged\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"content\",\"words\":\"Show notes\",\"reads\":[],\"spec\":{}},{\"id\":\"save\",\"type\":\"action\",\"words\":\"Save the request\",\"reads\":[\"request\"],\"spec\":{\"on\":\"button\",\"operation\":\"write\",\"arguments\":{\"label\":\"request\"}}},{\"id\":\"later\",\"type\":\"action\",\"words\":\"Reload at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}],\"questions\":[]}",[],[],"Show notes","{\"facts\":[]}");
   let forgeRegistry: bindings.Registry = bindings.create([contract(),rowContract]);
   let forgeBuilt: parts.Built = parts.buildWithProviders(forgePlan,parts.defineWithProviders(forgePlan,[]),[],forgeRegistry,null,clockConfig());
-  let forgeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(forgePlan,"screen"),bindings:{},actions:{},connections:[]},forgePlan,forgeBuilt,forgeRegistry,"Show notes","{\"facts\":[]}");
+  let forgeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(forgePlan,"screen"),bindings:{},actions:{},connections:[]},forgePlan,forgeBuilt,forgeRegistry,"Show notes","{\"facts\":[]}",[]);
   insist(forgeRegistry.bindings.length === 0,"a rejected binding vouched for the placement of a time trigger: "+s.encode(forgeBound.unbound));
   let forgeTime: boolean = false; let forgeContract: boolean = false;
   for (let reason of forgeBound.unbound) { if (strings.contains(reason,"later") && strings.contains(reason,"no parts implementation is placed")) { forgeTime = true; } if (strings.contains(reason,"save")) { forgeContract = true; } }
@@ -1635,7 +1655,7 @@ export async function triggerOperations(): Promise<string> {
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
   let composition: screens.Composition = {screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]};
   for (let slot of composition.screen.slots) { if (slot.need === "focus") { slot.allowedKinds = ["clock"]; } if (slot.need === "spend") { slot.allowedKinds = ["entries"]; } }
-  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Record the value of 2","{\"facts\":[]}");
+  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Record the value of 2","{\"facts\":[]}",[]);
   insist(bound.unbound.length === 0 && bound.placed,"the trigger plan issued no operation or placed no implementation: "+s.encode(bound.unbound));
   // A part publication whose identity equals a need id is not a plan operation, so its slot names no
   // action identity and claims no provider work.
@@ -1702,7 +1722,7 @@ export async function triggerOperations(): Promise<string> {
   for (let slot of otherScreen.slots) { insist(!Object.hasOwn(slot,"event"),"an other action issued an event slot: "+slot.need); }
   let otherRegistry: bindings.Registry = bindings.create([contract()]);
   let otherBuilt: parts.Built = parts.buildWithProviders(otherPlan,parts.defineWithProviders(otherPlan,[]),[],otherRegistry,null,clockConfig());
-  let otherBound: construction.Bound = await construction.issueBindings({screen:otherScreen,bindings:{},actions:{},connections:[]},otherPlan,otherBuilt,otherRegistry,"Show a log","{\"facts\":[]}");
+  let otherBound: construction.Bound = await construction.issueBindings({screen:otherScreen,bindings:{},actions:{},connections:[]},otherPlan,otherBuilt,otherRegistry,"Show a log","{\"facts\":[]}",[]);
   insist(otherBound.unbound.length === 1 && strings.contains(otherBound.unbound[0],"custom") && strings.contains(otherBound.unbound[0],"value"),"an other action's binding was not located: "+s.encode(otherBound.unbound));
   // A bound plan action is implemented by its emitted operation, so coverage never reports it missing
   // and an accepted judgement of that operation holds: the slot's instance-level status describes the
@@ -1726,7 +1746,7 @@ export async function triggerOperations(): Promise<string> {
   let buttonRegistry: bindings.Registry = bindings.create([contract()]);
   let buttonBuilt: parts.Built = parts.buildWithProviders(buttonPlan,parts.defineWithProviders(buttonPlan,[]),[],buttonRegistry,null,clockConfig());
   let buttonComposition: screens.Composition = {screen:screens.reserve(buttonPlan,"screen"),bindings:{},actions:{},connections:[]};
-  let buttonBound: construction.Bound = await construction.issueBindings(buttonComposition,buttonPlan,buttonBuilt,buttonRegistry,"Record the value","{\"facts\":[]}");
+  let buttonBound: construction.Bound = await construction.issueBindings(buttonComposition,buttonPlan,buttonBuilt,buttonRegistry,"Record the value","{\"facts\":[]}",[]);
   insist(buttonBound.unbound.length === 0 && buttonRegistry.bindings.length === 1,"a button action with its argument issued no operation: "+s.encode(buttonBound.unbound));
   let buttonAnswers: selections.Answer[] = [{id:"coverage_submit",selected:"covered",probability:1,accepted:true,probabilities:[]}];
   let buttonNeed: coverage.NeedCoverage = coverage.judge(buttonPlan,buttonComposition.screen,buttonAnswers).needs[0];

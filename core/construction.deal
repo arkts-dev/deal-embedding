@@ -16,6 +16,7 @@ import * as coverage from "./coverage";
 import * as writing from "./custom-writing";
 import * as checker from "./isolated-check";
 import * as events from "./events";
+import * as decisions from "./select-decisions";
 import * as admission from "./admission";
 import * as s from "./construction-schema";
 import * as disclosure from "./disclosure";
@@ -123,9 +124,9 @@ export class Bound { unbound: string[]; placed: boolean; }
 // issued against the frozen contracts, and the parts implementation is placed when a need or an
 // issued operation reads one of its resources. One function, so no caller can issue operations before
 // the sources they read exist.
-export async function issueBindings(composition: screens.Composition, plan: plans.Plan, built: parts.Built, registry: bindings.Registry, original: string, facts: string): Promise<Bound> {
+export async function issueBindings(composition: screens.Composition, plan: plans.Plan, built: parts.Built, registry: bindings.Registry, original: string, facts: string, answers: selections.Answer[]): Promise<Bound> {
   parts.issueData(plan,built.instance,registry,{request:original,facts:facts});
-  let planned: Planned = planBindings(plan,registry);
+  let planned: Planned = planBindings(plan,registry,answers);
   let unbound: string[] = planned.reasons;
   composition.bindings = planned.bindings;
   for (let reason of await bindings.issueComposition(registry,composition.bindings,composition.actions,original,facts)) { unbound[unbound.length] = reason; }
@@ -339,13 +340,24 @@ function alternativeKind(choice: selecting.Choice): string {
 // binding and keeps its need open with the located reason, because the plan decode accepts any name
 // and this is the only stage that resolves it.
 export class Planned { bindings: Record<string, unknown>; reasons: string[]; }
-export function planBindings(plan: plans.Plan, registry: bindings.Registry): Planned {
+export function planBindings(plan: plans.Plan, registry: bindings.Registry, answers: selections.Answer[]): Planned {
   let result: Record<string, unknown> = {}; let reasons: string[] = [];
   for (let need of plan.needs) {
     if (need.type !== "action") { continue; }
     let operation: string = s.text(need.spec.operation);
     let matches: number = 0; let module: string = "";
     for (let contract of registry.contracts) { for (let fn of contract.functions) { if (fn.name === operation) { matches = matches+1; module = contract.module; } } }
+    // The second Select batch decides an operation the frozen contracts supply more than once, so the
+    // Bind stage binds only the function that decision accepted. An operation no contract supplies has
+    // no issued alternative at all and keeps the same located reason (select-decisions "Binding").
+    let decided: decisions.BindingOption | null = null;
+    if (matches > 1) {
+      decided = decisions.bindingChoice(plan,registry,need.id,answers);
+      if (decided !== null) { matches = 1; module = (decided as decisions.BindingOption).module; }
+    }
+    // A time-triggered operation runs at an issued scheduled instant, whose deadline the second batch
+    // confirms before the operation is bound (select-decisions "Deadline").
+    if (matches === 1 && !decisions.deadlineAccepted(need.id,answers)) { reasons[reasons.length] = need.id+": "+decisions.deadlineReason(need.id,answers); continue; }
     if (matches !== 1) { reasons[reasons.length] = need.id+": operation "+operation+" resolves to "+String(matches)+" frozen contract function(s)"; continue; }
     let args: Record<string, unknown> = {};
     if (Object.hasOwn(need.spec,"arguments")) { let raw: Record<string, unknown> = need.spec.arguments as Record<string, unknown>; for (let key of tables.keys(raw)) { args[key] = s.identifier(raw[key]); } }
@@ -367,6 +379,14 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let question of textgen.questions(textCandidates)) { firstQuestions[firstQuestions.length] = question; }
   let first: selecting.Result = await selecting.first(context,plan,alternatives,[],firstQuestions);
   let secondQuestions: selections.Question[] = parts.formulaQuestions(plan,definitions,first); for (let question of scalar.argumentQuestions(scalarCandidates,first)) { secondQuestions[secondQuestions.length] = question; }
+  // The remaining decision categories of the second batch: the calculation chain of a multistep
+  // figure, the binding and deadline of a requested operation, and the addition an uncovered behavior
+  // needs. They join this one batch and are consumed from its answers; no category is asked again
+  // (docs/spec-v0.8.md:260,274-281).
+  for (let question of decisions.multistepQuestions(plan)) { secondQuestions[secondQuestions.length] = question; }
+  for (let question of decisions.bindingQuestions(plan,registry)) { secondQuestions[secondQuestions.length] = question; }
+  for (let question of decisions.deadlineQuestions(plan)) { secondQuestions[secondQuestions.length] = question; }
+  for (let question of decisions.additionQuestions(plan,first.settled)) { secondQuestions[secondQuestions.length] = question; }
   // The events question belongs to the second batch: the trigger is a selection decision, not a
   // writer choice (docs/spec-v0.8.md:260).
   for (let question of events.questions(plan)) { secondQuestions[secondQuestions.length] = question; }
@@ -375,9 +395,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let choice of second.choices) {
     let allowed: boolean = true;
     if (choice.alternative.startsWith("part_")) {
-      // A figure part is gated on the calculation answer its own issued question decided: the formula and
-      // units answers inside the issueable bound, the written formula over it (core/parts.deal).
-      allowed = parts.figureAccepted(choice.need,second.answers);
+      // A figure part is gated on the calculation answers its own issued questions decided: the formula and
+      // units answers inside the issueable bound, the written formula over it (core/parts.deal), and the
+      // accepted chain of a multistep calculation (core/select-decisions.deal).
+      allowed = parts.figureAccepted(choice.need,second.answers) && decisions.multistepAccepted(choice.need,second.answers);
     }
     if (allowed) { retained[retained.length] = choice; }
   }
@@ -419,7 +440,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   }
   let computations: composer.Computation[] = [];
   let built: parts.Built = parts.buildWithTextGeneration(plan,definitions,second.choices,registry,scalar.build(plan,scalarCandidates,first,second),{intervalMs:input.clockIntervalMs,toleranceMs:input.clockToleranceMs},textgen.build(plan,textCandidates,first,second,input.clockIntervalMs));
-  let bound: Bound = await issueBindings(composition,plan,built,registry,input.original,input.facts);
+  let bound: Bound = await issueBindings(composition,plan,built,registry,input.original,input.facts,second.answers);
   if (bound.placed) { computations = built.computations; }
   // The Bind stage's located reasons belong to the result whichever way this candidate goes, so a
   // candidate with nothing placeable still reports why rather than only that nothing was placed.
@@ -571,8 +592,34 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     diagnostics = diagnostics+requirement.id+": "+requirement.status+"; "; missingRequirements[missingRequirements.length] = requirement.id;
     for (let need of requirement.needs) { if (!s.contains(open,need) && !s.contains(unsettled,need)) { open[open.length] = need; } }
   } }
+  // A validated coverage gap is the judge's own accepted `missing` verdict on behavior a catalogue
+  // section implements, so it is read from that verdict before any later stage replaces a need's
+  // reason. Only a validated gap authorizes the one structural repair below; an addition decision or a
+  // missing requirement beside a covered section is never a gap.
+  let gaps: string[] = [];
+  for (let need of ledger.needs) { if (need.status === "missing" && need.reason === "Validated coverage gap") { gaps[gaps.length] = need.id; } }
   let writeable: string[] = [];
-  for (let id of open) { if (!s.contains(unsettled,id)) { writeable[writeable.length] = id; } }
+  // An uncovered behavior reaches the custom writer only when the second batch authorized the one
+  // addition it needs (select-decisions "Uncovered behavior"). A below-threshold or unavailable
+  // answer keeps the need visibly missing with its located reason instead of letting the writer invent
+  // an input, a value or other behavior the request never authorized. The judgment is the coverage
+  // record: a need it accepted as covered is implemented behavior, so a non-covered requirement that
+  // names it can withhold the writer but never re-report it as missing.
+  for (let id of open) {
+    if (s.contains(unsettled,id)) { continue; }
+    if (!decisions.additionAccepted(id,second.answers)) {
+      let covered: boolean = false;
+      for (let need of ledger.needs) { if (need.id === id && need.status === "covered") { covered = true; } }
+      if (covered) { continue; }
+      let refused: string = decisions.additionReason(plan,id,second.answers);
+      // The slot and the coverage ledger both carry the located refusal: the ledger already recorded this
+      // need's earlier open reason, so the omission is disclosed with the decision that withheld it.
+      locate(composition,id,refused); diagnostics = diagnostics+id+": "+refused+"; ";
+      for (let need of ledger.needs) { if (need.id === id) { need.status = "missing"; need.reason = refused; } }
+      continue;
+    }
+    writeable[writeable.length] = id;
+  }
   // A need whose catalogue body reverted to its compiling default or was abandoned is not the
   // customization the request asked for, so the ledger reports it missing with that located reason and
   // never covered, whether the judgment accepted the default body or not. The instance stays runnable and
@@ -588,11 +635,6 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // rebuilds the pair from the issued record, compiles, manifest-admits and checks it, and only a checked
   // rebuild becomes the candidate. A refusal changes nothing below, so the ordinary missing-behavior
   // writing still runs over the untouched composition and source.
-  // Only a validated coverage gap authorizes the structural repair: the judge's accepted `missing`
-  // verdict on behavior a catalogue section implements, never a need a missing requirement drags in
-  // beside a covered section.
-  let gaps: string[] = [];
-  for (let value of ledger.needs) { if (value.status === "missing" && value.reason === "Validated coverage gap") { gaps[gaps.length] = value.id; } }
   let repairedEdit: editing.Edited | null = await structuralRepair(input,context,plan,composition,assembled,computations,registry,gaps,first);
   if (repairedEdit !== null) {
     let committed: editing.Edited = repairedEdit as editing.Edited;

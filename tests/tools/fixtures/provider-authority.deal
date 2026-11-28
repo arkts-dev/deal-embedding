@@ -47,7 +47,7 @@ export async function emit(): Promise<string> {
   // A filled slot carries the kind its accepted alternative declares, exactly as the selection stage
   // issues it, so assembly resolves the placed part against the kind it really implements.
   for (let slot of composition.screen.slots) { if (slot.need === "rate") { slot.allowedKinds = ["scalar_read"]; } }
-  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Look up the current authorized rate","{\"facts\":[]}");
+  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Look up the current authorized rate","{\"facts\":[]}",[]);
   insist(bound.placed,"the provider part was not placed");
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   insist(result.source.deal.includes("embedding/session"),"the emitted pair carries no Session facts import");
