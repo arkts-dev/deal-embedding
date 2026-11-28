@@ -126,6 +126,28 @@
       ]
     },
     {
+      "id": "observation-event-domain",
+      "family": "host-protocol",
+      "owner": "host-protocol-discovery-observation",
+      "requirement": "Every admitted Event satisfies the declared field domain before admission: time and elapsed are decimal millisecond strings, durationMs is finite and nonnegative, and version, sequence and bytes are nonnegative integral. Every event carries a nonnegative integral version, 0 when no publication version applies and the produced or published Session version otherwise. A record outside the domain is classified as recording loss and is never appended as an event, and recording loss changes no application outcome.",
+      "status": "covered",
+      "test": "node tests/tools/test-logging-admission.js",
+      "sources": [
+        "android/src/bindings/EmbeddingLog.kt"
+      ],
+      "evidence": "The packaged logging bundle is driven through the shipped sandbox, exactly as the sink normalizes a record before it appends one: the admitted event carries version 0 when the sink submits no publication version, a produced or published snapshot keeps the Session version it correlates with, and the zero boundary of every integral field is admitted. The adversarial record the review reported is refused by the field it violates, and each of time, elapsed, durationMs, version, sequence and bytes has its own out-of-domain values refused by name while a refused record carries no event schema, so no out-of-domain record can reach the host inside a page. The sink's own admission is pinned from production source: the event default is version 0, no -1 survives in a default or in a stored record, the dropped-record event carries version 0, the refusal is read from the one normalizer and appends nothing, and the sink rewrites no field the normalizer decides.",
+      "asserts": [
+        "an event with no publication version is version 0, never -1",
+        "the normalizer must classify the offending field",
+        "a non-millisecond time is refused, not stored",
+        "the stored time is a decimal millisecond string",
+        "a record the normalizer refuses is recording loss, appended as no event",
+        "every event defaults to version 0",
+        "no stored record may carry version -1",
+        "the sink rewrites no field the normalizer decides"
+      ]
+    },
+    {
       "id": "observation-store",
       "family": "host-protocol",
       "owner": "host-protocol-discovery-observation",

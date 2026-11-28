@@ -164,6 +164,9 @@ gate_sequence_policy() {
     # The retained observation store: trace selection, page continuations and their bound, artifact
     # digest and truncation, and recording loss, compiled from production source on a JDK.
     python3 tests/tools/test-observation-store.py
+    # The one event normalizer: the declared Event field domain, the version every event carries when no
+    # publication version applies, and the recording-loss classification of a refused record.
+    node tests/tools/test-logging-admission.js
     python3 tests/tools/test-journey-rules.py
     node tests/tools/test-discovery.js
     node tests/tools/test-discovery-handoff.js

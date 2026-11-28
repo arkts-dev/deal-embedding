@@ -18,6 +18,7 @@ python3 tests/check.py pair:clock       # exact validated composer snapshot requ
 python3 tests/check.py catalogue:timers
 python3 tests/check.py renderer-admission
 python3 tests/tools/test-observation-store.py
+node tests/tools/test-logging-admission.js
 ```
 
 `python3 tests/tools/test-provider-authority.py` compiles one provider-bearing composition through the
@@ -337,6 +338,14 @@ Do not overlap rebuilds with tests. The generation cutover writes `build/v08-cut
   omits or carries it, on the select-all page as on a trace-filtered one. The Android adapters supply
   the stored event format, the sandbox and the record they write; they decide no store policy of their
   own.
+- `test-logging-admission.js`: the one event normalizer of `core/logging.deal` over the declared Event
+  field domain — time and elapsed are decimal millisecond strings, durationMs is finite and
+  nonnegative, version, sequence and bytes are nonnegative integral, every event carries version 0 when
+  no publication version applies and the produced or published Session version otherwise, and a record
+  outside the domain is refused by the field it violates and becomes recording loss instead of an
+  event. The sink's own admission is pinned from production source: the event default and the
+  dropped-record event are version 0, no -1 survives, the refusal is read from that normalizer and
+  appends nothing, and the sink rewrites no field the normalizer decides.
 - `test-verification-seams.py`: a production seam per family that has a controllable seam is
   broken, the owning deterministic test must fail, and the bytes are restored byte-identically (an
   interrupted run is journalled and recovered at lane start). A control whose owning item runs a long
