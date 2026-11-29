@@ -32,8 +32,14 @@ function visit(registry: Registry, current: string, path: string[]): void {
 // within the host's 8192 code-unit wire bound, booleans, null, open records), and it is checked against
 // the frozen contract parameter like any host-supplied schema. A narrower declared domain (an input's
 // bounds, a fixed literal value) is reserved by the caller instead of the whole type domain.
+// `unknown` is the declared type of the plan-owned personal rows a catalogue publication hands its
+// reader (`master_list` publishes `items: unknown[]`). It narrows no wire kind, so the reserved source
+// carries the open record the wire boundary can express and its declared spelling stays `unknown`: it
+// is a publication type, never a provider argument type, so the round trip in `declares` below is the
+// only place its spelling is compared.
 export function domain(type: string): embedding.WireType {
   let fields: embedding.WireField[] = [];
+  if (type === "unknown") { return {kind:"record",fields:fields,element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
   if (type === "number") { return {kind:"number",fields:fields,element:null,maximum:0,minimumNumber:-1.7976931348623157e308,maximumNumber:1.7976931348623157e308}; }
   if (type === "string") { return {kind:"string",fields:fields,element:null,maximum:8192,minimumNumber:0,maximumNumber:0}; }
   if (type === "boolean") { return {kind:"boolean",fields:fields,element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
@@ -54,7 +60,7 @@ export function reserve(registry: Registry, issued: Source): void {
   let resolved: embedding.WireType = {kind:"null",fields:noFields,element:null,maximum:0,minimumNumber:0,maximumNumber:0};
   if (issued.schema === null) { resolved = domain(issued.type); } else { resolved = issued.schema as embedding.WireType; }
   if (Object.hasOwn(issued,"derived")) { derived = issued.derived as boolean; }
-  if (derived && declarationType(resolved) !== issued.type) { s.reject("Source wire schema differs from its declared type: "+issued.id); }
+  if (derived && !declares(resolved,issued.type)) { s.reject("Source wire schema differs from its declared type: "+issued.id); }
   let staged0: Source = {id:issued.id,type:issued.type,schema:resolved,dependencies:issued.dependencies,owner:issued.owner,payloadOwner:issued.payloadOwner,getter:issued.getter,ready:issued.ready,derived:derived};
   // Reserve before resolving dependencies; all custom outputs are issued before binding.
   let staged: Registry = {sources:[],bindings:registry.bindings,actions:registry.actions,contracts:registry.contracts};
@@ -66,6 +72,14 @@ function declarationType(schema: embedding.WireType): string {
   if (schema.kind === "record") { return "Record<string, unknown>"; }
   if (schema.kind === "array") { return declarationType(schema.element as embedding.WireType)+"[]"; }
   return s.oneOf(schema.kind,["number","string","boolean","null"]);
+}
+// A derived schema is checked against the declared type that produced it. Every spelling except
+// `unknown` is the declaration type of its schema; `unknown` names the top value without narrowing it,
+// so an open record - and an array of one - reads back as that spelling.
+function declares(schema: embedding.WireType, type: string): boolean {
+  if (type === "unknown") { return schema.kind === "record" && schema.fields.length === 0; }
+  if (type.endsWith("[]")) { return schema.kind === "array" && declares(schema.element as embedding.WireType,type.substring(0,type.length-2)); }
+  return declarationType(schema) === type;
 }
 function compatible(actual: embedding.WireType, expected: embedding.WireType): boolean {
   if (actual.kind !== expected.kind) { return false; }
