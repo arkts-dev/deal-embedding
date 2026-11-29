@@ -240,6 +240,27 @@
       ]
     },
     {
+      "id": "discovery-handoff-trace",
+      "family": "discovery-handoff",
+      "owner": "host-protocol-discovery-observation",
+      "requirement": "The observation event of an admitted discovery handoff is recorded under the issued request trace, so events(requestTrace(request), ...) returns the admission together with the generation it starts, and the event's target keeps its declared target value instead of carrying a trace.",
+      "status": "covered",
+      "test": "python3 tests/tools/test-handoff-observation.py",
+      "seam": "handoff-trace",
+      "sources": [
+        "tests/tools/fixtures/HandoffObservationTest.kt"
+      ],
+      "evidence": "Admission issues the Request, so the admission event and the generation it starts share the issued request trace (\"Discovery handoff\": 'Its request trace is the correlation for the admission, the generation it starts and their observation events'; \"Trace accessors\": the accessor 'equals the trace field of the observation events'). android/src/discovery/HandoffObservation.kt decides the trace and the declared target of that one record and hands them to the one logger, and android/src/discovery/Discovery.kt records it through EmbeddingLog.traced with the issued request trace, never with the discovery operation's own run. test-handoff-observation.py compiles that production record and the production retained store on a JDK: the page selected by the request trace is exactly the admission followed by the generation record the controller's trace produces, the admission carries that trace with the declared target and no trace value in its target, the discovery operation's own trace selects its own event and never the admission, an empty trace still selects everything, and a stopped embedding that can no longer name the request trace keeps the admission on the operation's own trace instead of dropping it. The `handoff-trace` seam probe records the admission under the operation's run and this item fails. The Android-only adapter call site is pinned by test-discovery-handoff.js.",
+      "asserts": [
+        "\"the request trace must select the admission and the generation it starts\"",
+        "\"the admission event carries the issued request trace\"",
+        "\"the admission target stays the declared target value\"",
+        "\"the admission target never carries a trace identity\"",
+        "\"the discovery operation's own trace must never carry the admission\"",
+        "\"an unavailable request trace keeps the admission on the operation's own trace\""
+      ]
+    },
+    {
       "id": "assistance-view",
       "family": "assistance-lifecycle",
       "owner": "host-protocol-discovery-observation",

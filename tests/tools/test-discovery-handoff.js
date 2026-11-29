@@ -138,6 +138,12 @@ async function call(name,args,handler){
  assert(adapter.includes('policy.handoff(proposalJson(suggestion), suggestion.input)'),'the adapter takes the compiled handoff plan');
  assert(adapter.includes('api.snapshot(plan.schema, plan.context)'),'the adapter routes the plan through the one context validator');
  assert(adapter.includes('issued = null; issuedLog = null'),'acceptance consumes the issued suggestion');
+ // The admission event that issued the Request belongs to the issued request trace, so a host filtering by
+ // requestTrace(request) receives it together with the generation the Request starts, and no event carries
+ // an identity in its target field.
+ assert(adapter.includes('HandoffObservation(runCatching { api.requestTrace(request) }.getOrDefault(""), log.run)'),'the admission record carries the issued request trace');
+ assert(adapter.includes('EmbeddingLog.traced(context, trace, api.resourceLimits).event(stage, outcome, target = target)'),'the admission record is written through the one logger');
+ assert.equal(adapter.includes('target = runCatching'),false,'no event carries the request trace in its target field');
  // A reference the suggestion never issued is an invalid handoff, not a captured fact.
  assert.equal(refused(()=>invoke(discovery,'handoff',JSON.stringify({...suggestion,supportingFactIds:['other']}),capture)),'INVALID','an unissued fact reference is rejected');
  assert.equal(refused(()=>invoke(discovery,'handoff',JSON.stringify({...suggestion,capabilityIds:['host/sensor.write']}),capture)),'INVALID','an unissued capability reference is rejected');

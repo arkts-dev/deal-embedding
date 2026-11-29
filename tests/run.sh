@@ -170,6 +170,9 @@ gate_sequence_policy() {
     python3 tests/tools/test-journey-rules.py
     node tests/tools/test-discovery.js
     node tests/tools/test-discovery-handoff.js
+    # The handoff admission's observation correlation: the issued request trace selects the admission and the
+    # generation it starts, and the admission's target keeps its declared meaning.
+    python3 tests/tools/test-handoff-observation.py
     node tests/tools/test-syntax-cache.js
     python3 tests/tools/test-host-check.py
     python3 tools/vocabulary-inventory.py

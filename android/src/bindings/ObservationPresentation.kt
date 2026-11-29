@@ -41,7 +41,8 @@ fun dialogueExchanges(entries:List<JSONObject>,limit:Int=100):List<DialogueExcha
 }
 
 /** Inspect selection over an API observation page, never native storage or resource handles.
- * Expands only retained experience/trace relationships and explicit discovery handoffs.
+ * Expands only retained experience/trace relationships: a discovery handoff's admission event carries the
+ * issued request trace, so it is selected by that trace like every other event of the request.
  * Missing/evicted links are not inferred; the page's incompleteness is preserved.
  * Empty selectors mean all activity. Since selects traces observed at/after that time.
  */
@@ -60,7 +61,6 @@ fun EventPage.inspection(experiences:Set<String> = emptySet(), traces:Set<String
                     if(trace.isNotEmpty())changed=selectedTraces.add(trace)||changed
                     if(experience.isNotEmpty())changed=selectedExperiences.add(experience)||changed
                 }
-                if(event.optString("stage")=="opportunity-handoff" && event.optString("outcome")=="admitted" && event.optString("target") in selectedTraces && trace.isNotEmpty())changed=selectedTraces.add(trace)||changed
             }
         }while(changed)
     }
