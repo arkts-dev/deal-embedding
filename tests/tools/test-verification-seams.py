@@ -413,6 +413,14 @@ SEAMS = [
      'new': 'now + 5000',
      'expect': 'the provider deadline must not be an adapter literal',
      'command': ['python3', 'tests/tools/test-resource-bounds.py', '--call-sites']},
+    # The discovery answer's own bound is compiled policy in UTF-16 units; an adapter byte cap refuses a
+    # conforming brief in a multi-byte script as a model-format failure before that rule runs. The control
+    # reintroduces the cap and the call-site half of the owning item observes it.
+    {'id': 'discovery-reply-cap', 'family': 'discovery-handoff', 'path': 'android/src/discovery/DiscoveryPolicy.kt',
+     'old': 'val result = JSONObject(call("validate", text, capture(input)))',
+     'new': 'require(text.toByteArray(Charsets.UTF_8).size <= 8192) { "Discovery reply too large" }\n        val result = JSONObject(call("validate", text, capture(input)))',
+     'expect': 'the discovery reply must not carry an adapter byte cap',
+     'command': ['python3', 'tests/tools/test-resource-bounds.py', '--call-sites']},
     # AC-11 on the on-device path: the local discovery inference takes its one wait from the
     # host-configured block; an adapter that decides its own deadline again is the defect this control
     # reintroduces, and the item's call-site half is what observes it.

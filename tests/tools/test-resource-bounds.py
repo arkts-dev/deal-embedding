@@ -239,6 +239,20 @@ class ProductionCallSiteTest(unittest.TestCase):
         self.assertGreaterEqual(own_code, 0, 'the discovery evidence no longer keeps a classified failure code')
         self.assertLess(own_code, rejected_reply, 'an on-device exhaustion must keep its own operational code')
 
+    def test_the_discovery_reply_is_classified_by_the_compiled_bounds(self):
+        # The answer's shortest bound is compiled policy and stated in UTF-16 units, so it admits a
+        # 4096-unit brief in a multi-byte script; the reply itself is bounded by the configured sandbox
+        # input. A byte cap in the adapter would refuse that conforming answer as a model-format failure
+        # before the compiled title/brief rules could classify it and name the offending field.
+        raw = (root / 'android/src/discovery/DiscoveryPolicy.kt').read_text()
+        self.assertNotIn('Discovery reply too large', raw, 'the discovery reply must not carry an adapter byte cap')
+        policy = self.read('android/src/discovery/DiscoveryPolicy.kt')
+        parse = policy[policy.find('funparse('):policy.find('funhandoff(')]
+        self.assertGreaterEqual(parse.find('call("validate",text,capture(input))'), 0,
+                                'the reply must reach the compiled validator unchanged')
+        self.assertIsNone(re.search(r'toByteArray\(Charsets\.UTF_8\)\.size<=', parse),
+                          'the reply must not be measured in adapter bytes')
+
     def test_the_block_has_one_owner_and_stays_host_configuration(self):
         config = self.read('android/src/EmbeddingConfig.kt')
         self.assertTrue('valexecution:ExecutionLimits=ExecutionLimits()' in config, 'the embedding configuration must carry the bounds')
