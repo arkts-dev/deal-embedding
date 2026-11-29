@@ -154,6 +154,32 @@ class DiscoveryAdmissionTest(unittest.TestCase):
         self.assertIn('decision("admit"', bridge)
         self.assertNotIn('call("admit"', bridge)
 
+    def test_permission_change_invalidates_discovery_admission(self):
+        # 'Foreground, fact or permission changes invalidate outstanding work': the permission identity is
+        # part of the admission identity the compiled policy compares, and the host-facing grant and
+        # revocation path cancels the outstanding discovery work. A revocation with no foreground change
+        # therefore leaves an issued suggestion unadmittable, issues no request and starts no inference.
+        discovery = DISCOVERY.read_text()
+        self.assertIn('val permissionIdentity: String', discovery)
+        self.assertEqual(discovery.count('catalogue(), permissions()'), 3,
+                         'discovery, admission and handoff each capture the current permission identity')
+        self.assertIn('{ api.permissionIdentity() }', discovery)
+        self.assertIn('input.permissionIdentity,fresh.permissionIdentity', BRIDGE.read_text())
+        policy = (ROOT / 'core/discovery-policy.deal').read_text()
+        self.assertIn('if (capturedPermissions !== currentPermissions) { throw {name:"STALE",message:"Stale suggestion: the permission grant changed"}; }', policy)
+        self.assertIn('policy.admit(captured,current,catalogue,freshCatalogue,permissions,freshPermissions,issued === "true");',
+                      (ROOT / 'core/discovery.deal').read_text())
+        # The permission epoch is issued by the compiled controller; the adapter transports its identity.
+        controller = CONTROLLER.read_text()
+        self.assertIn('permissionIdentity:function(): string {', controller)
+        self.assertIn('permission.epoch + ":" + (permission.granted ? "1" : "0")', controller)
+        self.assertIn('export function permissionIdentity(): string;', (ROOT / 'core/host/embedding.d.deal').read_text())
+        # The host-facing grant and revocation path is the one that must invalidate discovery.
+        protocol = (ROOT / 'android/src/bindings/ApplicationProtocol.kt').read_text()
+        self.assertIn('fun grant(module:String){sync("grant",module);invalidateDiscovery()}', protocol)
+        self.assertIn('fun revoke(module:String){sync("revoke",module);invalidateDiscovery()}', protocol)
+        self.assertIn('private fun invalidateDiscovery(){discoveryOwner?.cancel()}', protocol)
+
 
 class HostQuestionAdapterTest(unittest.TestCase):
     """The human question adapter is host transport; compiled DEAL owns admission and replan."""

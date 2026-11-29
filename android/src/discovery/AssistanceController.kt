@@ -175,9 +175,10 @@ internal class AssistanceController(private val context: Context, private val fa
                 // Which facts are approved now, not the ones captured at discovery time.
                 val discovery = checkNotNull(finder)
                 val current = DiscoveryFacts(facts())
-                // Rule 1: the canonical compiled admission revalidates the facts and refreshed catalogue
-                // before either reuse or generation is decided. The generate path revalidates again at
-                // request time, so a catalogue change between the two is never admitted.
+                // Rule 1: the canonical compiled admission revalidates the facts, the refreshed catalogue
+                // and the live permission identity before either reuse or generation is decided. The generate
+                // path revalidates again at request time, so a catalogue or permission change between the
+                // two is never admitted.
                 check(foreground && version == epoch)
                 discovery.admit(tip, current)
                 val decision = lifecycle().open(assistanceInput(current.identity, saved.map { it.id }, hooks.saved(current.identity) ?: ""))

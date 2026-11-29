@@ -47,6 +47,7 @@ globalThis.publicProtocol = (() => {
         case 'forget':result=native(name,[protocolPlain(policy('forgettable',args[0].id))]).then(()=>policy('forgotten',args[0].id));break;
         case 'refresh':result=native(name,args).then(c=>{policy('refresh',protocolRecord('[@$external/embedding/CapabilityContract]',c));return copy(c);});break;
         case 'grant':case 'revoke':result=policy('permission',args[0],name==='grant');break;
+        case 'permissionIdentity':result=policy(name);break;
         case 'health':result=copy(observation);break;
         case 'capture':result=null;break; // Controller synchronously persists the shared private choice.
         case 'events':policy('eventLimit',args[2]);result=native(name,args);break;
@@ -59,6 +60,7 @@ globalThis.publicProtocol = (() => {
       return convert(result);
     },
     permitted(module){return policy('permitted',module);},
+    permissionIdentity(){return policy('permissionIdentity');},
     liveSessions(ids){policy('liveSessions',publicRuntime.admitHostArray('[string]',ids));},
     observed(health){observation=copy(health);}
   };

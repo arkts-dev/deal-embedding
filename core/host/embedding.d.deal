@@ -42,6 +42,9 @@ export function forget(experience: Experience): Promise<null> ;
 export function refresh(): Promise<CapabilityContract[]> ;
 export function grant(module: string): null;
 export function revoke(module: string): null;
+// The permission identity of the disclosed grants: every module the host granted or revoked with the epoch
+// of its latest decision. A grant or a revocation issues a new epoch, so the identity moves exactly then.
+export function permissionIdentity(): string;
 export function requestTrace(request: GenerationRequest): string;
 export function sessionTrace(session: Session): string;
 export function events(trace: string, cursor: string, limit: number): Promise<EventPage> ;

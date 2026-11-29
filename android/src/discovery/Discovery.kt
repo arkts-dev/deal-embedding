@@ -35,8 +35,9 @@ internal class DiscoveryFacts(facts: List<DiscoveryFact>) {
     }
 }
 
-/** Internal exact-input capture; canonical contract fields are serialized without additions. */
-internal class CapturedDiscoveryFacts(val evidence: DiscoveryFacts, contracts: List<CapabilityContract>) {
+/** Internal exact-input capture; canonical contract fields are serialized without additions. The captured
+ * evidence, catalogue and permission identity are the one admission identity the compiled policy compares. */
+internal class CapturedDiscoveryFacts(val evidence: DiscoveryFacts, contracts: List<CapabilityContract>, val permissionIdentity: String) {
     val factsJson get() = evidence.factsJson
     val supportingFactIds get() = evidence.supportingFactIds
     val catalogueJson: String
@@ -69,10 +70,10 @@ class DiscoverySuggestion internal constructor(
 }
 
 /** Foreground opportunity recognition only. Calls execute on an owned serial lane, never providers. */
-class Discovery private constructor(private val api: ApplicationProtocol, private val inference: DiscoveryInference, private val context: Context, private val catalogue: () -> List<CapabilityContract>) : AutoCloseable {
+class Discovery private constructor(private val api: ApplicationProtocol, private val inference: DiscoveryInference, private val context: Context, private val catalogue: () -> List<CapabilityContract>, private val permissions: () -> String) : AutoCloseable {
     /** Null selects local inference. Remote selection is explicit native bootstrap configuration. */
     internal constructor(context: Context, api: ApplicationProtocol, gateway: GenerationGatewayConfig? = null) : this(api,
-        if (gateway == null) NanoDiscovery(context.applicationContext, api.resourceLimits) else GatewayDiscovery(gateway), context.applicationContext, { api.refresh() })
+        if (gateway == null) NanoDiscovery(context.applicationContext, api.resourceLimits) else GatewayDiscovery(gateway), context.applicationContext, { api.refresh() }, { api.permissionIdentity() })
     private val policy = DiscoveryPolicy(context, api.resourceLimits)
     private val worker = Executors.newSingleThreadExecutor()
     private var revision = 0L
@@ -84,7 +85,7 @@ class Discovery private constructor(private val api: ApplicationProtocol, privat
         override fun complete(prompt: String, log: EmbeddingLog) = infer(prompt)
         override fun cancel() {}
         override fun close() {}
-    }, context.applicationContext, catalogue)
+    }, context.applicationContext, catalogue, { api.permissionIdentity() })
     fun discover(facts: List<DiscoveryFact>): CompletableFuture<DiscoverySuggestion?> = discover(DiscoveryFacts(facts))
     @Synchronized internal fun discover(input: DiscoveryFacts): CompletableFuture<DiscoverySuggestion?> {
         check(!closed)
@@ -114,7 +115,7 @@ class Discovery private constructor(private val api: ApplicationProtocol, privat
         worker.execute {
             try {
                 synchronized(this) { check(!closed && epoch == revision) { "Discovery superseded" } }
-                val captured = log.stage("opportunity-catalogue") { CapturedDiscoveryFacts(input, catalogue()) }
+                val captured = log.stage("opportunity-catalogue") { CapturedDiscoveryFacts(input, catalogue(), permissions()) }
                 log.event("opportunity-input", "captured", detail = JSONObject(input.contextJson()).put("capabilities", JSONArray(captured.catalogueJson)).toString())
                 synchronized(this) { if (closed || epoch != revision) throw CancellationException("Discovery superseded") }
                 val reply = log.operation("opportunity-inference", target = inference.target, detail = policy.prompt(captured)) { inferenceLog ->
@@ -136,16 +137,19 @@ class Discovery private constructor(private val api: ApplicationProtocol, privat
         }
         return result
     }
-    /** Host calls this immediately when foreground, facts or permissions change. */
+    /** Host calls this immediately when foreground, facts or permissions change. The host-facing grant
+     * and revocation path reaches it through ApplicationProtocol, so a permission that moved without a
+     * foreground change still cancels the outstanding inference and withdraws the issued suggestion. */
     @Synchronized fun cancel() {
         issuedLog?.event("opportunity", "invalidated")
         revision++; issued = null; issuedLog = null
         val old = pending; pending = null
         inference.cancel(); old?.completeExceptionally(CancellationException("Discovery superseded"))
     }
-    /** Canonical revalidation of an issued suggestion against the current facts and refreshed catalogue. */
+    /** Canonical revalidation of an issued suggestion against the current facts, refreshed catalogue and
+     * current permission identity. A grant or a revocation without a foreground change is therefore stale. */
     internal fun admit(suggestion: DiscoverySuggestion, current: DiscoveryFacts): CapturedDiscoveryFacts {
-        val fresh = CapturedDiscoveryFacts(current, catalogue())
+        val fresh = CapturedDiscoveryFacts(current, catalogue(), permissions())
         val owned = synchronized(this) { !closed && issued === suggestion }
         policy.admit(suggestion.input, fresh, owned)
         return fresh
@@ -159,8 +163,8 @@ class Discovery private constructor(private val api: ApplicationProtocol, privat
             Triple(revision, issuedLog ?: throw ProtocolFailure("STALE", "Stale or unissued suggestion"), issued === suggestion)
         }
         return log.stage("opportunity-admission", detail = proposalJson(suggestion)) {
-        // Catalogue discovery can block: cancellation must remain callable while it runs.
-        policy.admit(suggestion.input, CapturedDiscoveryFacts(current, catalogue()), owned)
+        // Catalogue and permission discovery can block: cancellation must remain callable while they run.
+        policy.admit(suggestion.input, CapturedDiscoveryFacts(current, catalogue(), permissions()), owned)
         // The Request's title, compiled intent and captured-facts context are assembled in compiled
         // policy; this adapter only transports them through the one context validator and issues once.
         val plan = policy.handoff(proposalJson(suggestion), suggestion.input)

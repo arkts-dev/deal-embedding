@@ -20,6 +20,9 @@ export async function forget(id:string): Promise<null> {return await embedding.f
 export async function refresh(): Promise<embedding.CapabilityContract[]> {return await embedding.refresh();}
 export function grant(module:string):null {return embedding.grant(module);}
 export function revoke(module:string):null {return embedding.revoke(module);}
+// The permission identity compiled controller policy issues over the disclosed grants; discovery admission
+// carries it, so a grant or a revocation invalidates outstanding discovery work.
+export function permissionIdentity():string {return embedding.permissionIdentity();}
 export function requestTrace(id:string):string {return embedding.requestTrace({id:id});}
 export function sessionTrace(id:string):string {return embedding.sessionTrace({id:id});}
 export async function events(trace:string,cursor:string,limit:number): Promise<embedding.EventPage> {return await embedding.events(trace,cursor,limit);}

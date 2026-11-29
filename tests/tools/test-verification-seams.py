@@ -229,11 +229,21 @@ SEAMS = [
      'command': ['node', 'tests/tools/test-discovery.js']},
     # The compiled handoff's fact-id bound: the unit that replaces the Kotlin schema assembly.
     {'id': 'discovery-handoff', 'family': 'discovery-handoff', 'path': 'build/embedding-library/aar/assets/discovery/discovery-policy.js',
-     'after': 'discovery-policy.deal:71:39',
+     'after': 'discovery-policy.deal:74:39',
      'match': r'\$s\d+ = 64\.0;',
      'mutate': ('64.0', '63.0'),
      'expect': 'the handoff fact id bound is 64',
      'command': ['node', 'tests/tools/test-discovery-handoff.js']},
+    # "Foreground, fact or permission changes invalidate outstanding work": inverting the compiled
+    # permission-identity comparison admits a suggestion the host's grant or revocation superseded, which
+    # the owning compiled-policy item observes at both the unchanged and the changed identity. `expect`
+    # keeps a rebound anchor from passing on an unrelated assertion.
+    {'id': 'discovery-permissions', 'family': 'discovery-handoff', 'path': 'build/embedding-library/aar/assets/discovery/discovery-policy.js',
+     'after': 'discovery-policy.deal:48:9',
+     'match': r'\$s\d+ = \(\$s\d+ !== \$s\d+\);',
+     'mutate': (' !== ', ' === '),
+     'expect': 'Stale suggestion: the permission grant changed',
+     'command': ['node', 'tests/tools/test-discovery.js']},
     {'id': 'assistance', 'family': 'assistance-lifecycle', 'path': 'build/embedding-consumer/assets/assistance/experience.js',
      'old': '$rt.setProp($s90, "title", $s84);',
      'new': '$rt.setProp($s90, "heading", $s84);',

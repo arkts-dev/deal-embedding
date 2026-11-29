@@ -27,8 +27,8 @@ export function handoff(suggestionJson: string, captureJson: string): string {
     const plan: policy.Handoff = policy.handoff(suggestion,capture);
     return JSON.stringify(plan) as string;
 }
-export function admit(captured: string, current: string, catalogue: string, freshCatalogue: string, issued: string): string {
-    policy.admit(captured,current,catalogue,freshCatalogue,issued === "true");
+export function admit(captured: string, current: string, catalogue: string, freshCatalogue: string, permissions: string, freshPermissions: string, issued: string): string {
+    policy.admit(captured,current,catalogue,freshCatalogue,permissions,freshPermissions,issued === "true");
     return "";
 }
 export function main(): void { return; }

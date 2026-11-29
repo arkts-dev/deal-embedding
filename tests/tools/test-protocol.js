@@ -93,11 +93,16 @@ async function call(name,args,handler){
  assert.equal(await call('contextJson',[typedContext.id]),typedFacts);
  await call('grant',[contract.module]);
  const firstEpoch=vm.runInContext("publicProtocol.permitted('host/probe')",context);
+ const firstIdentity=vm.runInContext('publicProtocol.permissionIdentity()',context);
+ assert.equal(vm.runInContext('publicProtocol.permissionIdentity()',context),firstIdentity,'reading the permission identity issues nothing');
  await call('grant',[contract.module]);
  const secondEpoch=vm.runInContext("publicProtocol.permitted('host/probe')",context);
  assert.notEqual(firstEpoch,secondEpoch);
+ const secondIdentity=vm.runInContext('publicProtocol.permissionIdentity()',context);
+ assert.notEqual(firstIdentity,secondIdentity,'a grant moves the permission identity');
  await call('revoke',[contract.module]);
  assert.equal(vm.runInContext("publicProtocol.permitted('host/probe')",context),null);
+ assert.notEqual(vm.runInContext('publicProtocol.permissionIdentity()',context),secondIdentity,'a revocation moves the permission identity');
  const cancelled=await call('request',['Cancelled','Do not dispatch',facts.id]);
  // Control notifications have no replies, unlike async mechanism requests.
  vm.runInContext(`protocolInvoke('cancel',[${JSON.stringify(cancelled.id)}])`,context);

@@ -110,6 +110,28 @@ async function call(name,args,handler){
  // The next generate on the consumed request is refused, so the handoff issues one request.
  await assert.rejects(call('generate',[request.id]),error=>error.code==='INVALID_ARGUMENT');
 
+ // A grant or a revocation invalidates outstanding discovery work without a foreground change: the
+ // permission identity is part of the admission identity, so a captured suggestion the host withdrew is
+ // STALE with no request issued and no generation started in its name.
+ native.length=0;
+ const capturedPermissions=vm.runInContext('publicProtocol.permissionIdentity()',consumer);
+ assert.equal(capturedPermissions,'','no grant is issued yet');
+ await call('grant',['host/sensor']);
+ const grantedPermissions=vm.runInContext('publicProtocol.permissionIdentity()',consumer);
+ assert.notEqual(grantedPermissions,capturedPermissions,'a grant moves the permission identity');
+ // The module the suggestion references is revoked while the suggestion stays displayed: no pause, no
+ // foreground change and no new facts.
+ await call('revoke',['host/sensor']);
+ const revokedPermissions=vm.runInContext('publicProtocol.permissionIdentity()',consumer);
+ assert.notEqual(revokedPermissions,grantedPermissions,'a revocation moves the permission identity');
+ assert.deepEqual(native,[],'a grant or a revocation crosses no native boundary');
+ const capturedFacts='split';
+ const catalogueJson=JSON.stringify([contract]);
+ const admitPermissions=(captured,current)=>invoke(discovery,'admit',capturedFacts,capturedFacts,catalogueJson,catalogueJson,captured,current,'true');
+ assert.throws(()=>admitPermissions(capturedPermissions,revokedPermissions),error=>error.name==='STALE','a revoked grant invalidates the captured suggestion');
+ assert.equal(admitPermissions(revokedPermissions,revokedPermissions),'','the same permission identity is admissible');
+ assert.deepEqual(native,[],'a stale suggestion starts no inference and issues no request');
+
  // The adapter transports exactly that plan: one handoff, one context validation, one Request.
  const adapter=fs.readFileSync('android/src/discovery/Discovery.kt','utf8');
  assert.equal((adapter.match(/api\.request\(/g)||[]).length,1,'the adapter issues exactly one Request');

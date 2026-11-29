@@ -11,7 +11,7 @@ class ApplicationProtocol internal constructor(private val context:Context, priv
     internal val resourceLimits = mechanisms.executionLimits
     private val controller=ProtocolController(context,mechanisms,"protocol-application","application.js",updateWaits)
     internal fun startupTimings()=JSONObject(controller.startupTimings.toString())
-    private var discoveryOwner: dev.deal.embedding.discovery.Discovery? = null
+    @Volatile private var discoveryOwner: dev.deal.embedding.discovery.Discovery? = null
     @Volatile private var closed = false
     val discovery: dev.deal.embedding.discovery.Discovery get() = synchronized(this) {
         check(!closed) { "Protocol closed" }
@@ -76,8 +76,14 @@ class ApplicationProtocol internal constructor(private val context:Context, priv
     fun saved()=(sync("saved") as JSONArray).let{a->(0 until a.length()).map{experience(a.getJSONObject(it))}}
     fun forget(experience:Experience){call("forget",experience.id)}
     fun refresh()=(call("refresh") as JSONArray).let { a -> (0 until a.length()).map { CapabilityContract.parse(a.getJSONObject(it).toString()) } }
-    fun grant(module:String){sync("grant",module)}
-    fun revoke(module:String){sync("revoke",module)}
+    fun grant(module:String){sync("grant",module);invalidateDiscovery()}
+    fun revoke(module:String){sync("revoke",module);invalidateDiscovery()}
+    /** A grant or a revocation invalidates outstanding discovery work without a foreground change: the
+     * permission identity is part of discovery admission, and the outstanding inference is cancelled here
+     * so a suggestion the host withdrew can never be admitted, issued or generated. */
+    private fun invalidateDiscovery(){discoveryOwner?.cancel()}
+    /** The permission identity compiled controller policy issues over the disclosed grants. */
+    internal fun permissionIdentity():String=sync("permissionIdentity") as String
     /** Host confirmation of one mutation: an approval names exactly one disclosed target and one
      * validated argument snapshot, a denial is final for that call, and a changed grant epoch makes an
      * approval stale. The compiled admission in the source never decides this; the host does. */
