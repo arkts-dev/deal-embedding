@@ -351,7 +351,7 @@ function typedProviderFailure(rt, error) {
 // The live Session facts compiled admission re-reads before a send and before a reply. The host
 // configures them; the isolate never invents one. An unconfigured host answers the fail-closed
 // default, so an unclassified or ungranted call admits nothing instead of running on a placeholder.
-let dealSessionFacts = Object.freeze({lifetime:'',epochs:Object.freeze({}),granted:Object.freeze([]),classification:Object.freeze({}),confirmation:Object.freeze({}),clockTrusted:false,period:0,now:0,expiry:Object.freeze({})});
+let dealSessionFacts = Object.freeze({lifetime:'',epochs:Object.freeze({}),granted:Object.freeze([]),classification:Object.freeze({}),confirmation:Object.freeze({}),consent:Object.freeze({}),clockTrusted:false,period:0,now:0,expiry:Object.freeze({})});
 function freezeNumbers(value) {
   const map = Object.create(null);
   for (const key of Object.keys(value||{})) { const entry = value[key]; if (!Number.isInteger(entry)) throw Error('Session epoch must be an integer'); map[key] = entry; }
@@ -360,6 +360,19 @@ function freezeNumbers(value) {
 function freezeMap(value) {
   const map = Object.create(null);
   for (const key of Object.keys(value||{})) { const entry = value[key]; if (typeof entry !== 'string') throw Error('Session fact must be text'); map[key] = entry; }
+  return Object.freeze(map);
+}
+// The provider owner's consent of one module is one of three named states. A withdrawal is a different
+// fact from a host that never consented and neither is a grant, so a malformed value is refused here
+// instead of being read as permission by the admission that consumes it.
+function freezeConsent(value) {
+  const map = Object.create(null);
+  if (value !== undefined && !plainRecord(value)) throw Error('Session consent must be a map of modules');
+  for (const key of Object.keys(value||{})) {
+    const entry = value[key];
+    if (entry !== 'granted' && entry !== 'denied' && entry !== 'withdrawn') throw Error('Session consent must be granted, denied or withdrawn');
+    map[key] = entry;
+  }
   return Object.freeze(map);
 }
 // A published window is host configuration, so a malformed one is refused here rather than read as
@@ -411,7 +424,7 @@ globalThis.configureDealSession = function(config) {
   // so a relative window captured under another one is undecidable. An omitted or malformed period is
   // the host's constant first period, never a value the isolate invents.
   const period = Number.isInteger(config.period) && config.period >= 0 ? config.period : 0;
-  dealSessionFacts = Object.freeze({lifetime:lifetime,epochs:freezeNumbers(config.epochs),granted:Object.freeze(granted),classification:freezeMap(config.classification),confirmation:freezeMap(config.confirmation),origin:origin,requestAuthorizes:requestAuthorizes,requestTarget:requestTarget,requestArguments:requestArguments,clockTrusted:config.clockTrusted === true,period:period,now:now,expiry:freezeExpiry(windows)});
+  dealSessionFacts = Object.freeze({lifetime:lifetime,epochs:freezeNumbers(config.epochs),granted:Object.freeze(granted),classification:freezeMap(config.classification),confirmation:freezeMap(config.confirmation),consent:freezeConsent(config.consent),origin:origin,requestAuthorizes:requestAuthorizes,requestTarget:requestTarget,requestArguments:requestArguments,clockTrusted:config.clockTrusted === true,period:period,now:now,expiry:freezeExpiry(windows)});
   return '';
 };
 // A host that publishes no window answers -1 for both bounds, so the absence of a window stays
@@ -474,6 +487,10 @@ const dealSession = Object.freeze({
   lifetime: () => dealSessionFacts.lifetime,
   granted: module => dealSessionFacts.granted.includes(module),
   classification: (module, functionName) => dealSessionFacts.classification[module + '/' + functionName] || '',
+  // The provider owner's live consent for the bound module. An unconfigured module is denied: the host
+  // publishes consent or the fact authorizes nothing, and a grant, a withdrawal or a fresh denial is
+  // observed by the next admission that reads it.
+  consent: module => dealSessionFacts.consent[module] || 'denied',
   confirmation: (module, functionName, argumentsJson) => confirmationStatus(module, functionName, argumentsJson),
   origin: () => dealSessionFacts.origin,
   requestAuthorizes: () => dealSessionFacts.requestAuthorizes,

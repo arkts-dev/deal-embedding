@@ -5,10 +5,11 @@
 // bound as an ordinary issued part with exactly one button and waiting/result/failure/retry states. This
 // item drives that pair through the shipped sandbox, Deal UI runtime and UI session binding with only
 // the provider call mocked, and checks the specification's runtime bounds of docs/spec-v0.8.md "Custom
-// writing and recovery": the live Session authority before the press, the call and the reply, the 3000 ms
-// identical-success window at its exact millisecond edge, one call per admitted press with no native
-// retry, six dispatches per rolling 60 000 ms including failures at its exact millisecond edge, the
-// 30-answer cache with least-recent-use eviction, and a persisted answer whose cache and counters stay
+// writing and recovery": the live Session authority (including the provider owner's consent) before
+// reuse, the call and the reply, the 3000 ms identical-success window at its exact millisecond edge,
+// one call per admitted press with no native retry, six dispatches per rolling 60 000 ms including
+// failures at its exact millisecond edge, the 30-answer cache with least-recent-use eviction, and a
+// persisted answer whose cache and counters stay
 // runtime-only. The second pair carries two text sections of one owner: the cache and the counter are
 // the Experience's, so a success one section produced is the other section's answer inside the window
 // and both count against the owner's one rolling cap, while the revocation of one section's call moves
@@ -46,16 +47,17 @@ assert.deepEqual(single.runtime.filter(name=>name==='f_parts_textNow'),['f_parts
 assert.deepEqual(single.authoritative.filter(name=>name.startsWith('f_parts_text_0_')).sort(),['f_parts_text_0_code','f_parts_text_0_draft','f_parts_text_0_outcome','f_parts_text_0_reply','f_parts_text_0_status'],'the persisted business state of the section is its draft, its answer and its classification');
 assert.deepEqual(single.runtime.filter(name=>name.startsWith('f_parts_text_0_')).sort(),['f_parts_text_0_action','f_parts_text_0_pending','f_parts_text_0_sequence'],'the accepted invocation is not authoritative business state');
 
-// The live Session facts compiled admission re-reads before the call and again before the reply: one
-// Session lifetime, the granted text-generation module with its permission epoch, and the host's own read
-// classification of the disclosed function. A grant, a revocation and a regrant move exactly these facts,
-// so this item installs and moves them the way the Session host does instead of assuming a placeholder.
-const sessionFacts=over=>Object.assign({lifetime:'session-1',epochs:{'host/text':1},granted:['host/text'],classification:{'host/text/generate':'read'},confirmation:{},clockTrusted:true,now:100000,expiry:{}},over);
+// The live Session facts compiled admission re-reads before reuse, before the call and again before the
+// reply: one Session lifetime, the granted text-generation module with its permission epoch, the host's
+// own read classification of the disclosed function and the provider owner's own consent. A grant, a
+// revocation, a regrant and a consent withdrawal move exactly these facts, so this item installs and
+// moves them the way the Session host does instead of assuming a placeholder.
+const sessionFacts=over=>Object.assign({lifetime:'session-1',epochs:{'host/text':1},granted:['host/text'],classification:{'host/text/generate':'read'},confirmation:{},consent:{'host/text':'granted'},clockTrusted:true,now:100000,expiry:{}},over);
 const configureFacts=(context,over)=>vm.runInContext('configureDealSession('+JSON.stringify(sessionFacts(over))+')',context);
-// The live authority scope of one press is the permission epoch, the grant (captured as 1 or 0) and the
-// Session lifetime the emitted identity carries, so an answer produced under a scope that no longer holds
-// is never reused.
-const scopeOf=(epoch=1,granted=1,lifetime='session-1')=>[String(epoch),String(granted),lifetime].join(':');
+// The live authority scope of one press is the permission epoch, the grant (captured as 1 or 0), the
+// Session lifetime and the provider consent the emitted identity carries, so an answer produced under a
+// scope that no longer holds is never reused.
+const scopeOf=(epoch=1,granted=1,lifetime='session-1',consent='granted')=>[String(epoch),String(granted),lifetime,consent].join(':');
 // The host clock this item reads is the Session's millisecond wall reading: the binding publishes it
 // into the emitted runtime field for the press it admits and for the completion it delivers, and the
 // emitted policy decides both windows from that reading. This item sets it directly so the 1 ms reuse
@@ -317,6 +319,30 @@ function projection(context){return JSON.parse(vm.runInContext('persistDealUi()'
   assert.equal(regranted.length,1,'a press under the regranted module issued no call');
   await deliver(revoked,regranted[0],{ok:true,value:'regranted answer'});
   assert.equal(savedState(revoked)('f_parts_text_0_reply'),'regranted answer','the regranted answer did not become the section result');
+
+  // The provider owner's consent is part of the live authority scope and is checked before reuse and
+  // before dispatch: an answer cached while consent was granted is not served after the provider
+  // withdraws it inside the 3000 ms window, and the press makes no call under a consent that is not
+  // granted. Withdrawal moves no permission epoch, so only the consent scope and the press's own refusal
+  // can keep the retained answer from being reused.
+  const withdrawal=open(single,null,620000);
+  setClock(withdrawal,620000);press(withdrawal);await tick();await answer(withdrawal,{ok:true,value:'answer before withdrawal'});
+  assert.equal(savedState(withdrawal)('f_parts_textCacheKeys').length,1,'the granted answer is not cached');
+  configureFacts(withdrawal,{consent:{'host/text':'withdrawn'}});
+  setClock(withdrawal,621000);press(withdrawal);await quiet(withdrawal);
+  assert.equal(requests(withdrawal).length,0,'a withdrawal inside the reuse window dispatched a call');
+  assert.equal(savedState(withdrawal)('f_parts_text_0_code'),'DENIED','a withdrawal inside the reuse window reused an answer');
+  assert.ok(texts(tree(withdrawal)).includes('Text generation consent is not granted'),'the consent withdrawal refusal is not visible');
+  assert.equal(savedState(withdrawal)('f_parts_textCacheKeys').length,1,'a consent refusal that made no call dropped the retained answer');
+
+  // A denied consent is not a grant: the press is refused with its own located code, consumes no rolling
+  // dispatch and never reaches the provider, exactly as the compiled admission decides it.
+  const deniedConsent=open(single,null,630000,{consent:{'host/text':'denied'}});
+  setClock(deniedConsent,630000);press(deniedConsent);await quiet(deniedConsent);
+  assert.equal(requests(deniedConsent).length,0,'a denied consent dispatched a call');
+  assert.equal(savedState(deniedConsent)('f_parts_text_0_code'),'DENIED','the denied consent is not classified on the section');
+  assert.equal(JSON.stringify(savedState(deniedConsent)('f_parts_textDispatch')),'[]','a denied consent consumed a rolling dispatch');
+  assert.equal(savedState(deniedConsent)('f_parts_text_0_pending'),false,'a denied consent entered the waiting state');
 
   // The prompt bound is the specification's 2000 UTF-16 units: one unit more is refused without a call
   // and the bound itself is admitted.

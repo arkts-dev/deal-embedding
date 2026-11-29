@@ -1154,9 +1154,10 @@ async function run(mode){
      assert.equal((acceptedSource.deal.match(/textHit\(state, key, now\)/g)||[]).length,mode==='text-generation'?1:2,'each section looks its answer up in one owner cache');
      assert.equal((acceptedSource.deal.match(/textRequests\(state, now\)/g)||[]).length,mode==='text-generation'?1:2,'each section counts against the owner\'s one rolling window');
      // The identity the lookup and the store use carries the live authority scope - the permission
-     // epoch, the grant and the Session lifetime of the press - not the constant module, so an answer
-     // produced under a permission scope that no longer holds is never reused.
-     assert(acceptedSource.deal.includes('textScope(epoch, granted, lifetime)'),'the emitted press does not capture the live authority scope: '+acceptedSource.deal);
+     // epoch, the grant, the Session lifetime and the provider consent of the press - not the constant
+     // module, so an answer produced under a permission or consent scope that no longer holds is never
+     // reused.
+     assert(acceptedSource.deal.includes('textScope(epoch, granted, lifetime, consent)'),'the emitted press does not capture the provider consent scope: '+acceptedSource.deal);
      assert(acceptedSource.deal.includes('textIdentity(scope, "host/text/generate", state.f_parts_text_0_draft, 80.0)'),'the emitted lookup carries no live authority scope and capability of the binding: '+acceptedSource.deal);
      assert(acceptedSource.deal.includes('textIdentity(action.scope, "host/text/generate", action.prompt, 80.0)'),'the emitted store carries no authority scope the call was admitted under');
      // The emitted operation is wired to the Session's own live facts: the grant, the permission epoch,
@@ -1167,6 +1168,8 @@ async function run(mode){
      assert(acceptedSource.deal.includes('session.lifetime()'),'the emitted part reads no live Session lifetime');
      assert(acceptedSource.deal.includes('session.granted("host/text")'),'the emitted part reads no live module grant');
      assert(acceptedSource.deal.includes('session.classification("host/text", "generate")'),'the emitted part reads no host classification of the disclosed function');
+     assert(acceptedSource.deal.includes('session.consent("host/text")'),'the emitted part reads no live provider consent');
+     assert.equal((acceptedSource.deal.match(/session\.consent\("host\/text"\)/g)||[]).length,mode==='text-generation'?3:6,'each section re-reads the live provider consent before reuse, before its call and before its reply');
      if(mode==='text-generation-sections'){
       // The two sections of one owner keep their own business state and share the owner's bookkeeping.
       assert(/  f_parts_text_1_reply: string;\n/.test(acceptedSource.deal),acceptedSource.deal);
