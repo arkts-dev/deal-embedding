@@ -1073,12 +1073,20 @@ export function rowScope(built: Built, target: string, operationId: string, fiel
   let keyName: string = "rowKey_"+operationId;
   for (let field of instance.fragment.fields) { if (field.name === keyName) { return; } }
   instance.fragment.fields[instance.fragment.fields.length] = {name:keyName,type:"string",role:"authoritative",dependencies:[],initial:"\"\"",owner:"parts"};
+  // The captured row's private event identity beside its stable key: one monotonic capture counter per
+  // row_tap operation, so every tap this list records is a reading the private trigger lane observes,
+  // including a repeated tap of the row that is already captured (an undo restores that row and the
+  // next tap repeats its key). The stable key stays the resource the operation's row dependency and
+  // argument validation read, and the trigger rejects an event identity the part did not issue. 0 is
+  // the absence of a capture.
+  let eventName: string = "rowEvent_"+operationId;
+  instance.fragment.fields[instance.fragment.fields.length] = {name:eventName,type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"parts"};
   let recordClass: string = "Entry_"+target;
   instance.fragment.declarations = instance.fragment.declarations+"export class CaptureRow_"+operationId+" { key: string; }";
   // The captured key is validated against the current record mapping: an unknown key keeps the prior
   // capture instead of pointing the operation at a row that does not exist.
   instance.fragment.helpers = instance.fragment.helpers+"export function rowKeyValid_"+operationId+"(state: AppState, key: string): boolean { if (key === \"\") { return false; } for (let row of state.records_"+target+") { if (row.key === key) { return true; } } return false; } ";
-  instance.fragment.helpers = instance.fragment.helpers+"export function captureRow_"+operationId+"(state: AppState, action: CaptureRow_"+operationId+"): AppState { let key: string = state."+keyName+"; if (rowKeyValid_"+operationId+"(state, action.key)) { key = action.key; } return {"+keyName+": key}; } ";
+  instance.fragment.helpers = instance.fragment.helpers+"export function captureRow_"+operationId+"(state: AppState, action: CaptureRow_"+operationId+"): AppState { let key: string = state."+keyName+"; let event: number = state."+eventName+"; if (rowKeyValid_"+operationId+"(state, action.key)) { key = action.key; event = event+1; } return {"+keyName+": key, "+eventName+": event}; } ";
   // The captured-row action is an ordinary owner reducer of this instance, so the carried write set
   // and the reachability check see the resource it writes; the row_tap operation is its dispatch route.
   instance.fragment.updates[instance.fragment.updates.length] = {action:"CaptureRow_"+operationId,function:"captureRow_"+operationId};

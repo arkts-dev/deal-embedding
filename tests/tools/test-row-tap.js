@@ -9,6 +9,9 @@ const base=path.resolve(process.argv[2]),sources={};
 function walk(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))sources[path.relative(base,file)]=fs.readFileSync(file,'utf8');}}
 walk(base);const context=vm.createContext({sources});
 vm.runInContext(fs.readFileSync('android/assets/embedding/bindings/sandbox.js','utf8'),context);
+// The frozen capability contract this pair's operations were bound to: the module the emitted effect
+// calls is a checked host contract, so the composed module graph resolves exactly as it does in production.
+vm.runInContext('configureDealCapabilities(contracts)',Object.assign(context,{contracts:[require('./fixtures/provider-contract.js').factsContract]}));
 vm.runInContext('const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function("require","module","exports","process","console",source)]));globalThis.app=dealLoad(factories,"experience.js").entry;',context);
 // Every call runs inside the sandbox: a DEAL function must be invoked with its own runtime bindings.
 const evaluate=code=>vm.runInContext(code,context);
@@ -41,12 +44,17 @@ assert.strictEqual(current.f_parts_rows_spend[1].text,'Amount: 3.50\u20ac','the 
 assert.strictEqual(current.f_parts_total_spend,7.5,'the total sums the stored numeric values');
 assert.strictEqual(current.revision_tap,captured,'an unrelated row addition invalidated the row tap operation: '+current.revision_tap+' vs '+captured);
 
+// A row is tapped by tapping the row the list renders, so the row action records the row it named: the
+// capture moves to that row and the operation's revision advances because its own captured row changed.
 current=remove('k2',2);
 assert.strictEqual(current.f_parts_records_spend.length,1,'the unrelated row was removed');
-assert.strictEqual(current.revision_tap,captured,'removing an unrelated row invalidated the row tap operation');
+assert.strictEqual(current.f_parts_rowKey_tap,'k2','the row tap gesture recorded no captured row identity');
+const tappedOther=current.revision_tap;
+assert(tappedOther>captured,'a tap on another row left the row tap operation current');
 
 current=remove('k1',1);
-assert(current.revision_tap>captured,'removing the tapped row left the row tap operation current: '+current.revision_tap);
+assert.strictEqual(current.f_parts_rowKey_tap,'k1','the tap did not move the captured row identity back');
+assert(current.revision_tap>tappedOther,'removing the tapped row left the row tap operation current: '+current.revision_tap);
 const removedRevision=current.revision_tap;
 current=undo();
 assert(current.revision_tap>removedRevision,'restoring the tapped row left the row tap operation current');

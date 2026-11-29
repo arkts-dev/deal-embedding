@@ -115,11 +115,25 @@ else:
 pairs=stage.parent/'composer-pairs'
 def node(name, *arguments):
     run(['node',str(root/name if name.startswith('tests/') else root/'tests/tools'/name),*map(str,arguments)],check=True)
+# A frozen provider contract a composed effect calls is a checked declaration beside the pair, exactly as
+# the production compiler writes one from the request's capability contracts. A pair whose emitted source
+# reaches the module gets its declaration; a pair that never names it keeps the minimal compile surface.
+PROVIDER_DECLARATIONS={'demo/facts':'facts.d.deal'}
+def stage_providers(directory):
+    source=(directory/'experience.deal').read_text()
+    entries=[]
+    for module,declaration in PROVIDER_DECLARATIONS.items():
+        if ('"'+module+'"') not in source: continue
+        fixture=root/'tests/tools/fixtures'/'providers'/declaration
+        shutil.copyfile(fixture,directory/declaration)
+        entries.append(module+'='+declaration)
+    (directory/'providers.txt').write_text('\n'.join(entries)+'\n')
 def compile_pair(name,target='screen'):
     source=stage if name in ('numeric','chat','card','absent') else stage/name
     directory=pairs/name/'stage'
     directory.mkdir(parents=True,exist_ok=True)
     for filename in ('experience.deal','experience.dealui','metadata.json'): shutil.copyfile(source/filename,directory/filename)
+    stage_providers(directory)
     output=directory.parent/'composed-executable/js'
     if name=='absent':
         # This early rejection cannot leave a manifest from a prior run.

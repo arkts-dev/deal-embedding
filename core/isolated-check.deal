@@ -474,29 +474,50 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
   }
   let driverNeeds: string[] = [];
   let readingCarriers: string[] = [];
-  // The checked event slots that raise a clock-end or an entry-added operation are dispatched by the
-  // issued trigger routes: each names the operation it raises, the ordered queue its committed events
-  // are retained in, the dispatch action and the carrier the Session resolves the dispatch slot from,
-  // and the event and source its slot carries. Every route identity is re-derived from the operation
-  // the composer issues it from, so a dropped, relabelled, cross-wired or duplicated route rejects, and
-  // every event slot that reaches an operation must carry its own route: a dispatch route can never be
-  // lost silently.
+  // The checked event slots that raise a triggered operation are dispatched by the issued trigger
+  // routes: each names the operation it raises, the ordered queue its committed events are retained in
+  // (empty for a row tap or a scheduled time, which commit no queue), the numeric source the Session lane
+  // observes for one of those, the dispatch action and the carrier the Session resolves the dispatch slot
+  // from, and the event and source its slot carries. Every route identity is re-derived from the
+  // operation the composer issues it from, so a dropped, relabelled, cross-wired or duplicated route
+  // rejects, and every event slot that reaches an operation must carry its own route: a dispatch route
+  // can never be lost silently.
   if (Object.hasOwn(composition,"triggers")) {
     let queues: string[] = []; let carriers: string[] = []; let routed: string[] = [];
     for (let value of decoded.records(composition.triggers)) {
       let operation: string = s.text(value.operation); let event: string = s.text(value.event); let trigger: string = s.text(value.trigger);
       let queue: string = s.optionalText(value,"queue"); let carrier: string = s.optionalText(value,"carrier"); let action: string = s.optionalText(value,"action");
-      if (!s.contains(["countdown_end","entry_added"],event)) { return "ADMISSION_OWNERSHIP: trigger route for an event it does not queue: "+operation+" "+event; }
+      let resource: string = s.optionalText(value,"resource");
+      // The operation record the Session confirms an admitted reading against is issued from the same
+      // identity: a route naming another operation's sequence or status would consume a reading the
+      // operation it dispatches never admitted, or re-raise it forever.
+      let sequence: string = s.optionalText(value,"sequence"); let status: string = s.optionalText(value,"status");
+      if (!s.contains(["countdown_end","entry_added","row_tap","time"],event)) { return "ADMISSION_OWNERSHIP: trigger route for an unknown event: "+operation+" "+event; }
+      // A clock end and an entry addition commit an ordered queue; a row tap and a scheduled time are
+      // raised from one issued numeric source and commit nothing, so neither shape can stand in for the
+      // other.
+      let queued: boolean = event === "countdown_end" || event === "entry_added";
+      let derived: string = "";
+      if (event === "countdown_end") { derived = "f_parts_triggered_"+trigger; }
+      if (event === "entry_added") { derived = "f_parts_records_"+trigger; }
+      if (event === "row_tap") { derived = "f_parts_rowEvent_"+operation; }
+      if (event === "time") { derived = "f_parts_"+trigger; }
       // The queue, the dispatch action and the carrier are issued from the operation identity, so a route
       // naming another operation's queue or slot is cross-wired: the driver watching it would never
       // consume the queue this event was committed to, and the committed events would pile up unseen.
-      if (queue !== "queue_"+operation) { return "ADMISSION_OWNERSHIP: trigger route queue differs from its operation identity: "+operation+" "+queue; }
       if (action !== "Trigger_"+operation) { return "ADMISSION_OWNERSHIP: trigger route action differs from its operation identity: "+operation+" "+action; }
       if (carrier !== "trigger_"+operation) { return "ADMISSION_OWNERSHIP: trigger route carrier differs from its operation identity: "+operation+" "+carrier; }
+      if (sequence !== "sequence_"+operation || status !== "status_"+operation) { return "ADMISSION_OWNERSHIP: trigger route names another operation record: "+operation+" "+sequence+" "+status; }
+      if (!s.contains(declared,sequence) || !s.contains(declared,status)) { return "ADMISSION_OWNERSHIP: trigger route record outside the compiled declarations: "+operation; }
       if (s.optionalText(value,"slot") !== operation || s.optionalText(value,"need") !== operation) { return "ADMISSION_OWNERSHIP: trigger route names another issued slot: "+operation; }
-      if (!s.contains(declared,queue)) { return "ADMISSION_OWNERSHIP: trigger queue outside the compiled declarations: "+operation+" "+queue; }
-      if (s.contains(queues,queue)) { return "ADMISSION_OWNERSHIP: duplicate trigger queue: "+queue; }
-      queues[queues.length] = queue;
+      if (resource !== derived) { return "ADMISSION_OWNERSHIP: trigger route names a different trigger source: "+operation+" "+derived; }
+      if (!s.contains(declared,resource)) { return "ADMISSION_OWNERSHIP: trigger source outside the compiled declarations: "+operation+" "+resource; }
+      if (queued) {
+        if (queue !== "queue_"+operation) { return "ADMISSION_OWNERSHIP: trigger route queue differs from its operation identity: "+operation+" "+queue; }
+        if (!s.contains(declared,queue)) { return "ADMISSION_OWNERSHIP: trigger queue outside the compiled declarations: "+operation+" "+queue; }
+        if (s.contains(queues,queue)) { return "ADMISSION_OWNERSHIP: duplicate trigger queue: "+queue; }
+        queues[queues.length] = queue;
+      } else if (queue !== "") { return "ADMISSION_OWNERSHIP: trigger route for an event it does not queue: "+operation+" "+event; }
       if (s.contains(carriers,carrier)) { return "ADMISSION_OWNERSHIP: duplicate trigger dispatch carrier: "+carrier; }
       carriers[carriers.length] = carrier;
       if (s.contains(routed,operation)) { return "ADMISSION_OWNERSHIP: operation raised by two trigger routes: "+operation; }
@@ -515,8 +536,8 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
     if (Object.hasOwn(composition,"slots")) {
       for (let slot of decoded.records(composition.slots)) {
         let event: string = s.text(slot.event); let action: string = s.text(slot.action);
-        if (!s.contains(["countdown_end","entry_added"],event) || action === "") { continue; }
-        if (!s.contains(routed,action)) { return "ADMISSION_OWNERSHIP: queued event slot without its dispatch route: "+action; }
+        if (event === "" || action === "") { continue; }
+        if (!s.contains(routed,action)) { return "ADMISSION_OWNERSHIP: triggered event slot without its dispatch route: "+action; }
       }
     }
   }

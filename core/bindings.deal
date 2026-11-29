@@ -100,6 +100,13 @@ function selectedFunction(registry: Registry, module: string, name: string): emb
   for (let contract of registry.contracts) { if (contract.module === module) { for (let item of contract.functions) { if (item.name === name) { return item; } } } }
   s.reject("Unknown frozen capability binding"); throw {name:"CONSTRUCTION_SCHEMA",message:"Unknown capability"};
 }
+// The frozen function one issued binding invokes, and the DEAL type of the value it returns. A composed
+// effect that performs the provider call itself reads both from the contract the binding resolved, so the
+// call it emits is the function the host disclosed and carries exactly its declared result type.
+export function contractFunction(registry: Registry, module: string, name: string): embedding.CapabilityFunction { return selectedFunction(registry,module,name); }
+export function declaredType(schema: embedding.WireType): string {
+  return declarationType(schema);
+}
 function prepareBinding(registry: Registry, id: string, raw: Record<string, unknown>, owner: string, extra: Source | null, evidence: Evidence): Binding {
   s.identifier(id); s.closed(raw,["module","function","arguments"],[]);
   for (let prior of registry.bindings) { if (prior.id === id) { s.reject("Binding identity collision"); } }
