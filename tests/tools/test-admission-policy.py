@@ -110,6 +110,28 @@ class ControllerForgetPolicyTest(unittest.TestCase):
         self.assertIn('activateStart(token:String) {\n        val (experience,session)=preparedStart(token)', embedding)
 
 
+class PreparationRetentionTest(unittest.TestCase):
+    """A mount or save failure retains the preparation (`docs/spec-v0.8.md:84`).
+
+    The compiled controller already keeps a prepared Experience through a failed start; what broke the
+    retention was the Android adapter freeing the paid-for preparation whenever the acceptance of a
+    generated Experience raised, after which `source(experience)` and a retry were both impossible. A
+    preparation is declined by the host's own `release` operation only, so the adapter keeps exactly
+    that one Experience release site and no failure path of its own.
+    """
+
+    def test_a_failure_path_never_frees_a_preparation(self):
+        protocol = (ROOT / 'android/src/bindings/ApplicationProtocol.kt').read_text()
+        self.assertNotIn('withPreparation', protocol, 'accepting an Experience must not free it')
+        self.assertEqual(protocol.count('release('), 1, 'only the host operation releases a prepared Experience')
+        self.assertIn('fun release(experience:Experience){sync("release",experience.id)}', protocol)
+        # The assistance adapter that accepts a generated Experience declares no release of its own: a
+        # mount or save failure there retains the preparation instead of destroying it.
+        assistance = (ROOT / 'android/src/discovery/AssistanceController.kt').read_text()
+        self.assertNotIn('.release(', assistance)
+        self.assertNotIn('flushReclamation', assistance)
+
+
 class DiscoveryAdmissionTest(unittest.TestCase):
     def catalogue_initializer(self):
         text = DISCOVERY.read_text()

@@ -199,16 +199,19 @@ internal class AssistanceController(private val context: Context, private val fa
                         val handoff = discovery.request(tip, DiscoveryFacts(facts())); request = handoff
                         trace = protocol.requestTrace(handoff)
                         if (!foreground || version != epoch) protocol.cancel(handoff)
-                        protocol.withPreparation(protocol.generate(handoff)) { experience ->
-                            // Activation revalidates the approved facts and enablement before mounting.
-                            val activation = lifecycle().generated(token, assistanceInput(DiscoveryFacts(facts()).identity, saved.map { it.id }))
-                            hooks.validateCurrent()
-                            activate(protocol, experience, version)
-                            // The compiled lifecycle orders the saved link after activation.
-                            val link = lifecycle().activated(activation.token, experience.id)
-                            check(foreground && version == epoch) { "Assistance changed before saving link" }
-                            hooks.save(link.identity, experience.id); ownerInput = captured.identity
-                        }
+                        val experience = protocol.generate(handoff)
+                        // Activation revalidates the approved facts and enablement before mounting.
+                        val activation = lifecycle().generated(token, assistanceInput(DiscoveryFacts(facts()).identity, saved.map { it.id }))
+                        hooks.validateCurrent()
+                        // A mount or save failure below retains this preparation, its saved source and the
+                        // prior display owner (`docs/spec-v0.8.md:84`): freeing it here would destroy the
+                        // paid-for Experience and force a full regeneration. Only the host's own release
+                        // declines a prepared Experience.
+                        activate(protocol, experience, version)
+                        // The compiled lifecycle orders the saved link after activation.
+                        val link = lifecycle().activated(activation.token, experience.id)
+                        check(foreground && version == epoch) { "Assistance changed before saving link" }
+                        hooks.save(link.identity, experience.id); ownerInput = captured.identity
                     }
                 }
                 post(version) { busy = false; status = "" }

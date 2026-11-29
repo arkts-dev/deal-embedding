@@ -120,6 +120,26 @@ async function call(name,args,handler){
  });
  assert.equal(generated.id,'generated');assert.equal(generateRequests,1);
  await assert.rejects(call('generate',[pending.id]),error=>error.code==='INVALID_ARGUMENT');
+ // A mount failure retains the preparation: the generated Experience stays addressable and the retry
+ // starts a Session (docs/spec-v0.8.md:84, "Mount or save failure retains preparation, saved source
+ // and prior display owner"). The failed start aborts only its own unactivated store.
+ const mountSteps=[];let mountedSession='';
+ await assert.rejects(call('run',['generated'],request=>{
+  mountSteps.push(request.function);
+  if(request.function==='prepareStart')return {id:'generated-store',session:request.args[1],trace:'generated-trace'};
+  if(request.function==='persistStart')return null;
+  if(request.function==='abortStart'){assert.equal(request.args[1],'MOUNT_FAILED','the abort carries the mount failure');return null;}
+  assert.equal(request.function,'activateStart','a mount failure reaches the activation stage');
+  throw Object.assign(Error('Mount failed'),{code:'MOUNT_FAILED'});
+ }),error=>error.code==='MOUNT_FAILED');
+ assert.deepEqual(mountSteps,['prepareStart','persistStart','activateStart','abortStart'],'a failed mount aborts its own unactivated store');
+ assert.deepEqual(await call('source',['generated']),{deal:'source',dealui:'view'},'a mount failure retains the prepared Experience');
+ assert.equal((await call('saved',[])).some(experience=>experience.id==='generated'),false,'a failed mount issues no live Session and saves nothing');
+ const mounted=await call('run',['generated'],request=>{if(request.function!=='prepareStart')return null;mountedSession=request.args[1];return {id:'generated-store-2',session:mountedSession,trace:'generated-trace-2'};});
+ assert.equal(mounted.id,mountedSession,'the retry after a mount failure starts a Session');
+ await call('close',[mounted.id],()=>null);
+ await call('forget',['generated'],()=>null);
+ assert.equal((await call('saved',[])).some(experience=>experience.id==='generated'),false,'the retried Experience is freed only by its explicit delete');
  const source={deal:'literal source',dealui:'literal view'};
  const experience=await call('load',['Fixture',source.deal,source.dealui],request=>{assert.equal(request.function,'load');assert.deepEqual(request.args,['Fixture',source]);return {experience:{id:'e',title:'Fixture',origin:'supplied',attempts:0},source};});
  assert.equal(experience.id,'e');
