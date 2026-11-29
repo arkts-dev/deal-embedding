@@ -353,6 +353,25 @@ function triggerPlan(): plans.Plan {
     +action("lost","other","")+"],\"questions\":[]}",[],[],"","");
 }
 function ids(needs: plans.Need[]): string[] { let result: string[] = []; for (let need of needs) { result[result.length] = need.id; } return result; }
+// A decoded plan can carry a trigger the events question cannot resolve: `row_tap` naming a content
+// need passes plan decode and records the trigger, while this question resolves only an entries list.
+function refusedPlan(): plans.Plan {
+  return plans.decode("{\"title\":\"Refused\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"note\",\"type\":\"content\",\"words\":\"Show the note\",\"reads\":[],\"spec\":{}},"+action("refused","row_tap","note")+"],\"questions\":[]}",[],[],"Show the note","");
+}
+// Every non-settling outcome of that question clears the refused trigger before the slot reservation
+// reads it, so no checked event slot and no route is issued for a decision the user refused
+// (generation-recovery-and-source-editing "Selection and coverage judgement";
+// ownership-slots-operations-and-assembly "Slot resources").
+function refusedOutcome(answers: selection.Answer[]): string {
+  let plan: plans.Plan = refusedPlan();
+  events.settle(plan,answers);
+  if (Object.hasOwn(plan.needs[1],"trigger")) { return "a non-settling answer kept the refused trigger on the need"; }
+  let routed: screens.Screen = screens.reserve(plan,"screen");
+  let slots: number = 0;
+  for (let slot of routed.slots) { if (slot.need === "refused") { slots = slots+1; if (Object.hasOwn(slot,"event") || Object.hasOwn(slot,"trigger")) { return "a non-settling answer issued an event slot"; } } }
+  if (slots !== 1) { return "the refused need issued no slot: "+String(slots); }
+  return "";
+}
 function answer(id: string, selected: string, p: number): selection.Answer { return {id:id,selected:selected,probability:p,accepted:p >= selection.threshold("ordinary"),probabilities:[{id:selected,p:1},{id:"unavailable",p:0}]}; }
 function optionIds(question: selection.Question): string[] { let result: string[] = []; for (let option of question.options) { result[result.length] = option.id; } return result; }
 export function triggers(): null {
@@ -380,6 +399,21 @@ export function triggers(): null {
   let later: plans.Need = plan.needs[6]; let lostNeed: plans.Need = plan.needs[7];
   insist((later.spec.on as string) === "button" && !Object.hasOwn(later.spec,"at"),"Button trigger must omit its source");
   insist((lostNeed.spec.on as string) === "row_tap" && (lostNeed.spec.at as string) === "rows","Chosen trigger source not bound");
+  // The settled trigger is the value the slot reservation, the bind stage and assembly read, not only
+  // the two spec fields: reserving this same plan issues the checked event slot from it, and a button
+  // settlement leaves no event slot at all (generation-recovery-and-source-editing "Selection and
+  // coverage judgement"; ownership-slots-operations-and-assembly "Slot resources").
+  insist(Object.hasOwn(lostNeed,"trigger") && !Object.hasOwn(later,"trigger"),"Settled triggers do not reach the plan");
+  let routed: screens.Screen = screens.reserve(plan,"screen");
+  let issuedSlots: number = 0;
+  let lostEvent: string = ""; let lostSource: string = ""; let laterEvent: string = "";
+  for (let slot of routed.slots) {
+    if (slot.need === "lost") { issuedSlots = issuedSlots+1; if (Object.hasOwn(slot,"event")) { lostEvent = s.text(slot.event); lostSource = s.text(slot.trigger); } }
+    if (slot.need === "later") { issuedSlots = issuedSlots+1; if (Object.hasOwn(slot,"event")) { laterEvent = s.text(slot.event); } }
+  }
+  insist(lostEvent === "row_tap" && lostSource === "rows","Settled row tap issued no checked event slot: "+lostEvent+" "+lostSource);
+  insist(laterEvent === "","A button settlement issued an event slot: "+laterEvent);
+  insist(issuedSlots === 2,"Settled trigger slots: "+s.encode(issuedSlots));
   // `other`/unavailable keeps the trigger with the written action and never invents one.
   let custom: plans.Plan = triggerPlan();
   let kept: events.Settlement = events.settle(custom,[answer("events_later","unavailable",1),answer("events_lost","unavailable",1)]);
@@ -391,6 +425,18 @@ export function triggers(): null {
   insist(unanswered.outcomes.length === 2 && unanswered.outcomes[0].status === "open" && unanswered.outcomes[0].reason.includes("unanswered"),"Unanswered trigger not reported");
   let below: events.Settlement = events.settle(triggerPlan(),[{id:"events_later",selected:"button",probability:0.1,accepted:0.1 >= selection.threshold("ordinary"),probabilities:[]},{id:"events_lost",selected:"button",probability:0.1,accepted:0.1 >= selection.threshold("ordinary"),probabilities:[]}]);
   insist(below.outcomes[0].status === "open" && below.outcomes[0].reason.includes("threshold"),"Below-threshold trigger not reported");
+  // A plan that already carries the trigger this question cannot resolve must not keep it when the
+  // decision does not settle one: `row_tap` over a content need decodes with a trigger and stays open,
+  // so `unavailable`, a below-threshold answer and an unanswered question each leave the need without
+  // a trigger and issue no checked event slot for it.
+  let refused: plans.Plan = refusedPlan();
+  insist(Object.hasOwn(refused.needs[1],"trigger") && events.unsettled(refused).length === 1,"A decoded trigger this question cannot resolve was treated as settled");
+  let customRefused: string = refusedOutcome([answer("events_refused","unavailable",1)]);
+  insist(customRefused === "","a non-settling answer cleared the refused trigger: "+customRefused);
+  let belowRefused: string = refusedOutcome([{id:"events_refused",selected:"button",probability:0.1,accepted:0.1 >= selection.threshold("ordinary"),probabilities:[]}]);
+  insist(belowRefused === "","a non-settling answer cleared the refused trigger: "+belowRefused);
+  let unansweredRefused: string = refusedOutcome([]);
+  insist(unansweredRefused === "","a non-settling answer cleared the refused trigger: "+unansweredRefused);
   // The located reason reaches the composition as a visibly missing slot, so no later stage can
   // claim the need and no writer is told to implement an inferred trigger.
   let reserved: screens.Screen = screens.reserve(triggerPlan(),"screen");

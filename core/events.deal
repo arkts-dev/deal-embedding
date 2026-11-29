@@ -88,6 +88,18 @@ export function questions(plan: plans.Plan): selections.Question[] {
 function outcome(result: Settlement, need: string, status: string, reason: string): void {
   result.outcomes[result.outcomes.length] = {need:need,status:status,reason:reason};
 }
+// The settled trigger is the value every later stage reads, not only the two spec fields: the slot
+// reservation issues the checked event slot from it, the bind stage proves the resource it is raised
+// from is emitted, and assembly emits the route from the slot. One owner writes it for every outcome,
+// so a decoded trigger the decision refused is cleared instead of routed: `button`, a custom action, a
+// below-threshold answer and an unanswered question all leave no trigger behind
+// (generation-recovery-and-source-editing "Selection and coverage judgement";
+// ownership-slots-operations-and-assembly "Slot resources").
+function settleTrigger(need: plans.Need, on: string, at: string): void {
+  if (Object.hasOwn(need,"trigger")) { delete need.trigger; }
+  if (on === "") { return; }
+  need.trigger = {on:on,at:at};
+}
 export function settle(plan: plans.Plan, answers: selections.Answer[]): Settlement {
   let result: Settlement = {settled:[],outcomes:[]};
   for (let need of unsettled(plan)) {
@@ -95,11 +107,13 @@ export function settle(plan: plans.Plan, answers: selections.Answer[]): Settleme
     for (let answer of answers) { if (answer.id === "events_"+need.id) { chosen = answer; } }
     // Defensive: the selected batch always answers every issued question, and an unsettled trigger
     // is never treated as settled because its question went unanswered.
-    if (chosen === null) { outcome(result,need.id,"open","Unsettled action trigger: the events question is unanswered"); continue; }
+    if (chosen === null) { settleTrigger(need,"",""); outcome(result,need.id,"open","Unsettled action trigger: the events question is unanswered"); continue; }
     let answer: selections.Answer = chosen as selections.Answer;
-    if (!answer.accepted) { outcome(result,need.id,"open","Unsettled action trigger: the answer is below the ordinary threshold"); continue; }
+    if (!answer.accepted) { settleTrigger(need,"",""); outcome(result,need.id,"open","Unsettled action trigger: the answer is below the ordinary threshold"); continue; }
     if (answer.selected === "unavailable") {
-      // Stayed `other`: the written action must declare its own trigger and issue no event slot.
+      // Stayed `other`: the written action must declare its own trigger and issue no event slot, so the
+      // spec keeps the written declaration and the trigger a decoded plan carried is cleared.
+      settleTrigger(need,"","");
       outcome(result,need.id,"custom","Unsettled action trigger: the written action must declare its trigger"); continue;
     }
     let issued: boolean = false; let on: string = ""; let at: string = "";
@@ -115,6 +129,9 @@ export function settle(plan: plans.Plan, answers: selections.Answer[]): Settleme
     next.on = on;
     if (on !== "button") { next.at = at; }
     need.spec = next;
+    // A button answer settles no event, so the accepted trigger is cleared instead of recorded.
+    if (on === "button") { settleTrigger(need,"",""); }
+    else { settleTrigger(need,on,at); }
     result.settled[result.settled.length] = need.id;
   }
   return result;
