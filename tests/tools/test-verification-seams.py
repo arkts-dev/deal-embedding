@@ -73,6 +73,36 @@ SEAMS = [
      'old': 'BigDecimal(value.toString()).setScale(decimals, RoundingMode.HALF_UP).toPlainString()',
      'new': 'BigDecimal(value.toString()).setScale(decimals, RoundingMode.DOWN).toPlainString()',
      'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
+    # The painter's own time presentation: ClockText paints a minute of day as its HH:MM reading.
+    # Restoring the numeric format the painter used to apply must fail the item that owns the rule.
+    {'id': 'clock-presentation', 'family': 'renderer-painters', 'path': 'android/src/rendering/ClockPresentation.kt',
+     'old': 'prefix + DraftConversion.timeText(minutes) + suffix',
+     'new': 'prefix + NumericPresentation.format(minutes, "", "", 2, 0) + suffix',
+     'expect': 'does not paint as 17:15',
+     'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
+    # The numeric field's display rule: the field shows the bound value's exact checked decimal
+    # spelling. The retired zero-decimal format rounds a fractional measurement on screen, which the
+    # item that owns the rule observes as the rounded text it refuses.
+    {'id': 'number-field-text', 'family': 'renderer-painters', 'path': 'android/src/rendering/DraftText.kt',
+     'old': 'fun fieldText(value: Double): String = identity(value)',
+     'new': 'fun fieldText(value: Double): String = NumericPresentation.format(value, "", "", 1, 0)',
+     'expect': 'a fractional field value was rounded for display',
+     'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
+    # The defect those two rules were repaired at is the painter's call site, not only the helper it
+    # calls: restoring the numeric format the painter applied to a minute of day must fail the item that
+    # pins the ClockText site as source, exactly as the helper mutation does.
+    {'id': 'clock-painter-site', 'family': 'renderer-painters', 'path': 'android/src/rendering/DealRenderer.kt',
+     'old': 'Text(ClockPresentation.text(values.number("minutes"), values.text("prefix"), values.text("suffix")))',
+     'new': 'Text(NumericPresentation.format(values.number("minutes"), values.text("prefix"), values.text("suffix"), 2, 0))',
+     'expect': 'does not paint a minute of day through the shared time presentation',
+     'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
+    # The same at the NumberField site: the retired zero-decimal format renders a fractional measurement
+    # as an integer, which the item that pins the site as source observes as the call it no longer finds.
+    {'id': 'number-field-painter-site', 'family': 'renderer-painters', 'path': 'android/src/rendering/DealRenderer.kt',
+     'old': 'val text = DraftText.fieldText(value)',
+     'new': 'val text = NumericPresentation.format(value, "", "", 1, 0)',
+     'expect': 'does not paint the bound value\'s exact decimal spelling',
+     'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
     {'id': 'event-events', 'family': 'event-payloads', 'path': 'android/src/rendering/EventPayloads.kt',
      'old': '"true", "false" -> EventPayload.Delivered(raw)',
      'new': '"true", "false", "maybe" -> EventPayload.Delivered(raw)',

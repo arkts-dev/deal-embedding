@@ -852,6 +852,46 @@ fun main(args: Array<String>) {
     check(DraftConversion.timeText(5.0) == "00:05")
     check(DraftConversion.dayText(19000.0) == "19000")
 
+    // ClockText and TimeField are two consumers of one time domain and paint it with one rule: the
+    // emitted time_of_day figure binds ClockText with the prepared minute of day (`core/parts.deal`
+    // `ui.ClockText(minutes: state.<need>_display)`), and that minute paints as its HH:MM reading,
+    // never as the bare minute count the numeric presentation format prints. The declared affixes
+    // are added unchanged and no locale, grouping or unit conversion applies.
+    accepted(node("ClockText", listOf(number("minutes", 1035.0))))
+    check(ClockPresentation.text(1035.0, "", "") == "17:15") { "the emitted minute of day 1035 does not paint as 17:15: ${ClockPresentation.text(1035.0, "", "")}" }
+    check(ClockPresentation.text(5.0, "", "") == "00:05") { "the emitted minute of day 5 does not paint as 00:05: ${ClockPresentation.text(5.0, "", "")}" }
+    check(ClockPresentation.text(0.0, "", "") == "00:00")
+    check(ClockPresentation.text(1439.0, "", "") == "23:59") { "the time domain ends at 23:59" }
+    check(ClockPresentation.text(1035.0, "at ", " local") == "at 17:15 local") { "the declared affixes are preserved" }
+    check(ClockPresentation.text(1035.0, "", "") == DraftConversion.timeText(1035.0)) {
+        "ClockText and TimeField paint one time domain with two different rules"
+    }
+    check(ClockPresentation.text(1035.0, "", "") != NumericPresentation.format(1035.0, "", "", 2, 0)) {
+        "ClockText still paints the bare minute count of the numeric format"
+    }
+
+    // A numeric field shows the bound value's exact checked decimal spelling, so a fractional
+    // measurement is the number its state holds and the next keystroke is read from that number. The
+    // declared step keeps its integral semantics and the ordered bounds are a separate rule.
+    check(DraftText.fieldText(36.6) == "36.6") { "a fractional field value was rounded for display: ${DraftText.fieldText(36.6)}" }
+    check(DraftText.fieldText(72.5) == "72.5")
+    check(DraftText.fieldText(-5.0) == "-5")
+    check(DraftText.fieldText(0.125) == "0.125")
+    check(DraftText.fieldText(0.0) == "0")
+    check(DraftText.fieldText(36.6) != NumericPresentation.format(36.6, "", "", 1, 0)) {
+        "the field paints a rounded integer where its state holds 36.6"
+    }
+    check(NumericPresentation.format(36.6, "", "", 1, 0) == "37") { "the recorded defect: a zero-decimal format rounds 36.6 to 37" }
+    // The typed spelling survives the recomposition that follows its commit, and the edit after that
+    // continues from the shown text instead of a rounded one.
+    val fractional = DraftText.fieldText(36.6)
+    val fractionalIdentity = DraftText.identity(36.6)
+    val fractionalShown = DraftText.shown(Draft(fractional, fractionalIdentity), fractionalIdentity, fractional)
+    check(fractionalShown == "36.6") { "the committed fractional field value was replaced by: $fractionalShown" }
+    check(DraftConversion.decimal(fractionalShown + "5") == 36.65) {
+        "the next edit is rebased onto a rounded text instead of the shown value"
+    }
+
     // Motion: the style names a preset, every declared preset rests at the identity frame, and only a
     // changed trigger after the first render animates.
     check(MotionPresets.names.toSet() == StyleFamilies.allowed("Motion").toSet()) { "every declared Motion style owns a preset: ${MotionPresets.names}" }
@@ -961,6 +1001,21 @@ fun main(args: Array<String>) {
             "maximum: Double, minimum: Double, mode: ChartMode)",
     )) {
         check(call in painter) { "the painter does not consume the declared rule: $call" }
+    }
+
+    // The two prop presentations this renderer repaired are pinned at the painter itself, not only in
+    // the helper each one calls: a helper a painter never reaches is dead code, so the ClockText site
+    // must paint a minute of day through the shared time presentation and the NumberField site must
+    // paint the bound value's exact decimal spelling. Reverting either site to the numeric format it
+    // used leaves this item failing instead of quietly retiring both rules.
+    check("ClockPresentation.text(values.number(\"minutes\"), values.text(\"prefix\"), values.text(\"suffix\"))" in painter) {
+        "the ClockText painter does not paint a minute of day through the shared time presentation"
+    }
+    check("NumericPresentation.format(values.number(\"minutes\")" !in painter) {
+        "the ClockText painter applies the numeric format to a minute of day again"
+    }
+    check("DraftText.fieldText(value)" in painter) {
+        "the NumberField painter does not paint the bound value's exact decimal spelling"
     }
 
     // The remaining painters read the declared value they were repaired for: the chart reads a

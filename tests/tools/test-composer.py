@@ -166,7 +166,7 @@ def compile_pair(name,target='screen'):
     admission={'numeric','assembly','context-operation','entries-aggregate','row-tap','presentation','foreign','descriptor','trigger','clock'}
     if name in admission:
         node('test-admission.js',stage/'js',output/'admission.json',*(['trigger'] if name=='trigger' else []))
-    runtime={'numeric':'tests/tools/test-composed-runtime.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js'}
+    runtime={'numeric':'tests/tools/test-composed-runtime.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','presentation':'test-presentation-paint.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js'}
     if name in runtime: node(runtime[name],output)
     if name=='trigger': node('tests/tools/test-draft-revision.js',output); node('tests/tools/test-trigger-driver.js',output)
 lanes=['absent','chat','card','boolean','written','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','numeric']

@@ -441,7 +441,7 @@ elif name=='jar':
                               'the admission harness map lost a pair')
         self.assertCountEqual(sorted(set(runtime_names)),
                               ['assembly','clock','clock-input','context-operation','entries',
-                               'entries-aggregate','foreign','numeric','numeric-text','row-tap'],
+                               'entries-aggregate','foreign','numeric','numeric-text','presentation','row-tap'],
                               'the runtime harness map lost a pair')
         # The default run list compiles every pair lane, so a pair dropped from it would never be built.
         default=re.search(r"lanes=\[([^\]]*)\]",composer)

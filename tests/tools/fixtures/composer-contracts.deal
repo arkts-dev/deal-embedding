@@ -681,24 +681,27 @@ export async function rowTapPart(): Promise<string> {
   return s.encode(result);
 }
 // Numeric presentation and source escaping: a numeric figure binds NumberText with its prepared value,
-// unit and issued decimals, time_of_day binds ClockText with prepared minutes, an entry field applies
-// its decimals and unit to the prepared row and total, and a data-only label is escaped into the
-// emitted view instead of being interpolated into a source literal.
+// unit and issued decimals, time_of_day binds ClockText with prepared minutes (one figure per emitted
+// minute-of-day the painter item reads: 510, 1035 and 5), an entry field applies its decimals and unit
+// to the prepared row and total, and a data-only label is escaped into the emitted view instead of
+// being interpolated into a source literal.
 export async function presentationCases(): Promise<string> {
   let label: string = "Spend \"quoted\"\\path\nlabel";
-  let planJson: string = "{\"title\":\"Presentation\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":17.5}],\"constants\":[{\"id\":\"at\",\"label\":\"At\",\"measure\":\"number\",\"value\":510}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log spending\",\"reads\":[],\"spec\":{\"label\":"+s.encode(label)+",\"fields\":[{\"id\":\"amount\",\"label\":\"Amount\",\"kind\":\"number\",\"initial\":0,\"measure\":\"money\",\"decimals\":2,\"unit\":\"€\"}],\"seeds\":[]}},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"limit\",\"decimals\":2,\"example\":{\"inputs\":{\"limit\":17.5},\"result\":17.5}}},{\"id\":\"wake\",\"type\":\"figure\",\"words\":\"Wake time\",\"reads\":[\"at\"],\"spec\":{\"label\":\"Wake\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"at\",\"example\":{\"inputs\":{\"at\":510},\"result\":510}}}],\"questions\":[]}";
+  let planJson: string = "{\"title\":\"Presentation\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":17.5}],\"constants\":[{\"id\":\"at\",\"label\":\"At\",\"measure\":\"number\",\"value\":510},{\"id\":\"arrive\",\"label\":\"Arrive\",\"measure\":\"number\",\"value\":1035},{\"id\":\"dawn\",\"label\":\"Dawn\",\"measure\":\"number\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log spending\",\"reads\":[],\"spec\":{\"label\":"+s.encode(label)+",\"fields\":[{\"id\":\"amount\",\"label\":\"Amount\",\"kind\":\"number\",\"initial\":0,\"measure\":\"money\",\"decimals\":2,\"unit\":\"€\"}],\"seeds\":[]}},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"limit\",\"decimals\":2,\"example\":{\"inputs\":{\"limit\":17.5},\"result\":17.5}}},{\"id\":\"wake\",\"type\":\"figure\",\"words\":\"Wake time\",\"reads\":[\"at\"],\"spec\":{\"label\":\"Wake\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"at\",\"example\":{\"inputs\":{\"at\":510},\"result\":510}}},{\"id\":\"arrival\",\"type\":\"figure\",\"words\":\"Arrival time\",\"reads\":[\"arrive\"],\"spec\":{\"label\":\"Arrival\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"arrive\",\"example\":{\"inputs\":{\"arrive\":1035},\"result\":1035}}},{\"id\":\"early\",\"type\":\"figure\",\"words\":\"Early time\",\"reads\":[\"dawn\"],\"spec\":{\"label\":\"Early\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"dawn\",\"example\":{\"inputs\":{\"dawn\":5},\"result\":5}}}],\"questions\":[]}";
   let plan: plans.Plan = plans.decode(planJson,[],[],"","");
   let definitions: parts.Definitions = parts.defineWithProviders(plan,[]);
   let registry: bindings.Registry = bindings.create([]);
-  let choices: constructionSelection.Choice[] = [{need:"log",alternative:"entries_log",status:"selected",reason:""},{need:"total",alternative:"part_total",status:"selected",reason:""},{need:"wake",alternative:"part_wake",status:"selected",reason:""}];
+  let choices: constructionSelection.Choice[] = [{need:"log",alternative:"entries_log",status:"selected",reason:""},{need:"total",alternative:"part_total",status:"selected",reason:""},{need:"wake",alternative:"part_wake",status:"selected",reason:""},{need:"arrival",alternative:"part_arrival",status:"selected",reason:""},{need:"early",alternative:"part_early",status:"selected",reason:""}];
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
   let composition: screens.Composition = {screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]};
-  for (let slot of composition.screen.slots) { if (slot.need === "log") { slot.allowedKinds = ["entries"]; } if (slot.need === "total" || slot.need === "wake") { slot.allowedKinds = ["figure"]; } }
+  for (let slot of composition.screen.slots) { if (slot.need === "log") { slot.allowedKinds = ["entries"]; } if (slot.need === "total" || slot.need === "wake" || slot.need === "arrival" || slot.need === "early") { slot.allowedKinds = ["figure"]; } }
   await construction.issueBindings(composition,plan,built,registry,"","{}",[],[]);
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   let view: string = built.instance.fragment.view;
   insist(strings.contains(view,"ui.NumberText(value: state.total_display, prefix: \"Total: \", suffix: \"EUR\", decimals: 2)"),"a numeric figure binds no NumberText with its issued decimals: "+view);
   insist(strings.contains(view,"ui.Text(text: \"Wake\") When(state.wake_ready) {ui.ClockText(minutes: state.wake_display)"),"a time_of_day figure loses its label or typed ClockText: "+view);
+  insist(strings.contains(view,"ui.ClockText(minutes: state.arrival_display)"),"the 17:15 time_of_day figure loses its typed ClockText: "+view);
+  insist(strings.contains(view,"ui.ClockText(minutes: state.early_display)"),"the 00:05 time_of_day figure loses its typed ClockText: "+view);
   insist(strings.contains(view,"ui.NumberText(value: state.total_log_display, prefix: "+s.encode(label+" total: ")+", suffix: \"€\", decimals: 2)"),"the entries total binds no escaped prefix, unit or decimals: "+view);
   insist(strings.contains(result.source.deal,"fixedText_log("),"an entry number field applies no issued decimals to its row text");
   insist(strings.contains(result.source.dealui,s.encode(label+" total: ")),"the escaped label prefix reached the emitted view changed: "+result.source.dealui);

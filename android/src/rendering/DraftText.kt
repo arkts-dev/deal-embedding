@@ -18,6 +18,14 @@ internal object DraftText {
      */
     fun identity(value: Double): String = NumericPresentation.format(value, "", "", 1, -1)
 
+    /**
+     * Authoritative presentation of a numeric field: the bound value's exact checked decimal
+     * spelling. A field edits the number its state holds, so it shows that number instead of a
+     * rounded rendering the next keystroke would be dispatched from; `step` stays a separate
+     * integral increment and the ordered bounds are unaffected.
+     */
+    fun fieldText(value: Double): String = identity(value)
+
     fun reconciled(draft: Draft, identity: String, authoritative: String): Draft =
         if (draft.origin == identity) draft else Draft(authoritative, identity)
 

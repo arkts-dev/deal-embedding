@@ -19,6 +19,7 @@ SOURCES=(
   android/src/rendering/TabPanels.kt \
   android/src/rendering/DraftText.kt \
   android/src/rendering/DraftConversion.kt \
+  android/src/rendering/ClockPresentation.kt \
   android/src/rendering/ContainerModes.kt \
   android/src/rendering/ChartModes.kt \
   android/src/rendering/TextFieldRules.kt \
