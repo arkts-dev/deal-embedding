@@ -69,7 +69,11 @@ confirmation, denial, Session-period and downstream-invalidation decisions for t
 provider calls, the zero-argument snapshot the host approves as `#[]`, the admission of a captured frozen
 member, of a helper reached through a captured function value and of a helper kept in a record field and
 called through it, and the refusals of an effect that calls through a value no analysis can name — a
-callback parameter, an element of a container and a record field no initializer named.
+callback parameter, an element of a container and a record field no initializer named. A written effect a
+composed admission refuses before the call leaves the lane settles its invocation as the failure `error`
+with the located code and message the writer records, while the result that writer already published
+stands and no call is dispatched; only an obsolete invocation settles `stale`, which keeps the unknown
+outcome for undecided external work.
 `python3 tests/tools/test-capability-boundary.py` also proves the host dispatch boundary: a provider
 publishes its per-function read or mutating class beside the version-1 contract it discloses, never as a
 field of the public record, the registry derives the class of every accepted function - locally registered
