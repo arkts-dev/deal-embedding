@@ -123,6 +123,23 @@ export function clockHelpers(): string {
   return source;
 }
 function minorUnits(unit: string): boolean { return unit.endsWith("cents") || unit.endsWith("minor units"); }
+// The checked decimal domain of one numeric draft input, as emitted source over the buffer read the
+// caller names: the committed draft reads its state field, and an edit admits the action's value
+// through this same grammar, integrality, money and bound rule. One expression serves both, so an
+// equivalent spelling is recognized as the value already committed instead of a change.
+function draftDomain(input: plans.Input, buffer: string): string {
+  let parsed: string = "parseDraft("+buffer+")";
+  let ready: string = "decimalDraft("+buffer+")";
+  if (input.kind === "count" || input.kind === "time" || input.kind === "date") { ready = ready+" && Math.floor("+parsed+") === "+parsed; }
+  if (input.measure === "money") {
+    ready = ready+" && Math.abs("+parsed+") <= 9007199254740991";
+    if (minorUnits(input.unit)) { ready = ready+" && Math.floor("+parsed+") === "+parsed; }
+  }
+  if (input.kind === "time") { ready = ready+" && "+parsed+" >= 0 && "+parsed+" <= 1439"; }
+  if (Object.hasOwn(input,"min")) { ready = ready+" && "+parsed+" >= "+s.encode(input.min); }
+  if (Object.hasOwn(input,"max")) { ready = ready+" && "+parsed+" <= "+s.encode(input.max); }
+  return ready;
+}
 // The shared numeric presentation rule of the pack's numeric presentation contract, emitted once per
 // parts instance. The prepared row text of an entry field and the renderer's own NumberText over the
 // same typed value apply this one rule, so one stored amount is never displayed as two different
@@ -512,6 +529,9 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     if (!handled(input.kind)) { continue; }
     let valueType: string = type(input); let initial: string = s.encode(input.value);
     let fieldName: string = input.id; let actionType: string = valueType;
+    // The emitted edit reducer's value-equality guard: empty when this input has no settled parsed value
+    // to compare (a free text or boolean input) and therefore no equivalent spelling to recognize.
+    let sameValue: string = "";
     // A choice edits its integral selected index directly: the Select control offers exactly its
     // issued option labels, so there is no text draft and its readiness is constant.
     if (valueType === "number" && input.kind !== "choice") {
@@ -521,17 +541,12 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
       initial = "numberText("+s.encode(input.value)+")";
       plainTextUsed = true;
       fields[fields.length] = {name:input.id,type:"number",role:"derived",dependencies:[fieldName],initial:"null",owner:"parts"};
-      let ready: string = "decimalDraft(state."+fieldName+")";
-      let parsed: string = "parseDraft(state."+fieldName+")";
-      if (input.kind === "count" || input.kind === "time" || input.kind === "date") { ready = ready+" && Math.floor("+parsed+") === "+parsed; }
-      if (input.measure === "money") {
-        ready = ready+" && Math.abs("+parsed+") <= 9007199254740991";
-        if (minorUnits(input.unit)) { ready = ready+" && Math.floor("+parsed+") === "+parsed; }
-      }
-      if (input.kind === "time") { ready = ready+" && "+parsed+" >= 0 && "+parsed+" <= 1439"; }
-      if (Object.hasOwn(input,"min")) { ready = ready+" && "+parsed+" >= "+s.encode(input.min); }
-      if (Object.hasOwn(input,"max")) { ready = ready+" && "+parsed+" <= "+s.encode(input.max); }
-      computations[computations.length] = {instance:"parts",field:input.id,value:parsed,ready:ready,reason:"\"Enter a valid value in the requested domain\"",dependencies:[],buffers:["f_parts_"+fieldName]};
+      computations[computations.length] = {instance:"parts",field:input.id,value:"parseDraft(state."+fieldName+")",ready:draftDomain(input,"state."+fieldName),reason:"\"Enter a valid value in the requested domain\"",dependencies:[],buffers:["f_parts_"+fieldName]};
+      // An edit is a change only when it changes what the read consumes: the parsed value and its
+      // readiness. An equivalent spelling of the committed value leaves the invocation, its
+      // bookkeeping and every retained result exactly as they are, so a reply already in flight stays
+      // correlatable and a settled result stays ready.
+      sameValue = draftDomain(input,"action.value")+" && state."+input.id+"_ready && parseDraft(action.value) === (state."+input.id+" as number)";
     }
     fields[fields.length] = {name:fieldName,type:actionType,role:"authoritative",dependencies:[],initial:initial,owner:"parts"};
     let sourceReady: string = "true"; if (valueType === "number" && input.kind !== "choice") { sourceReady = "f_parts_"+input.id+"_ready"; }
@@ -539,10 +554,11 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     declarations = declarations+"export class Change_"+input.id+" { value: "+actionType+"; }";
     updates[updates.length] = {action:"Change_"+input.id,function:"change_"+input.id};
     let changes: string = inputValues(plan,input.id);
+    let invalidation: string = "";
     if (reads !== null) {
-      for (let invalidation of (reads as scalar.Built).invalidations) { if (invalidation.input === input.id) {
-        let prefix: string = invalidation.prefix;
-        changes = changes+", "+prefix+"status:\"Inputs changed; load again\", "+prefix+"valid:false, "+prefix+"pending:false, "+prefix+"action:null, "+prefix+"code:\"STALE\", "+prefix+"outcome:\"none\", "+prefix+"sequence:state."+prefix+"sequence+1";
+      for (let entry of (reads as scalar.Built).invalidations) { if (entry.input === input.id) {
+        let prefix: string = entry.prefix;
+        invalidation = invalidation+", "+prefix+"status:\"Inputs changed; load again\", "+prefix+"valid:false, "+prefix+"pending:false, "+prefix+"action:null, "+prefix+"code:\"STALE\", "+prefix+"outcome:\"none\", "+prefix+"sequence:state."+prefix+"sequence+1";
       } }
     }
     if (input.kind === "choice") {
@@ -551,8 +567,13 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
       let size: string = String(input.options.length);
       let current: string = inputValues(plan,"");
       helpers = helpers+"export function change_"+input.id+"(state: AppState, action: Change_"+input.id+"): AppState { if (action.value >= 0 && action.value < "+size+" && Math.floor(action.value) === action.value) { return {"+changes+"}; } return {"+current+"}; }";
+    } else if (invalidation !== "" && sameValue !== "") {
+      // The read this input feeds is invalidated only by a changed validated value or readiness: an
+      // equivalent spelling recomputes the same value and leaves the invocation and its retained result
+      // untouched (execution-provider-workflows-and-persistence "Dependency revision and invalidation").
+      helpers = helpers+"export function change_"+input.id+"(state: AppState, action: Change_"+input.id+"): AppState { if ("+sameValue+") { return {"+changes+"}; } return {"+changes+invalidation+"}; }";
     } else {
-      helpers = helpers+"export function change_"+input.id+"(state: AppState, action: Change_"+input.id+"): AppState { return {"+changes+"}; }";
+      helpers = helpers+"export function change_"+input.id+"(state: AppState, action: Change_"+input.id+"): AppState { return {"+changes+invalidation+"}; }";
     }
     let inputLabel: string = input.label; if (input.unit !== "") { inputLabel = inputLabel+" ("+input.unit+")"; }
     if (input.kind === "choice") {

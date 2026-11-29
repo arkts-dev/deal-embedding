@@ -1976,12 +1976,13 @@
       "owner": "execution-provider-workflows-and-persistence",
       "requirement": "Issued dependency sets and one authoritative revision_<operationId> field per operation; only downstream operations invalidate; a buffer-only edit and an unrelated edit invalidate nothing; an invalid draft leaves dependent results unready while retaining their values; invocationCurrent compares the live revision and a restored pending invocation restores stale.",
       "status": "covered",
-      "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py node tests/tools/test-draft-revision.js build/v08-cutover/composer-pairs/trigger/composed-executable/js",
+      "test": "python3 tests/tools/test-execution-contracts.py python3 tests/tools/test-construction-contracts.py node tests/tools/test-draft-revision.js build/v08-cutover/composer-pairs/trigger/composed-executable/js python3 tests/tools/test-provider-authority.py",
       "seam": "revisions",
       "sources": [
-        "tests/tools/fixtures/execution-contracts.deal"
+        "tests/tools/fixtures/execution-contracts.deal",
+        "tests/tools/test-provider-authority.js"
       ],
-      "evidence": "The execution fixture drives the compiled dependency sets, downstream-only bumping, buffer-only non-invalidation, invalid-draft readiness, display-only stale values and explicit retry at the live revision; the composed runtime asserts the emitted revision field starts at zero and each committed dependency edit bumps exactly once, and the draft-revision lane drives the same rule over the composed trigger pair.",
+      "evidence": "The execution fixture drives the compiled dependency sets, downstream-only bumping, buffer-only non-invalidation, invalid-draft readiness, display-only stale values and explicit retry at the live revision; the composed runtime asserts the emitted revision field starts at zero and each committed dependency edit bumps exactly once, and the draft-revision lane drives the same rule over the composed trigger pair. The composed read lane types equivalent spellings of the already validated value into the numeric draft the scalar-read part consumes, once while the admitted reply is in flight and once after it settled, and asserts the same invocation, the published value and the displayed result survive; a changed validated value is still the edit that invalidates the read.",
       "asserts": [
         "Empty dependency set admitted",
         "Downstream-only bump set",
@@ -1992,6 +1993,9 @@
         "The retried invocation presented the invalidated value as its admitted result",
         "The retried invocation was not current",
         "an equivalent draft spelling advanced an operation revision",
+        "an equivalent draft spelling replaced the admitted invocation",
+        "an equivalent draft spelling discarded the reply in flight",
+        "a settled result became unready after an equivalent draft spelling",
         "a changed argument value did not advance every dependent revision once",
         "an invalid draft did not advance the dependent revisions"
       ]
