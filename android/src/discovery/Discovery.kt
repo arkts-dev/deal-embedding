@@ -176,7 +176,12 @@ class Discovery private constructor(private val api: ApplicationProtocol, privat
             }
             api.request(plan.title, plan.intent, handoff).also { request ->
                 issued = null; issuedLog = null
-                log.event("opportunity-handoff", "admitted", target = runCatching { api.requestTrace(request) }.getOrDefault(""))
+                // Admission issues the Request: its record belongs to the issued request trace, never to
+                // this discovery operation's own run, so the public trace filter returns the admission
+                // together with the generation it starts and `target` keeps its declared meaning.
+                HandoffObservation(runCatching { api.requestTrace(request) }.getOrDefault(""), log.run).record { trace, stage, outcome, target ->
+                    EmbeddingLog.traced(context, trace, api.resourceLimits).event(stage, outcome, target = target)
+                }
             }
         }
         }

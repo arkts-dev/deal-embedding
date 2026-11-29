@@ -252,6 +252,14 @@ SEAMS = [
      'mutate': (' !== ', ' === '),
      'expect': 'Stale suggestion: the permission grant changed',
      'command': ['node', 'tests/tools/test-discovery.js']},
+    # The admitted handoff's correlation: the admission event that issues the Request carries the issued
+    # request trace, so the public filter returns it together with the generation it starts. Recording the
+    # admission under the discovery operation's own run is the defect this control reintroduces.
+    {'id': 'handoff-trace', 'family': 'discovery-handoff', 'path': 'android/src/discovery/HandoffObservation.kt',
+     'old': 'val trace: String = requestTrace.ifEmpty { operationTrace }',
+     'new': 'val trace: String = operationTrace',
+     'expect': 'the request trace must select the admission and the generation it starts',
+     'command': ['python3', 'tests/tools/test-handoff-observation.py']},
     {'id': 'assistance', 'family': 'assistance-lifecycle', 'path': 'build/embedding-consumer/assets/assistance/experience.js',
      'old': '$rt.setProp($s90, "title", $s84);',
      'new': '$rt.setProp($s90, "heading", $s84);',
