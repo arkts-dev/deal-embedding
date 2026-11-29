@@ -72,6 +72,44 @@ class ControllerWaitPolicyTest(unittest.TestCase):
         self.assertIn('updateWaits in 2..64', CONFIG.read_text())
 
 
+class ControllerForgetPolicyTest(unittest.TestCase):
+    """forget and close remove their own Session record; neither trusts a removed Experience entry.
+
+    A start owns its prepared store until it settles, so a delete admitted mid-start would be reported
+    as done while the start re-created the record and registered a Session no close could reach. The
+    admission point is the compiled controller and the prepared-token owner is the Android mechanism;
+    both are pinned here because only the first is reachable through the packaged controller fixture.
+    """
+
+    def test_a_delete_is_refused_while_the_start_owns_the_experience(self):
+        forgettable = member('forgettable')
+        self.assertIn('require(!entry.starting,"INVALID_ARGUMENT","Experience is starting")', forgettable)
+        # release keeps the same guard: an unrun preparation is never freed by close/forget either.
+        self.assertIn('!entry.starting', member('release'))
+        # One admission point, before the native delete: a guard after it would delete first and report
+        # the refusal second.
+        adapter = (ROOT / 'android/assets/embedding/bindings/public-protocol.js').read_text()
+        self.assertIn("case 'forget':result=native(name,[protocolPlain(policy('forgettable',args[0].id))])", adapter)
+        self.assertNotIn("policy('experience',args[0].id)", adapter)
+
+    def test_close_and_forget_remove_the_session_without_its_owner(self):
+        closed = member('closed')
+        self.assertIn('removeSession(id)', closed)
+        self.assertNotIn('experience(', closed, 'a removed Experience must not veto removing the Session')
+        # A forgotten Experience takes every Session bound to it, not only the last one its entry named.
+        forgotten = member('forgotten')
+        self.assertIn('removeSession(held)', forgotten)
+        self.assertIn('if (held.experience === id)', forgotten)
+
+    def test_a_deleted_experience_cannot_persist_or_activate_its_prepared_store(self):
+        embedding = EMBEDDING.read_text()
+        self.assertIn('preparedStarts.entries.removeAll{it.value.first==experience.id}', embedding)
+        self.assertIn('Prepared store for a deleted Experience', embedding)
+        # Both stages go through the one prepared-token owner check, so neither accepts a stale token.
+        self.assertIn('persistStart(token:String) { preparedStart(token);', embedding)
+        self.assertIn('activateStart(token:String) {\n        val (experience,session)=preparedStart(token)', embedding)
+
+
 class DiscoveryAdmissionTest(unittest.TestCase):
     def catalogue_initializer(self):
         text = DISCOVERY.read_text()

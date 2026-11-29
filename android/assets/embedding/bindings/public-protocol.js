@@ -44,7 +44,7 @@ globalThis.publicProtocol = (() => {
         case 'sessionTrace':result=policy(name,args[0].id);break;
         case 'close':policy('session',args[0].id);result=native('close',args).then(()=>policy('closed',args[0].id));break;
         case 'saved':result=protocolPlain(policy(name));break;
-        case 'forget':result=native(name,[protocolPlain(policy('experience',args[0].id))]).then(()=>policy('forgotten',args[0].id));break;
+        case 'forget':result=native(name,[protocolPlain(policy('forgettable',args[0].id))]).then(()=>policy('forgotten',args[0].id));break;
         case 'refresh':result=native(name,args).then(c=>{policy('refresh',protocolRecord('[@$external/embedding/CapabilityContract]',c));return copy(c);});break;
         case 'grant':case 'revoke':result=policy('permission',args[0],name==='grant');break;
         case 'health':result=copy(observation);break;

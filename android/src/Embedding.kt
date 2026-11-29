@@ -105,6 +105,12 @@ class Embedding internal constructor(private val context: Context, internal val 
         if(runtime.savedWorkspaces().none{it.id==experience.id})experiences.remove(experience.id)
     }
     private val preparedStarts=mutableMapOf<String,Pair<String,String>>()
+    /** The one validator for a prepared token: it names a registered Experience and its Session. */
+    @Synchronized private fun preparedStart(token:String):Pair<String,String> {
+        val owner=preparedStarts[token] ?: throw ProtocolFailure("INVALID_HANDLE","Unknown prepared start")
+        if(!experiences.containsKey(owner.first))throw ProtocolFailure("INVALID_HANDLE","Prepared store for a deleted Experience")
+        return owner
+    }
     @Synchronized internal fun prepareStart(experience:Experience,session:String):JSONObject {
         check(!stopped);val e=trusted(experience)
         check(!sessions.containsKey(session)){"Session token already active"}
@@ -120,9 +126,9 @@ class Embedding internal constructor(private val context: Context, internal val 
         preparedStarts[store.token]=e.id to session
         return JSONObject().put("id",store.token).put("session",session).put("trace",store.trace)
     }
-    @Synchronized internal fun persistStart(token:String) { check(preparedStarts.containsKey(token));runtime.persistPrepared(token) }
+    @Synchronized internal fun persistStart(token:String) { preparedStart(token);runtime.persistPrepared(token) }
     @Synchronized internal fun activateStart(token:String) {
-        val (experience,session)=preparedStarts[token] ?: throw ProtocolFailure("INVALID_HANDLE","Unknown prepared start")
+        val (experience,session)=preparedStart(token)
         val mounted=runtime.activatePrepared(token)
         deliveries[session]=Delivery(UiSnapshot.parse(mounted.second));sessions[session]=experience
         candidates.remove(experience);preparedStarts.remove(token)
@@ -138,7 +144,7 @@ class Embedding internal constructor(private val context: Context, internal val 
         sessions.remove(session.id);endDelivery(session.id)
     }
     @Synchronized fun saved():List<Experience> = runtime.savedWorkspaces().map{saved -> experiences.getOrPut(saved.id){Experience(saved.id,saved.title,when(saved.origin){WorkspaceOrigin.CATALOGUE->"catalogue";WorkspaceOrigin.AI_SOURCE->"generated";else->"supplied"},saved.attempts)} }
-    @Synchronized fun forget(experience:Experience){trusted(experience);sessions.entries.filter{it.value==experience.id}.map{it.key}.forEach{close(Session(it))};candidates[experience.id]?.close();candidates.remove(experience.id);runtime.forgetWorkspace(experience.id);experiences.remove(experience.id)}
+    @Synchronized fun forget(experience:Experience){trusted(experience);preparedStarts.entries.removeAll{it.value.first==experience.id};sessions.entries.filter{it.value==experience.id}.map{it.key}.forEach{close(Session(it))};candidates[experience.id]?.close();candidates.remove(experience.id);runtime.forgetWorkspace(experience.id);experiences.remove(experience.id)}
     @Synchronized fun refresh():List<CapabilityContract>{check(!stopped);return registry.refresh().map{CapabilityContract.parse(it.json().toString())}.also{config.contracts=it.map{c->CapabilityContract.parse(c.json().toString())}}}
     /** The host's own decision about one mutation of one exact target and validated argument snapshot.
      * An approval dispatches that call once; a denial is final for it; an approval taken under a grant
