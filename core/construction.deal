@@ -237,6 +237,11 @@ function triggerReason(plan: plans.Plan, id: string, built: parts.Built, registr
       if (bindings.source(registry,trigger.at).owner === "parts" && !placed) { return id+": time trigger source "+trigger.at+" is not emitted because no parts implementation is placed"; }
       return "";
     }
+    // A `countdown_end` trigger is raised by a countdown's completion record. A stopwatch counts up and
+    // never completes, so this need keeps its located reason instead of emitting a route whose counter
+    // never advances. The predicate is the one plan decode and the events question read, so no stage of
+    // the route holds a second rule for which need may raise a clock end (docs/spec-v0.8.md:180).
+    if (trigger.on === "countdown_end" && !plans.countdownEndSource(plan.needs,trigger.at)) { return id+": countdown_end trigger target "+trigger.at+" is not a countdown"; }
     let resource: string = "records_"+trigger.at;
     if (trigger.on === "countdown_end") { resource = "triggered_"+trigger.at; }
     if (partField(built,resource)) { return ""; }

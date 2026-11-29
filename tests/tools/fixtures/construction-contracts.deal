@@ -481,6 +481,24 @@ export function triggers(): null {
   try { events.unsettled(plans.decode("{\"title\":\"x\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"act\",\"type\":\"action\",\"words\":\"Act\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":7,\"operation\":\"host/ops.run\"}}],\"questions\":[]}",[],[],"","")); }
   catch (errorUnknown) { let error: Error = errorUnknown as Error; nontext = error.name+":"+error.message; }
   insist(nontext === "CONSTRUCTION_SCHEMA:need act.at: expected text","Non-text trigger source: "+nontext);
+  // A stopwatch counts up and never completes, so `countdown_end` is offered only for a countdown. The
+  // events question issues its alternatives from the predicate plan decode applies, so a pairing a
+  // stopwatch cannot raise is never offered, never settled and never written as a checked event slot
+  // (docs/spec-v0.8.md:180; generation-recovery-and-source-editing "Selection and coverage judgement",
+  // "Events").
+  let watchPlan: plans.Plan = plans.decode("{\"title\":\"Lap\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"lap\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Lap\"}},"+action("after","other","")+"],\"questions\":[]}",[],[],"Time a lap","");
+  insist(!plans.countdownEndSource(watchPlan.needs,"lap") && plans.countdownEndSource(triggerPlan().needs,"timer"),"the shared countdown_end source predicate disagrees with the plan kinds");
+  let watchQuestions: selection.Question[] = events.questions(watchPlan);
+  insist(watchQuestions.length === 1 && watchQuestions[0].id === "events_after","a stopwatch plan did not leave its open action to the events question");
+  insist(optionIds(watchQuestions[0]).join(",") === "button,unavailable","a stopwatch was offered as a countdown_end source: "+optionIds(watchQuestions[0]).join(","));
+  let watchRefused: string = "";
+  try { events.settle(watchPlan,[answer("events_after","countdown_end_lap",1)]); }
+  catch (errorUnknown) { let error: Error = errorUnknown as Error; watchRefused = error.message; }
+  insist(watchRefused.includes("Ineligible issued trigger alternative"),"an unissued countdown_end over a stopwatch settled a trigger: "+watchRefused);
+  let watchSettled: plans.Plan = plans.decode("{\"title\":\"Lap\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"lap\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Lap\"}},"+action("after","other","")+"],\"questions\":[]}",[],[],"Time a lap","");
+  events.settle(watchSettled,[answer("events_after","button",1)]);
+  insist(!Object.hasOwn(watchSettled.needs[1],"trigger") && s.text(watchSettled.needs[1].spec.on) === "button","a stopwatch action kept a trigger the composition cannot raise: "+s.encode(watchSettled.needs[1]));
+  for (let slot of screens.reserve(watchSettled,"screen").slots) { if (slot.need === "after") { insist(!Object.hasOwn(slot,"event") && !Object.hasOwn(slot,"trigger"),"a stopwatch settlement issued a checked event slot"); } }
   return null;
 }
 // ---- The second batch carries every decision category of the decision table ---------------
@@ -885,6 +903,10 @@ export function planValues(): null {
   let clockAction: string = "{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"cook\",\"operation\":\"log completion\"}}";
   plans.decode(strings.replace(triggerPlan,"%NEEDS%",countdownNeed+","+clockAction),[],[],"","");
   refusesPlan(strings.replace(triggerPlan,"%NEEDS%",logNeed+",{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"log\",\"operation\":\"log completion\"}}"),"","","done: countdown_end target is not a countdown");
+  // A stopwatch counts up and never completes, so the same predicate the events question reads refuses
+  // the pairing at decode: decode and the selection stage never hold two rules for one trigger.
+  let watchNeed: string = "{\"id\":\"watch\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Watch\"}}";
+  refusesPlan(strings.replace(triggerPlan,"%NEEDS%",watchNeed+",{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"watch\",\"operation\":\"log completion\"}}"),"","","done: countdown_end target is not a countdown");
   plans.decode(strings.replace(triggerPlan,"%NEEDS%",logNeed+",{\"id\":\"added\",\"type\":\"action\",\"words\":\"Added\",\"reads\":[],\"spec\":{\"on\":\"entry_added\",\"at\":\"log\",\"operation\":\"refresh\"}}"),[],[],"","");
   refusesPlan(strings.replace(triggerPlan,"%NEEDS%",countdownNeed+",{\"id\":\"added\",\"type\":\"action\",\"words\":\"Added\",\"reads\":[],\"spec\":{\"on\":\"entry_added\",\"at\":\"cook\",\"operation\":\"refresh\"}}"),"","","added: entry_added target is not an entries need");
   plans.decode(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}"),[],[],"","");

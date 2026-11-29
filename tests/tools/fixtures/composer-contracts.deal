@@ -2056,3 +2056,68 @@ export async function numericTextCase(): Promise<string> {
   insist(strings.contains(result.source.deal,"\"A \\\"quoted\\\" time\\nsecond line: \""),"a field label was not escaped into the emitted row projection");
   return s.encode(result);
 }
+// A stopwatch counts up and never completes, so `countdown_end` is raised only by a countdown. The events
+// question and plan decode read one plan-level predicate, and the bind stage keeps a need whose trigger
+// names a source that cannot raise the event open with its located reason. A plan that still carried the
+// old pairing therefore issues no checked event slot, no route and no operation revision that never
+// advances (docs/spec-v0.8.md:180; generation-recovery-and-source-editing "Selection and coverage
+// judgement" → Events; ownership-slots-operations-and-assembly "Slot resources").
+export async function stopwatchTrigger(): Promise<string> {
+  let json: string = "{\"title\":\"Lap\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":2}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":1}],\"requirements\":[],\"needs\":[{\"id\":\"focus\",\"type\":\"countdown\",\"words\":\"Count the focus run down\",\"reads\":[\"span\"],\"spec\":{\"label\":\"Focus\",\"length\":\"span\"}},{\"id\":\"lap\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Lap\"}},{\"id\":\"ended\",\"type\":\"action\",\"words\":\"Record the value when the focus run ends\",\"reads\":[\"value\"],\"spec\":{\"on\":\"countdown_end\",\"at\":\"focus\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}},{\"id\":\"watch\",\"type\":\"action\",\"words\":\"Record the value when the lap is stopped\",\"reads\":[\"value\"],\"spec\":{\"on\":\"other\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}";
+  let plan: plans.Plan = plans.decode(json,[],[],"Record the value of 2","{\"facts\":[]}");
+  // The one eligibility predicate decides the issued alternatives: the countdown is offered as a
+  // clock-end source and the stopwatch is not, so the decision can only settle an event the composition
+  // raises.
+  let asked: selections.Question[] = eventTriggers.questions(plan);
+  let offered: string[] = [];
+  if (asked.length === 1) { for (let option of asked[0].options) { offered[offered.length] = option.id; } }
+  insist(asked.length === 1 && asked[0].id === "events_watch","the settled clock end was re-asked or the open action was not asked: "+s.encode(asked.length));
+  insist(offered.join(",") === "button,countdown_end_focus,unavailable","a stopwatch was offered as a countdown_end source: "+offered.join(","));
+  let staleAnswer: string = "";
+  try { eventTriggers.settle(plan,[{id:"events_watch",selected:"countdown_end_lap",probability:1,accepted:true,probabilities:[{id:"countdown_end_lap",p:1},{id:"unavailable",p:0}]}]); }
+  catch (errorUnknown) { let error: Error = errorUnknown as Error; staleAnswer = error.message; }
+  insist(strings.contains(staleAnswer,"Ineligible issued trigger alternative: countdown_end_lap"),"an unissued countdown_end over a stopwatch settled a trigger: "+staleAnswer);
+  // The written-action answer settles no event, so the stopwatch need carries no trigger and its slot
+  // carries no checked event.
+  let settlement: eventTriggers.Settlement = eventTriggers.settle(plan,[{id:"events_watch",selected:"unavailable",probability:1,accepted:true,probabilities:[{id:"unavailable",p:1}]}]);
+  insist(settlement.outcomes.length === 1 && settlement.outcomes[0].status === "custom" && !Object.hasOwn(plan.needs[3],"trigger"),"a custom trigger wrote a stopwatch event the composition cannot raise");
+  let definitions: parts.Definitions = parts.defineWithProviders(plan,[]);
+  let registry: bindings.Registry = bindings.create([contract()]);
+  let choices: constructionSelection.Choice[] = [{need:"focus",alternative:"clock_focus",status:"selected",reason:""},{need:"lap",alternative:"clock_lap",status:"selected",reason:""}];
+  let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
+  let composition: screens.Composition = {screen:screens.reserve(plan,"screen"),bindings:{},actions:{},connections:[]};
+  for (let slot of composition.screen.slots) { if (slot.need === "focus" || slot.need === "lap") { slot.allowedKinds = ["clock"]; } }
+  let endedEvent: string = ""; let endedSource: string = ""; let watchEvent: string = "";
+  for (let slot of composition.screen.slots) {
+    if (slot.need === "ended" && Object.hasOwn(slot,"event")) { endedEvent = s.text(slot.event); endedSource = s.text(slot.trigger); }
+    if (slot.need === "watch" && Object.hasOwn(slot,"event")) { watchEvent = s.text(slot.event)+"_"+s.text(slot.trigger); }
+  }
+  insist(endedEvent === "countdown_end" && endedSource === "focus","the countdown end issued no checked event slot: "+endedEvent+" "+endedSource);
+  insist(watchEvent === "","a stopwatch slot claims a checked event: "+watchEvent);
+  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Record the value of 2","{\"facts\":[]}",[],[]);
+  insist(bound.unbound.length === 0 && bound.placed,"the clock plan did not bind or place its implementation: "+s.encode(bound.unbound));
+  let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
+  let focusRoutes: number = 0; let lapRoutes: number = 0;
+  for (let issued of result.metadata.triggers) { if (issued.event === "countdown_end" && issued.trigger === "focus") { focusRoutes = focusRoutes+1; } if (issued.trigger === "lap") { lapRoutes = lapRoutes+1; } }
+  insist(focusRoutes === 1 && lapRoutes === 0,"the clock plan emitted no countdown route or a route from a stopwatch: "+s.encode(result.metadata.triggers));
+  insist(s.contains(result.metadata.drivers,"countdown_end_focus") && !s.contains(result.metadata.drivers,"countdown_end_lap"),"a stopwatch driver was issued: "+s.encode(result.metadata.drivers));
+  insist(strings.contains(result.source.deal,"next.f_parts_triggered_focus !== previous.f_parts_triggered_focus") && !strings.contains(result.source.deal,"next.f_parts_triggered_lap !== previous.f_parts_triggered_lap"),"a stopwatch completion advances an operation revision");
+  // A plan that still carries the pairing the stopwatch decision used to write keeps its need open with
+  // the located reason instead of binding an operation route whose completion counter never advances.
+  let stale: plans.Plan = plans.decode(json,[],[],"Record the value of 2","{\"facts\":[]}");
+  stale.needs[3].spec.on = "countdown_end";
+  stale.needs[3].spec.at = "lap";
+  stale.needs[3].trigger = {on:"countdown_end",at:"lap"};
+  let staleRegistry: bindings.Registry = bindings.create([contract()]);
+  let staleChoices: constructionSelection.Choice[] = [{need:"focus",alternative:"clock_focus",status:"selected",reason:""},{need:"lap",alternative:"clock_lap",status:"selected",reason:""}];
+  let staleBuilt: parts.Built = parts.buildWithProviders(stale,parts.defineWithProviders(stale,[]),staleChoices,staleRegistry,null,clockConfig());
+  let staleComposition: screens.Composition = {screen:screens.reserve(stale,"screen"),bindings:{},actions:{},connections:[]};
+  let staleBound: construction.Bound = await construction.issueBindings(staleComposition,stale,staleBuilt,staleRegistry,"Record the value of 2","{\"facts\":[]}",[],[]);
+  let staleReason: string = "";
+  for (let reason of staleBound.unbound) { if (strings.contains(reason,"watch")) { staleReason = reason; } }
+  insist(strings.contains(staleReason,"countdown_end trigger target lap is not a countdown"),"a stopwatch completion trigger was bound as an operation route: "+s.encode(staleBound.unbound));
+  let staleEvent: string = "";
+  for (let slot of staleComposition.screen.slots) { if (slot.need === "watch" && Object.hasOwn(slot,"event")) { staleEvent = s.text(slot.event); } }
+  insist(staleEvent === "","a kept-open stopwatch trigger left a checked event slot: "+staleEvent);
+  return s.encode(result);
+}
