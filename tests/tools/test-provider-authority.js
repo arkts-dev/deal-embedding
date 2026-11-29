@@ -288,7 +288,36 @@ const scalar = name => 'f_parts_scalar_0_' + name;
   // The admitted reply records the window it was admitted under; nothing derives it again later.
   assert.equal(current[scalar('expires')], 1500, 'the admitted reply did not record the window it was admitted under');
   assert.equal(current[scalar('expired')], false, 'the admitted reply started expired');
+  assert.equal(current[scalar('period')], 0, 'the admitted reply did not record the Session clock period of its relative window');
   assert.equal(current.f_parts_rate_ready, true, 'the published result was unready inside its own window');
+
+  // A Session suspend and resume start a new clock period. A completed relative window captured in the
+  // earlier period is undecidable although its instant is still ahead, so the resume revalidates expiry
+  // before the next recompute publishes: the retained value becomes display-only stale, no calculation
+  // or action satisfies it, and the expiry transition starts no provider call of its own.
+  const resumedEvidence = open(emitted, grantedFacts({ now: 1000, period: 0, expiry: { 'host/probe/read': { relativeMs: 5000 } } }));
+  await dispatch(resumedEvidence);
+  await tick();
+  const resumedEvidenceCall = resumedEvidence.requests();
+  assert.equal(resumedEvidenceCall.length, 1, 'a windowed read did not reach the provider');
+  resumedEvidence.deliver({ id: resumedEvidenceCall[0].id, ok: true, value: 42 });
+  for (let turn = 0; turn < 200; turn++) await tick();
+  current = resumedEvidence.state();
+  assert.equal(current[scalar('expires')], 6000, 'the admitted read recorded no window');
+  assert.equal(current[scalar('period')], 0, 'the admitted read recorded no Session clock period');
+  assert.equal(current.f_parts_rate_ready, true, 'the admitted read was unready inside its own period');
+  // The host resumed the Session: a new live period and the reading the resume lane took, still inside
+  // the window the evidence recorded.
+  resumedEvidence.configure(grantedFacts({ now: 1200, period: 1, expiry: { 'host/probe/read': { relativeMs: 5000 } } }));
+  resumedEvidence.expire(1200);
+  current = resumedEvidence.state();
+  assert.equal(current[scalar('expired')], true, 'a resume inside the window left the relative evidence operational');
+  assert.equal(current.f_parts_rate_ready, false, 'evidence from another Session period still satisfied a calculation');
+  assert.equal(current.f_parts_rate_display, 42, 'the resume withdrew the retained display value');
+  assert.equal(String(current.f_parts_rate_reason).includes('Expired'), true, 'the resumed evidence reported no stale reason: ' + current.f_parts_rate_reason);
+  assert.equal(current[scalar('status')], 'Loaded', 'the resume rewrote the authoritative reply classification');
+  await tick(); await tick();
+  assert.equal(resumedEvidence.requests().length, 0, 'retired evidence dispatched a provider call');
 
   // A result past its window: the Session's own expiry lane commits the recorded deadline, and the value
   // it published becomes display-only stale. Readiness is false, so no calculation, publication or action

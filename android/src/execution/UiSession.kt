@@ -100,19 +100,27 @@ internal class UiSession(private val context: Context, private val broker: Capab
         // its reply. The facts are installed again so the generated Experience reads the new period.
         checkNotNull(capabilitySession){ "UI session is not mounted" }.periodChanged()
         installSessionFacts()
-        evaluate("setFrameVisibility($visible, ${android.os.SystemClock.elapsedRealtime()})")
-        // A resume revalidates expiry before the next recompute publishes, so a displayable stale value
-        // is never briefly usable as a ready prerequisite.
-        if(visible)driveSession(android.os.SystemClock.elapsedRealtime())
+        // One reading for the whole lifecycle transition: expiry, the resume anchor and the issued
+        // drivers all decide at the same host instant.
+        val resumedAt = android.os.SystemClock.elapsedRealtime()
+        // A resume revalidates expiry before the resume's own recompute publishes: a relative window
+        // captured in the previous clock period is display-only from here, so no driver action and no
+        // later recompute can present it as a ready prerequisite.
+        if(visible && driven.contains("expiry")) evaluate(DealSessionBindings.expire(resumedAt))
+        evaluate("setFrameVisibility($visible, $resumedAt)")
+        // The issued drivers then progress at the reading this lane took; expiry is already decided.
+        if(visible)driveSession(resumedAt)
     }
     /** The three private Session drivers this lane owns: the authorized initial read after activation,
      * the head of every clock-end and entry-added trigger queue, and the deadline transition. Each is an
-     * issued action dispatched at the reading this lane took, with compiled policy deciding admission. */
+     * issued action dispatched at the reading this lane took, with compiled policy deciding admission.
+     * Expiry runs first: a recorded relative window from another Session period must be retired before
+     * any driver can use it as a ready argument, publish it or send a call with it. */
     private fun driveSession(monotone: Long) {
         if (driven.isEmpty()) return
+        if (driven.contains("expiry")) evaluate(DealSessionBindings.expire(monotone))
         if (driven.contains("activation")) evaluate(DealSessionBindings.activate(monotone))
         if (driven.contains("triggers")) evaluate(DealSessionBindings.triggers)
-        if (driven.contains("expiry")) evaluate(DealSessionBindings.expire(monotone))
     }
     /** One storage request answered by the Experience-scoped host; a failure is a typed reply. */
     private fun storageReply(request: JSONObject, started: Long): JSONObject {

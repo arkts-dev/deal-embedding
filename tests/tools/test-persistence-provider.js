@@ -43,7 +43,7 @@ function projection(context){return JSON.parse(vm.runInContext('persistDealUi()'
 // the frozen request literal its owner emits as issued data. A derived value, a closure, an admission
 // marker and an in-flight pending invocation are never persisted, while the operation's own authoritative
 // `pending` flag is; the request literal is authoritative state.
-const AUTHORITATIVE=['f_parts_scalar_0_sequence','f_parts_scalar_0_action','f_parts_scalar_0_pending','f_parts_scalar_0_code','f_parts_scalar_0_outcome','f_parts_scalar_0_argument','f_parts_scalar_0_valid','f_parts_scalar_0_value','f_parts_scalar_0_status','f_parts_scalar_0_expires','f_parts_scalar_0_expired','f_parts_request'];
+const AUTHORITATIVE=['f_parts_scalar_0_sequence','f_parts_scalar_0_action','f_parts_scalar_0_pending','f_parts_scalar_0_code','f_parts_scalar_0_outcome','f_parts_scalar_0_argument','f_parts_scalar_0_valid','f_parts_scalar_0_value','f_parts_scalar_0_status','f_parts_scalar_0_expires','f_parts_scalar_0_expired','f_parts_scalar_0_period','f_parts_request'];
 // The composition metadata the pair was admitted with declares the role of every emitted resource, so a
 // newly issued authoritative source names itself and the two artifacts instead of only a key mismatch.
 assert.ok(fs.existsSync(path.join(base,'admission.json')),'the emitted pair carries its composition metadata; run the generation cutover first');

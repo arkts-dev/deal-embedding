@@ -332,5 +332,11 @@ if(issuedOperations.length>0){
  assert(admit(JSON.stringify(renamedInstant),true).includes('ADMISSION_OWNERSHIP'),'a relabelled expiry instant was admitted: '+target.id);
  const renamedFlag=JSON.parse(manifest);renamedFlag.composition.operations.find(entry=>entry.id===target.id).expired='expired_other';
  assert(admit(JSON.stringify(renamedFlag),true).includes('ADMISSION_OWNERSHIP'),'a relabelled unexpired flag was admitted: '+target.id);
+ // The Session clock period the relative window was captured in is carried beside the deadline: a
+ // dropped or relabelled one would let a later period decide the window again.
+ const droppedPeriod=JSON.parse(manifest);delete droppedPeriod.composition.operations.find(entry=>entry.id===target.id).period;
+ assert(admit(JSON.stringify(droppedPeriod),true).includes('ADMISSION_OWNERSHIP'),'an operation without its clock period identity was admitted: '+target.id);
+ const renamedPeriod=JSON.parse(manifest);renamedPeriod.composition.operations.find(entry=>entry.id===target.id).period='period_other';
+ assert(admit(JSON.stringify(renamedPeriod),true).includes('ADMISSION_OWNERSHIP'),'a relabelled clock period identity was admitted: '+target.id);
 }
 console.log('admission: the compiled pair carries its issued composition metadata, agrees with the emitted declarations, and rejects a removed, drifted or malformed fact');

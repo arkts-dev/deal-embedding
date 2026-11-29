@@ -458,7 +458,7 @@ export function emittedInvocation(part: EmittedPart): string {
   // composed instance exactly as it resolves every other emitted helper.
   let prefix: string = part.id+"_";
   let callArguments: string = part.argument === "0" ? "()" : "(argument)";
-  let refused: string = "function refused_"+part.id+"(sequence:number,argument:number,code:string,message:string):"+part.completion+" { return {accepted:false,sequence:sequence,argument:argument,ok:false,value:0,code:code,outcome:\"failure\",message:message,expires:0}; }";
+  let refused: string = "function refused_"+part.id+"(sequence:number,argument:number,code:string,message:string):"+part.completion+" { return {accepted:false,sequence:sequence,argument:argument,ok:false,value:0,code:code,outcome:\"failure\",message:message,expires:0,period:-1}; }";
   // A not-admitted effect answers the action it was started for, never the live invocation: the
   // sequence -1 cannot match any issued record, so a duplicate tap's refusal changes no bookkeeping of
   // the read already in flight and that read's own reply still publishes.
@@ -514,16 +514,21 @@ export function emittedInvocation(part: EmittedPart): string {
     +"  let sameWindow:boolean = relative < 0 || livePeriod === period;\n"
     +"  let unexpired:boolean = !windowed || (liveNow >= now && liveNow < expiresAt && liveTrusted && sameWindow);\n"
     +"  if(!unexpired){return refused_"+part.id+"(state."+prefix+"sequence,argument,\"EXPIRED\",\"Invocation expired\");}\n"
-    +"  return {accepted:true,sequence:state."+prefix+"sequence,argument:argument,ok:ok,value:value,code:code,outcome:outcome,message:message,expires:windowed ? expiresAt : 0};\n"
+    // The admitted reply records the window it was admitted under beside the Session clock period that
+    // window was captured in; an absolute instant or no window records -1. A later reply replaces both
+    // with the window of the invocation it answers, so a Session suspend and resume can retire this
+    // evidence through the expiry transition even while its instant is still ahead.
+    +"  return {accepted:true,sequence:state."+prefix+"sequence,argument:argument,ok:ok,value:value,code:code,outcome:outcome,message:message,expires:windowed ? expiresAt : 0,period:relative >= 0 ? period : -1};\n"
     +"}";
   let reducer: string = "export function complete_"+part.id+"(state:AppState, action:"+part.completion+"):AppState {\n"
     +"  if(!state."+prefix+"pending || action.sequence !== state."+prefix+"sequence || action.argument !== state."+prefix+"argument){return state;}\n"
     +"  if(!action.accepted){return {"+prefix+"pending:false,"+prefix+"valid:false,"+prefix+"code:action.code,"+prefix+"outcome:action.outcome,"+prefix+"status:action.message};}\n"
     +"  if(!("+part.ready+") || action.argument !== "+part.argument+"){return {"+prefix+"pending:false,"+prefix+"valid:false,"+prefix+"status:\"Inputs changed; load again\"};}\n"
-    // The admitted reply records the window it was admitted under, so the result it publishes expires at
-    // that instant and never later. A later reply replaces the deadline of the invocation it answers and
-    // clears the prerequisite the expiry transition set.
-    +"  return {"+prefix+"pending:false,"+prefix+"valid:action.ok,"+prefix+"value:action.value,"+prefix+"code:action.code,"+prefix+"outcome:action.outcome,"+prefix+"status:action.message,"+prefix+"expires:action.expires,"+prefix+"expired:false};\n"
+    // The admitted reply records the window it was admitted under, and the Session clock period that
+    // window was captured in, so the result it publishes expires at that instant and never later, and a
+    // resume starts a period that makes it display-only stale. A later reply replaces the deadline of the
+    // invocation it answers and clears the prerequisite the expiry transition set.
+    +"  return {"+prefix+"pending:false,"+prefix+"valid:action.ok,"+prefix+"value:action.value,"+prefix+"code:action.code,"+prefix+"outcome:action.outcome,"+prefix+"status:action.message,"+prefix+"expires:action.expires,"+prefix+"period:action.period,"+prefix+"expired:false};\n"
     +"}";
   return refused+"\n"+effect+"\n"+reducer;
 }
@@ -678,7 +683,7 @@ export function emittedAttempt(part: EmittedExchange): string {
 export function emittedCurrent(part: EmittedExchange, retire: string): string {
   s.identifier(part.id); s.identifier(part.operation); s.identifier(part.pending); s.identifier(part.sequence); s.nonblank(part.phase); s.nonblank(retire);
   let operation: string = part.operation;
-  return "  if(!invocationCurrent(expireOperations(state, action.at),"+literals.quote(operation)+",action.sequence,"+literals.quote(part.phase)+",action.revision)){\n"
+  return "  if(!invocationCurrent(expireOperations(state, action.at, session.period()),"+literals.quote(operation)+",action.sequence,"+literals.quote(part.phase)+",action.revision)){\n"
     +"    return {"+retire+"};\n"
     +"  }\n";
 }
@@ -719,7 +724,7 @@ export function emittedEffectReply(part: EmittedEffect): string {
 export function emittedEffectCurrent(part: EmittedEffect): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.phase); s.nonblank(part.completion); s.identifier(part.inner); s.nonblank(part.refused); s.nonblank(part.stale); s.identifier(part.reducer);
   let operation: string = literals.quote(part.operation); let refused: string = part.refused; let stale: string = part.stale; let inner: string = "(action.inner as "+part.inner+")";
-  return "  let live: AppState = expireOperations(state, action.at);\n"
+  return "  let live: AppState = expireOperations(state, action.at, session.period());\n"
     // A refusal of a dispatch that was never admitted changes nothing: the attempt it names is not the one
     // the operation record holds, so it retires neither that record nor the attempt in flight.
     +"  if(!action.accepted && action.code === \"NOT_ADMITTED\") { return state; }\n"

@@ -1708,6 +1708,43 @@ if(group==='all'||group==='custom') {
   assert.deepEqual(sent,['host/notes.notify(["ok"])'],'the follow-on operation over a live reply did not dispatch its argument: '+JSON.stringify(sent));
   assert.strictEqual(s().status_forward_op,'ready','the follow-on operation did not settle its admitted reply');
   assert.strictEqual(s().f_note_forwarding,false,'the follow-on operation left its attempt in flight');
+  // A Session suspend and resume start a new clock period: a completed relative window captured in the
+  // earlier period is undecidable while its instant is still ahead. The expiry transition dispatched on
+  // the resume retires it before the next recompute publishes, so the derived value is unready with the
+  // located stale reason and the follow-on operation over it dispatches nothing.
+  app.configure({expiry:{'host/notes/send':{relativeMs:5000}},period:0});
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.send(["Changed"])'],'the windowed written call before the resume dispatched nothing: '+JSON.stringify(sent));
+  assert.strictEqual(s().expires_note_op,1005000,'the windowed written call recorded no window: '+String(s().expires_note_op));
+  assert.strictEqual(s().period_note_op,0,'the windowed written call recorded no Session clock period');
+  assert.strictEqual(s().f_note_echo_ready,true,'the derived value over live provider evidence is not ready');
+  const resumedRevision=s().revision_forward_op;
+  // The host resumed the Session inside the window: the live period moved and the lane still reads an
+  // instant behind the recorded deadline.
+  app.configure({expiry:{'host/notes/send':{relativeMs:5000}},period:1});
+  app.dispatch(must(app.slotBy('Ticker','id','session_expiry','onTick'),'the composition publishes no expiry carrier'),'1004000');
+  assert.strictEqual(s().expired_note_op,true,'a resume inside the window left the relative evidence operational');
+  assert.strictEqual(s().f_note_echo_ready,false,'evidence from another Session period still satisfied a calculation');
+  assert.strictEqual(s().f_note_echo_display,'ok','the resume withdrew the retained display value');
+  assert.ok(String(s().f_note_echo_reason).includes('Expired provider evidence'),'the resumed evidence kept no located stale reason: '+String(s().f_note_echo_reason));
+  assert.strictEqual(s().revision_forward_op,resumedRevision+1,'the resume expiry did not advance the operation over that reply: '+String(resumedRevision)+' -> '+String(s().revision_forward_op));
+  must(app.slotBy('Button','text','Forward','onClick'),'the written section binds no follow-on control');
+  const forwardStatusBefore=s().status_forward_op;
+  app.press('Button','Forward');
+  sent=await app.pump();
+  assert.deepEqual(sent,[],'an operation over evidence from another Session period dispatched a call: '+JSON.stringify(sent));
+  assert.strictEqual(s().status_forward_op,forwardStatusBefore,'an operation over evidence from another Session period recorded an invocation');
+  // An explicit retry after the resume admits a fresh reply in the live period and re-trusts the evidence.
+  app.press('Button','Send');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.send(["Changed"])'],'the explicit retry after the resume dispatched nothing: '+JSON.stringify(sent));
+  assert.strictEqual(s().period_note_op,1,'the retried written call did not capture the live Session period: '+String(s().period_note_op));
+  assert.strictEqual(s().expired_note_op,false,'the retried written call kept the retired prerequisite');
+  assert.strictEqual(s().f_note_echo_ready,true,'a fresh reply after the resume did not re-trust the derived value');
+  app.press('Button','Forward');
+  sent=await app.pump();
+  assert.deepEqual(sent,['host/notes.notify(["ok"])'],'the follow-on operation after the resumed retry did not dispatch its argument: '+JSON.stringify(sent));
   console.log('catalogue custom passed');
 }
 if(group==='all'||group==='live') {

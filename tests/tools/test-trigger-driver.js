@@ -196,8 +196,8 @@ assert.strictEqual(detached[done.queue].length,0,'a detached completion was not 
 // transition. Nothing here writes the authoritative instant itself.
 const clockEnd=composition.operations.filter(entry=>entry&&entry.id===done.operation)[0];
 assert(clockEnd&&typeof clockEnd.module==='string'&&typeof clockEnd.function==='string','the clock-end operation names no provider target');
-function sessionFacts(now,relativeMs){
-  const facts={lifetime:'session-a',epochs:{[clockEnd.module]:1},granted:[clockEnd.module],classification:{[clockEnd.module+'/'+clockEnd.function]:'read'},confirmation:{},origin:'supplied',requestAuthorizes:false,requestTarget:'',clockTrusted:true,period:0,now:now,expiry:relativeMs===null?{}:{[clockEnd.module+'/'+clockEnd.function]:{relativeMs:relativeMs}}};
+function sessionFacts(now,relativeMs,period){
+  const facts={lifetime:'session-a',epochs:{[clockEnd.module]:1},granted:[clockEnd.module],classification:{[clockEnd.module+'/'+clockEnd.function]:'read'},confirmation:{},origin:'supplied',requestAuthorizes:false,requestTarget:'',clockTrusted:true,period:period===undefined?0:period,now:now,expiry:relativeMs===null?{}:{[clockEnd.module+'/'+clockEnd.function]:{relativeMs:relativeMs}}};
   vm.runInContext('configureDealSession('+JSON.stringify(facts)+')',context);
 }
 // One completion raised and admitted by the Session lane alone, at a reading the host published with a
@@ -254,4 +254,24 @@ const settled=version();
 expire(685000);
 assert.strictEqual(checkpointState().expired_done,true,'a later reading re-trusted an expired operation');
 assert.strictEqual(version(),settled,'an expired deadline kept producing business revisions');
+// A Session suspend and resume start a new clock period: the expiry driver dispatches its transition for
+// a recorded relative window carried into another period even while the reading is still behind the
+// deadline, and the compiled transition retires that evidence before the next recompute publishes.
+vm.runInContext('mountWith(null)',context);
+sessionFacts(410000,20000,0);
+press('Reset',411000);
+press('Start',412000);
+pump(473000);
+sessionFacts(474000,20000,0);
+triggers();
+const resumedWindow=checkpointState();
+assert.strictEqual(resumedWindow.expires_done,494000,'the resumed scenario recorded no deadline');
+assert.strictEqual(resumedWindow.period_done,0,'the admitted invocation recorded no Session clock period');
+assert.strictEqual(resumedWindow.expired_done,false,'the admitted invocation started expired');
+const beforeResume=version();
+sessionFacts(490000,20000,1);
+expire(490000);
+const resumed=checkpointState();
+assert.strictEqual(resumed.expired_done,true,'a recorded relative window from another Session period stayed operational');
+assert.notStrictEqual(version(),beforeResume,'the resume expiry committed no business revision');
 console.log('trigger driver: issued carriers reachable, ordered clock-end and entry-added queues with captured data, head-first admission, retention of an unadmitted event, on-work driver dispatch, detached progress and the recorded, independently scheduled expiry transition passed');

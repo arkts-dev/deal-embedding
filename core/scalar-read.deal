@@ -93,6 +93,10 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     // transition commits it.
     built.fields[built.fields.length] = field(prefix+"expires","number","0","authoritative");
     built.fields[built.fields.length] = field(prefix+"expired","boolean","false","authoritative");
+    // The Session clock period the relative window was admitted in, recorded beside its instant. It is
+    // -1 while the result has no relative window, so a Session suspend and resume retires this evidence
+    // through the expiry transition instead of leaving it operational until its instant.
+    built.fields[built.fields.length] = field(prefix+"period","number","-1","authoritative");
     built.deadlines[built.deadlines.length] = {expires:"f_parts_"+prefix+"expires",expired:"f_parts_"+prefix+"expired"};
     built.fields[built.fields.length] = field(candidate.need,"number","null","derived");
     built.fields[built.fields.length] = field(prefix+"text","string","null","derived");
@@ -101,7 +105,7 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     // of the invocation it answers, which is what the reducer correlates. The captured epoch and Session
     // lifetime stay in the effect's own scope and are re-read from the host before the reply is admitted,
     // so no permission or lifetime token enters a declared field, an action payload or saved state.
-    built.declarations = built.declarations+"import * as provider_"+id+" from "+literals.quote(candidate.module)+"; import * as session from \"embedding/session\"; export class "+start+" {sequence:number;} export class "+completion+" {accepted:boolean;sequence:number;argument:number;ok:boolean;value:number;code:string;outcome:string;message:string;expires:number;}";
+    built.declarations = built.declarations+"import * as provider_"+id+" from "+literals.quote(candidate.module)+"; import * as session from \"embedding/session\"; export class "+start+" {sequence:number;} export class "+completion+" {accepted:boolean;sequence:number;argument:number;ok:boolean;value:number;code:string;outcome:string;message:string;expires:number;period:number;}";
     built.updates[built.updates.length] = {action:start,function:"start_"+id};
     built.updates[built.updates.length] = {action:completion,function:"complete_"+id};
     built.effects[built.effects.length] = {action:start,function:"read_"+id};
@@ -122,7 +126,7 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     for (let item of built.fields) { resources[resources.length] = "f_parts_"+item.name; }
     for (let input of plan.inputs) { resources[resources.length] = "f_parts_"+input.id; }
     dependencies = execution.dependencySet(id,dependencies,resources,true);
-    built.computations[built.computations.length] = {instance:"parts",field:candidate.need,value:"state."+prefix+"value",ready:"state."+prefix+"valid && state."+prefix+"argument === "+argument,reason:"\"Load the current input explicitly\"",dependencies:dependencies,expiry:[{expires:"f_parts_"+prefix+"expires",expired:"f_parts_"+prefix+"expired"}]};
+    built.computations[built.computations.length] = {instance:"parts",field:candidate.need,value:"state."+prefix+"value",ready:"state."+prefix+"valid && state."+prefix+"argument === "+argument,reason:"\"Load the current input explicitly\"",dependencies:dependencies,expiry:[{expires:"f_parts_"+prefix+"expires",expired:"f_parts_"+prefix+"expired",period:"f_parts_"+prefix+"period"}]};
     // The read's own status text states expired evidence instead of the message the reply carried, so the
     // retained result is labelled stale where it is shown and nowhere reported as current.
     built.helpers = built.helpers+"export function notice_"+id+"(state:AppState):string {if (state."+prefix+"expired) {return \"Provider evidence expired; load again\";} return state."+prefix+"status;}";
