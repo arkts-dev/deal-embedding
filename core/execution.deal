@@ -496,7 +496,11 @@ export function emittedInvocation(part: EmittedPart): string {
 
     +"  let value:number = 0; let ok:boolean = true; let code:string = \"\"; let outcome:string = \"success\"; let message:string = \"Loaded\";\n"
     +"  try { value = await provider_"+part.id+"."+part.functionName+callArguments+"; }\n"
-    +"  catch(unknownError){ let error:Error = unknownError as Error; ok = false; outcome = \"failure\"; code = error.name; message = error.message; value = 0; }\n"
+    // A provider exception is the typed failure the transport decided, so the completion records that
+    // failure's own outcome instead of deciding a definite failure here: an external mutation whose
+    // transport failed after the call left the lane is `unknown`, and the operation it answers settles
+    // stale with no replay, while a definite refusal or a provider's own answer stays `failure`.
+    +"  catch(unknownError){ let error:Error = unknownError as Error; ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message; value = 0; }\n"
     +"  if(ok && (!Number.isFinite(value) || value < "+s.encode(part.minimum)+" || value > "+s.encode(part.maximum)+")){ ok = false; outcome = \"failure\"; code = \"BAD_RESPONSE\"; message = \"Invalid provider result\"; value = 0; }\n"
     +"  let liveEpoch:number = session.epoch("+literals.quote(part.moduleName)+");\n"
     +"  let liveLifetime:string = session.lifetime();\n"

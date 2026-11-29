@@ -332,6 +332,22 @@ globalThis.configureDealCapabilities = function(contracts) {
   }
   dealHostContracts = Object.freeze(modules);
 };
+// The private mechanism field of one thrown provider failure: the outcome the capability transport
+// decided for the call it answered. It belongs to the typed failure the emitted catch binds, never to
+// the error's public code and message, so compiled source reads it through the declared Session fact
+// below and a failure that states no outcome stays a definite failure.
+const failureOutcomeField = 'providerFailureOutcome';
+// One refused or lost provider call as the DEAL error compiled source catches: the provider's own code
+// and message, and the transport's decided outcome on the private field. A refusal this binding made
+// before sending and a provider's own answer carry no outcome and are definite failures; only an
+// external mutation whose transport failed after the call left the lane is `unknown`, and that one must
+// never settle as a definite failure a retry could replay.
+function typedProviderFailure(rt, error) {
+  const translated = rt.errorValue(error && error.code || 'BAD_RESPONSE', error && error.message || 'Capability failed');
+  const outcome = error !== null && typeof error === 'object' ? error.outcome : undefined;
+  if (outcome === 'unknown' || outcome === 'failure') Object.defineProperty(translated, failureOutcomeField, {value: outcome, writable: false, enumerable: false, configurable: true});
+  return translated;
+}
 // The live Session facts compiled admission re-reads before a send and before a reply. The host
 // configures them; the isolate never invents one. An unconfigured host answers the fail-closed
 // default, so an unclassified or ungranted call admits nothing instead of running on a placeholder.
@@ -467,7 +483,12 @@ const dealSession = Object.freeze({
   period: () => dealSessionFacts.period,
   now: () => dealSessionFacts.now,
   relativeMs: (module, functionName) => sessionExpiry(module, functionName).relativeMs,
-  absolute: (module, functionName) => sessionExpiry(module, functionName).absolute
+  absolute: (module, functionName) => sessionExpiry(module, functionName).absolute,
+  // The outcome the transport decided for the provider call that raised `thrown`: `unknown` when an
+  // external mutation may already have been applied and the call is never replayed, `failure` for a
+  // definite refusal or the provider's own answer. Anything else is a definite failure, so compiled
+  // source can never read an absent classification as uncertainty.
+  failureOutcome: thrown => thrown !== null && typeof thrown === 'object' && thrown[failureOutcomeField] === 'unknown' ? 'unknown' : 'failure'
 });
 globalThis.dealLoad = function(factories, entryId, appModule = null) {
   const cache = Object.create(null);
@@ -597,7 +618,7 @@ globalThis.dealLoad = function(factories, entryId, appModule = null) {
             if (args.length !== fn.parameters.length) throw Error('Invalid capability arity');
             return convert(fn.result, await dealCapabilities.request(hostId, fn.name, args.map((value, i) => encode(fn.parameters[i].type, value))));
           }
-          catch (error) { throw load('deal/runtime.js').errorValue(error.code || 'BAD_RESPONSE', error.message || 'Capability failed'); }
+          catch (error) { throw typedProviderFailure(load('deal/runtime.js'), error); }
         };
         cache[hostId] = {exports: Object.freeze(exports)};
       }

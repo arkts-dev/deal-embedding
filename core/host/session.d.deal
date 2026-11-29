@@ -25,3 +25,10 @@ export function period(): number;
 export function now(): number;
 export function relativeMs(module: string, functionName: string): number;
 export function absolute(module: string, functionName: string): number;
+// The outcome the host transport decided for the provider call that raised `thrown`: `unknown` when an
+// external mutation may already have been applied and must never be replayed, `failure` for a definite
+// refusal made before the call left the lane or for the provider's own answer. The classification
+// travels on the private field of the typed failure, so a completion records what the transport decided
+// instead of deciding a definite failure the view would offer a replay for; a value that states no
+// outcome is a failure, never uncertainty.
+export function failureOutcome(thrown: unknown): string;
