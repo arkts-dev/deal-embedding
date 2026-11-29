@@ -8,8 +8,9 @@ transport failed after the call left the lane is unknown. The decision is one pr
 `android/src/capabilities/ProviderFailure.kt`, which both transport legs use: this item compiles and executes it
 with its fixture, then pins the Android-only call sites - the provider process' Binder service, the provider
 queue that runs its handlers off the UI thread and the consuming registry - from production source, including
-the configured bound, the custom codes, the long messages, the uncertain mutation, the correlation guard and
-the observation that keeps the outcome.
+the configured bound, the custom codes, the long messages, the uncertain mutation, the correlation guard,
+the observation that keeps the outcome and every emitted completion that records it instead of deciding a
+definite failure of its own.
 
 It needs Kotlin (``KOTLIN_HOME``, default ``/snap/kotlin/current``), a JDK ``java`` and the shared
 checksum-pinned ``org.json`` jar.
@@ -169,6 +170,44 @@ class ProviderFailureTest(unittest.TestCase):
         for relative in (SERVICE, DISPATCH, REGISTRY, FAILURE):
             self.assertEqual(0, flat(relative).count('take(200)'),
                              'no transport site may decide a failure width of its own: ' + relative)
+
+
+class EmittedCompletionTest(unittest.TestCase):
+    """The transport's decided outcome survives into every emitted provider completion.
+
+    A completion that rebuilds `failure` from the caught error throws away the only evidence that a mutation
+    may already have been applied: the operation settles as a definite failure and the retry it offers
+    replays an external write. The private mechanism field carries the decision through the thrown typed
+    failure, and the emitted catch records it instead of deciding one of its own.
+    """
+
+    def test_the_typed_failure_carries_the_transport_outcome(self):
+        binding = flat('android/assets/embedding/bindings/sandbox.js')
+        for expected, message in [
+            ("Object.defineProperty(translated, failureOutcomeField, {value: outcome, writable: false, enumerable: false, configurable: true})",
+             'the typed failure compiled source catches carries the transport outcome on its private field'),
+            ("failureOutcome: thrown =>", 'the Session facts expose the outcome the transport decided'),
+            ("thrown[failureOutcomeField] === 'unknown' ? 'unknown' : 'failure'",
+             'only a transport-decided unknown is uncertainty; an unclassified failure stays definite'),
+            ("throw typedProviderFailure(load('deal/runtime.js'), error)",
+             'a provider failure is thrown as the typed failure that keeps its outcome'),
+        ]:
+            matched, description = expect(binding, expected, message)
+            self.assertTrue(matched, description)
+        matched, description = expect(flat('core/host/session.d.deal'),
+                                      'export function failureOutcome(thrown: unknown): string;',
+                                      'the emitted source reads the outcome through a declared Session fact')
+        self.assertTrue(matched, description)
+
+    def test_every_emitted_provider_completion_records_it(self):
+        execution = flat('core/execution.deal')
+        matched, description = expect(execution,
+                                      'ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message; value = 0;',
+                                      'the emitted part completion records the outcome the transport decided')
+        self.assertTrue(matched, description)
+        catalogue = flat('core/catalogue.deal')
+        self.assertEqual(catalogue.count(''.join('ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message;'.split())), 2,
+                         'both catalogue provider completions record the outcome the transport decided')
 
 
 if __name__ == '__main__':

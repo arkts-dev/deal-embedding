@@ -217,6 +217,10 @@ function open(mode,source,capabilities){
   async function pump(){
     const answered=[]; let idle=0;
     const failing=runtime.failNext===true; runtime.failNext=false;
+    // A failed call is the typed terminal reply the consuming registry publishes: the provider's own code
+    // and message, and the outcome the transport decided. A refusal or a provider's answer is definite; a
+    // mutation whose transport failed after the call left is `unknown`.
+    const failureOutcome=runtime.failOutcome==='unknown'?'unknown':'failure'; runtime.failOutcome=null;
     for(let turn=0;turn<60;turn++){
       await new Promise(resolve=>setImmediate(resolve));
       const requests=JSON.parse(vm.runInContext('dealCapabilities.take()',runtime));
@@ -225,7 +229,7 @@ function open(mode,source,capabilities){
       if(requests.length>0){
         idle=0;
         runtime.replies=requests.map(request=>{answered.push(request.module+'.'+request.function+'('+JSON.stringify(request.args)+')');calls.push(request.module+'.'+request.function+'('+JSON.stringify(request.args)+')');
-          if(failing)return {id:request.id,ok:false,error:{code:'PROVIDER_REFUSED',message:'refused'}};
+          if(failing)return {id:request.id,ok:false,error:{code:'PROVIDER_REFUSED',message:'refused',outcome:failureOutcome}};
           // A descriptor workflow replies with the frozen contract's declared result kind: a text result is
           // displayed literally and a numeric one as validated JSON.
           let value=null;
@@ -278,7 +282,7 @@ function open(mode,source,capabilities){
   }
   // The composed app module's own snapshot comparison, exactly the helper the emitted admission calls.
   function sameSnapshot(left,right){return vm.runInContext('dealApp.sameSnapshot.$f('+JSON.stringify(left)+','+JSON.stringify(right)+')',runtime);}
-  return {sameSnapshot,raw:()=>{const env=JSON.parse(vm.runInContext('dealUi.checkpoint()',runtime));return JSON.stringify({keys:Object.keys(env),digest:env.schemaDigest,current:vm.runInContext('entry.bridgeSchemaDigest.$f()',runtime),hasValue:Object.hasOwn(env,'value')});},checkpointed:()=>vm.runInContext('dealUi.checkpoint()',runtime),fault:()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).fault,state,restore,persistedKeys,tree,slot,slotBy,slotsBy,hasText,charts,display,calls,probed,pump,press,pressAt,configure,probe:value=>Object.assign(probe,value),clock:now=>vm.runInContext('globalThis.__now = '+JSON.stringify(now)+'; Date.now = () => globalThis.__now;',runtime),failNext:value=>{runtime.failNext=value===true;},dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('dealUi.dispatch(handle,payload)',runtime);},drivers,driver:need=>drivers.find(item=>item.need===need),clockPump,pressClock,persisted,setFrameVisibility:(visible,monotone)=>vm.runInContext('setFrameVisibility('+(visible===true)+(monotone===undefined?'':','+monotone)+')',runtime),reopen:persisted=>vm.runInContext('mount('+JSON.stringify(persisted===undefined?null:persisted)+')',runtime),files,manifest:JSON.parse(fs.readFileSync(path.join(emitted,'admission.json'),'utf8')),composition:source.metadata||{}};
+  return {sameSnapshot,raw:()=>{const env=JSON.parse(vm.runInContext('dealUi.checkpoint()',runtime));return JSON.stringify({keys:Object.keys(env),digest:env.schemaDigest,current:vm.runInContext('entry.bridgeSchemaDigest.$f()',runtime),hasValue:Object.hasOwn(env,'value')});},checkpointed:()=>vm.runInContext('dealUi.checkpoint()',runtime),fault:()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).fault,state,restore,persistedKeys,tree,slot,slotBy,slotsBy,hasText,charts,display,calls,probed,pump,press,pressAt,configure,probe:value=>Object.assign(probe,value),clock:now=>vm.runInContext('globalThis.__now = '+JSON.stringify(now)+'; Date.now = () => globalThis.__now;',runtime),failNext:value=>{runtime.failNext=value===true;runtime.failOutcome=null;},failUndecided:()=>{runtime.failNext=true;runtime.failOutcome='unknown';},dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('dealUi.dispatch(handle,payload)',runtime);},drivers,driver:need=>drivers.find(item=>item.need===need),clockPump,pressClock,persisted,setFrameVisibility:(visible,monotone)=>vm.runInContext('setFrameVisibility('+(visible===true)+(monotone===undefined?'':','+monotone)+')',runtime),reopen:persisted=>vm.runInContext('mount('+JSON.stringify(persisted===undefined?null:persisted)+')',runtime),files,manifest:JSON.parse(fs.readFileSync(path.join(emitted,'admission.json'),'utf8')),composition:source.metadata||{}};
 }
 function must(handle,message){assert.ok(Number.isInteger(handle),message);return handle;}
 // ---- the public-probe transport policy ---------------------------------------------------------
@@ -1246,6 +1250,27 @@ if(group==='all'||group==='calendar') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/calendar.create([])'],'the retry after a failure dispatched the issued operation');
   assert.strictEqual(s().f_section_trip_trip_outcome,'success','an explicit retry recovers the success result');
+  // An external mutation whose transport failed after the call had left the lane is undecidable, not a
+  // definite failure: the completion records the outcome the transport itself decided, so the operation
+  // settles stale with the result it already published, the attempt is retired, and nothing is replayed.
+  // A retry stays an explicit operator action, never a consequence of this completion.
+  const undecided=open('calendar',wired,calendarContracts),u=()=>undecided.state();
+  undecided.configure({classification:{'host/calendar/create':'mutating','host/navigation/open':'read'},confirmation:{'host/calendar/create#[]':'approved'}});
+  undecided.pressAt('Button','accessibilityLabel','Pill',1);
+  assert.deepEqual(await undecided.pump(),['host/calendar.create([])'],'the first scheduling mutation dispatched the issued operation');
+  assert.strictEqual(u().f_section_remind_schedule_outcome,'success','the first scheduling reply is classified');
+  assert.deepEqual(u().f_section_remind_scheduled_keys,['pill'],'the first scheduling reply records its row');
+  const undecidedCalls=undecided.calls.length;
+  undecided.failUndecided();
+  undecided.pressAt('Button','accessibilityLabel','Appointment',1);
+  assert.deepEqual(await undecided.pump(),['host/calendar.create([])'],'the undecidable mutation dispatched the issued operation');
+  assert.strictEqual(undecided.calls.length,undecidedCalls+1,'an undecidable mutation was replayed after its completion');
+  assert.strictEqual(u().f_section_remind_schedule_outcome,'unknown','an undecidable mutation was recorded as a definite failure');
+  assert.strictEqual(u().f_section_remind_schedule_code,'PROVIDER_REFUSED','an undecidable mutation lost the provider error code');
+  assert.strictEqual(u().f_section_remind_schedule_pending,false,'an undecidable mutation left its attempt in flight');
+  assert.strictEqual(u().status_calendar_op,'stale','an undecidable mutation settled its operation outside the stale classification');
+  assert.strictEqual(u().f_section_remind_scheduled_display,1,'an undecidable mutation published a schedule it never observed');
+  assert.deepEqual(u().f_section_remind_scheduled_keys,['pill'],'an undecidable mutation recorded a row it never scheduled');
   // The host classification decides mutation authority on this same main lane, not only on the descriptor
   // panel: the same issued calendar call without a confirmation dispatches nothing, the approved argument
   // snapshot dispatches once, and a host denial is final.
