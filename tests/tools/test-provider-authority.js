@@ -91,6 +91,10 @@ function open(emitted, facts) {
   const tree = () => JSON.parse(vm.runInContext('session.snapshot()', runtime)).tree;
   function props(node) { return Object.fromEntries(node.props.map(prop => [prop.name, prop])); }
   function find(node, match) { const found = match(node); if (found !== undefined) return found; for (const child of node.children || []) { const nested = find(child, match); if (nested !== undefined) return nested; } return undefined; }
+  // The emitted numeric draft field: its label, its committed buffer and the edit action it dispatches.
+  function draftField() { return find(tree(), node => { if (node.component.split('.').pop() !== 'TextField') return undefined; const all = props(node); return all.label !== undefined && all.label.stringValue === 'Value' ? { slot: all.onChange.actionSlot, value: all.value.stringValue } : undefined; }); }
+  // Every text the mounted tree shows, so a retained result is read where the user sees it.
+  function shownTexts() { const found = []; (function visit(node) { if (node.component.split('.').pop() === 'Text') { const all = props(node); if (all.text !== undefined) found.push(all.text.stringValue); } for (const child of node.children || []) visit(child); })(tree()); return found; }
   function loadButton() { return find(tree(), node => { if (node.component.split('.').pop() !== 'Button') return undefined; const all = props(node); return all.text !== undefined && all.text.stringValue === 'Load Rate' ? { slot: all.onClick.actionSlot, value: all.value.numberValue } : undefined; }); }
   const requests = () => JSON.parse(vm.runInContext('dealCapabilities.take()', runtime));
   const deliver = reply => { runtime.reply = reply; vm.runInContext('dealCapabilities.deliver([reply])', runtime); };
@@ -100,13 +104,20 @@ function open(emitted, facts) {
   const expire = at => { const slot = expirySlot(); assert.ok(Number.isInteger(slot) && slot >= 0, 'the emitted pair binds no expiry carrier'); vm.runInContext('session.dispatch(' + slot + ',' + JSON.stringify(String(at)) + ')', runtime); };
   // One cold reopen of the live record through the compiled pair's own bridge roles.
   const reopen = () => JSON.parse(vm.runInContext(`(() => { const live = liveState(); const again = appEntry.bridgeRestoredState.$f(appEntry.bridgePersistedState.$f(live)); return JSON.stringify({deadline: again.${scalar('expires')}, expired: again.${scalar('expired')}, value: again.${scalar('value')}, valid: again.${scalar('valid')}, ready: again.f_parts_rate_ready, reason: again.f_parts_rate_reason, display: again.f_parts_rate_display}); })()`, runtime));
-  return { state, tree, loadButton, requests, deliver, configure, expire, reopen, runtime };
+  return { state, tree, loadButton, draftField, shownTexts, requests, deliver, configure, expire, reopen, runtime };
 }
 async function dispatch(app, payload = null) {
   const button = app.loadButton();
   assert.ok(button && Number.isInteger(button.slot), 'the emitted pair binds its Load button');
   app.runtime.payload = payload;
   vm.runInContext('session.dispatch(' + button.slot + ',' + JSON.stringify(payload === null ? String(button.value) : payload) + ')', app.runtime);
+}
+/** Type one buffer into the emitted numeric draft field, exactly as the shipped TextField reports it. */
+async function typeDraft(app, text) {
+  const field = app.draftField();
+  assert.ok(field && Number.isInteger(field.slot), 'the emitted pair binds its numeric draft field');
+  app.runtime.payload = text;
+  vm.runInContext('session.dispatch(' + field.slot + ',' + JSON.stringify(text) + ')', app.runtime);
 }
 /** Settle the provider request this dispatch issued, after an optional intervention on live facts. */
 async function settle(app, value) {
@@ -175,6 +186,48 @@ const scalar = name => 'f_parts_scalar_0_' + name;
   current = duplicate.state();
   assert.equal(current[scalar('valid')], true, 'a duplicate pending tap dropped the in-flight reply');
   assert.equal(current[scalar('value')], 42, 'a duplicate pending tap changed the published value');
+
+  // An equivalent spelling of the validated value is not an input change: the read keeps the invocation
+  // it admitted and every retained result. Typed while the reply is in flight, the same invocation still
+  // correlates with its completion; typed after it settled, the result stays ready and displayed.
+  const respelled = open(emitted, grantedFacts());
+  await dispatch(respelled);
+  await tick();
+  const respelledFlight = respelled.requests();
+  assert.equal(respelledFlight.length, 1, 'the admitted read did not reach the provider');
+  const admittedSequence = respelled.loadButton().value;
+  // The Session refuses a state read while work is in flight, so the live sequence is read from the
+  // emitted Load payload itself: it binds the read's authoritative sequence.
+  await typeDraft(respelled, '1.0');
+  assert.strictEqual(respelled.loadButton().value, admittedSequence, 'an equivalent draft spelling replaced the invocation in flight');
+  assert.strictEqual(respelled.draftField().value, '1.0', 'an equivalent draft spelling did not stay in the buffer');
+  respelled.deliver({ id: respelledFlight[0].id, ok: true, value: 42 });
+  for (let turn = 0; turn < 200; turn++) await tick();
+  let respelledState = respelled.state();
+  assert.strictEqual(respelledState[scalar('sequence')], admittedSequence, 'an equivalent draft spelling replaced the admitted invocation');
+  assert.strictEqual(respelledState[scalar('valid')], true, 'an equivalent draft spelling discarded the reply in flight');
+  assert.strictEqual(respelledState[scalar('value')], 42, 'an equivalent draft spelling dropped the published value');
+  assert.strictEqual(respelledState.f_parts_value, 1, 'an equivalent draft spelling changed the parsed value');
+  assert.strictEqual(respelledState.f_parts_rate_ready, true, 'an equivalent draft spelling left the settled result unready');
+  assert.strictEqual(respelledState.f_parts_rate, 42, 'an equivalent draft spelling lost the settled derived value');
+  assert.strictEqual(respelledState.f_parts_scalar_0_text_display, 'Rate: 42 EUR', 'an equivalent draft spelling lost the displayed result');
+  assert.ok(respelled.shownTexts().includes('Rate: 42 EUR'), 'the mounted tree stopped showing the settled result after an equivalent draft spelling');
+  // Typed after the result settled, another equivalent spelling (sign and trailing zeros) changes nothing.
+  await typeDraft(respelled, '+1.000');
+  respelledState = respelled.state();
+  assert.strictEqual(respelledState[scalar('sequence')], admittedSequence, 'a settled result lost its invocation to an equivalent draft spelling');
+  assert.strictEqual(respelledState[scalar('valid')], true, 'a settled result stopped being current after an equivalent draft spelling');
+  assert.strictEqual(respelledState.f_parts_rate_ready, true, 'a settled result became unready after an equivalent draft spelling');
+  assert.strictEqual(respelledState.f_parts_rate_display, 42, 'a settled result lost its displayed value after an equivalent draft spelling');
+  assert.ok(respelled.shownTexts().includes('Rate: 42 EUR'), 'the mounted tree stopped showing the settled result after a second equivalent draft spelling');
+  assert.equal(respelled.requests().length, 0, 'an equivalent draft spelling issued a second provider call');
+  // A changed validated value is the edit the rule does invalidate: the read becomes stale and unready.
+  await typeDraft(respelled, '2');
+  respelledState = respelled.state();
+  assert.strictEqual(respelledState[scalar('code')], 'STALE', 'a changed validated value did not invalidate its read');
+  assert.strictEqual(respelledState[scalar('valid')], false, 'a changed validated value kept the retained result current');
+  assert.strictEqual(respelledState.f_parts_rate_ready, false, 'a changed validated value left the result ready');
+  assert.strictEqual(respelledState.f_parts_value, 2, 'the changed validated value did not commit');
 
   // An ungranted module makes no call and records a typed denial: the value it never read stays out.
   // The host publishes no epoch for a module it does not grant, so an admission that inspected the
