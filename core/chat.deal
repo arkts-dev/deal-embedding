@@ -3,14 +3,27 @@ import * as s from "./construction-schema";
 
 // Chat retains the first five visible needs with their hidden dependencies, removes orphan dependents
 // to a fixpoint and discloses every omission as missing (docs/spec-v0.8.md:291;
-// generation-recovery-and-source-editing "Chat construction → Visible and hidden needs"). A need is
+// generation-recovery-and-source-editing "Chat construction → Visible and hidden needs"). An omission
+// keeps its slot at status missing, its composition notice and its coverage row under the reason that
+// removed it, emits no instance and is never reported covered. A need is
 // visible when it presents its own behavior and hidden when it presents none: an action raised by
 // another need's clock, entries or selected row, or a need other needs only read. A hidden need
 // supplies a value to a retained behavior, consumes no chat place and travels with that behavior. The
 // visibility of a need is decided from the plan's declared type and its issued trigger, never from a
 // label or from the fact that another need reads it, and the projection is a plan-level decision made
 // once before construction, so every later stage reads the retained plan.
-export class Projection { plan: plans.Plan; omitted: string[]; }
+// One omitted need with the located reason the projection removed it for. The omission carries the plan
+// need itself so the slot reservation, the notice and the coverage ledger all describe the behavior the
+// chat dropped instead of merely naming its identity.
+export class Omission { id: string; need: plans.Need; reason: string; }
+export class Projection { plan: plans.Plan; omitted: Omission[]; }
+// The retained set of the projection and the orphan dependents its fixpoint removed from it.
+class Closure { needs: plans.Need[]; orphans: string[]; }
+// The located reason of each omission. The projection owns both spellings so the slot, the notice and the
+// coverage ledger disclose one reason instead of three paraphrases
+// (generation-recovery-and-source-editing "Chat construction").
+export function retentionReason(): string { return "chat retains the first five visible needs"; }
+export function orphanReason(): string { return "orphan dependent"; }
 function feeder(plan: plans.Plan, id: string): boolean {
   for (let need of plan.needs) { if (!(need.id === id) && s.contains(need.reads,id)) { return true; } }
   return false;
@@ -41,7 +54,7 @@ function present(needs: plans.Need[], id: string): boolean { for (let need of ne
 function planned(plan: plans.Plan, id: string): boolean { return present(plan.needs,id); }
 // Every hidden dependency of a retained need is retained with it, transitively: the projection never
 // leaves a retained behavior reading a removed source.
-function close(plan: plans.Plan, kept: plans.Need[]): plans.Need[] {
+function close(plan: plans.Plan, kept: plans.Need[]): Closure {
   let pending: string[] = [];
   for (let need of kept) { for (let read of need.reads) { pending[pending.length] = read; } }
   let cursor: number = 0;
@@ -54,8 +67,10 @@ function close(plan: plans.Plan, kept: plans.Need[]): plans.Need[] {
     } }
   }
   // A retained set never keeps a dependent whose source the chat dropped. The closure above already
-  // retains every read of a retained need, so this fixpoint is the invariant's own guard: it fires only
-  // for a plan whose reads could not be closed (plan decode rejects unresolved or cyclic reads).
+  // retains every read of a retained need, so this fixpoint fires for a retained need that reads a
+  // visible behavior the five-place rule cut (plan decode rejects unresolved or cyclic reads). Every
+  // need it removes is an orphan dependent, recorded here with the reason the disclosure names.
+  let orphans: string[] = [];
   let changed: boolean = true;
   while (changed) {
     changed = false;
@@ -65,14 +80,14 @@ function close(plan: plans.Plan, kept: plans.Need[]): plans.Need[] {
       // Only a read that names another plan need can orphan this one: an input or constant read is a
       // disclosed source, not a dropped behavior.
       for (let read of need.reads) { if (planned(plan,read) && !present(kept,read)) { orphan = true; } }
-      if (orphan) { changed = true; } else { next[next.length] = need; }
+      if (orphan) { changed = true; orphans[orphans.length] = need.id; } else { next[next.length] = need; }
     }
     kept = next;
   }
   // Plan order is preserved in the projected plan: the retained set is a filter, never a reordering.
   let ordered: plans.Need[] = [];
   for (let need of plan.needs) { if (present(kept,need.id)) { ordered[ordered.length] = need; } }
-  return ordered;
+  return {needs:ordered,orphans:orphans};
 }
 export function project(plan: plans.Plan, target: string): Projection {
   // Only a chat target is projected; a screen or card target keeps its complete plan.
@@ -82,9 +97,18 @@ export function project(plan: plans.Plan, target: string): Projection {
   let kept: plans.Need[] = [];
   let index: number = 0;
   while (index < visible.length && index < 5) { kept[kept.length] = visible[index]; index = index+1; }
-  kept = close(plan,kept);
-  let omitted: string[] = [];
-  for (let need of plan.needs) { if (!present(kept,need.id)) { omitted[omitted.length] = need.id; } }
+  let closed: Closure = close(plan,kept);
+  kept = closed.needs;
+  // Every need the projected plan does not carry is disclosed with the rule that removed it: the orphan
+  // fixpoint's removal, or the five-place cut that keeps only the first five visible needs with their
+  // hidden dependencies. Both retain the need itself, so the omission can issue its slot, its notice and
+  // its ledger row even though the projected plan no longer names it.
+  let omitted: Omission[] = [];
+  for (let need of plan.needs) { if (!present(kept,need.id)) {
+    let reason: string = retentionReason();
+    if (s.contains(closed.orphans,need.id)) { reason = orphanReason(); }
+    omitted[omitted.length] = {id:need.id,need:need,reason:reason};
+  } }
   // A requirement names only planned behaviors, so the projected plan carries the requirement's own
   // needs filtered to the retained set: a projected plan that named an omitted need would violate the
   // plan invariant `plans.decode` enforces and would report the projection's own decision as a lost
@@ -98,8 +122,9 @@ export function project(plan: plans.Plan, target: string): Projection {
   return {plan:{title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:requirements,needs:kept,questions:plan.questions},omitted:omitted};
 }
 // The one disclosure sentence for a need the chat projection omitted: the projection owns the rule and
-// every emitting route renders this text, so the disclosure cannot drift between them.
-export function omission(need: string): string { return need+": missing — Chat retains the first five visible needs"; }
+// every emitting route renders this text, so neither the disclosure nor its located reason can drift
+// between the composition notices, the slot and the coverage ledger.
+export function omission(omitted: Omission): string { return omitted.id+": missing — "+omitted.reason; }
 // A whole custom chat is compact, headerless and at most two sections (docs/spec-v0.8.md:291). The
 // compiler-parsed view facts are inspected before emission: a header anywhere in the draft or a third
 // section under its root container is a source constraint the writer can repair, never a silent layout

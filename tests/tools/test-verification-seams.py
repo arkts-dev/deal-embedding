@@ -94,7 +94,7 @@ SEAMS = [
     # unrelated assertion. The command names that one mode: the unbounded matrix of the packaged entry
     # would otherwise let the control's own bound, not the broken rule, decide the outcome.
     {'id': 'attempts', 'family': 'checking-admission', 'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'custom-writing.deal:462:',
+     'after': 'custom-writing.deal:463:',
      'match': r'\$s\d+ = \(\$rt\.numOf\(\$[sg]\d+\) \+ \$rt\.numOf\(\$[sg]\d+\)\);',
      'mutate': (' + ', ' * '),
      'expect': 'candidate checks are counted as attempts',
@@ -164,7 +164,7 @@ SEAMS = [
     # The statement is anchored by the compiler's own attribution, like the fresh-draft control above.
     {'id': 'chat-edited-shape', 'family': 'chat-construction',
      'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'generation/src/custom-writing.deal:439:15',
+     'after': 'generation/src/custom-writing.deal:440:15',
      'match': r'\$s\d+ = \(\$s\d+ !== \$s\d+\);',
      'mutate': (' !== ', ' === '),
      'expect': 'a chat header reached the accepted source',

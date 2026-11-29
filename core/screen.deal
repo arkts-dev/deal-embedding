@@ -181,6 +181,13 @@ export function reserve(plan: plans.Plan, target: string): Screen {
   } }
   return {title:plan.title,target:target,layout:{kind:"stack",positions:[]},slots:slots,instances:[]};
 }
+// The slot of a need the chat projection omitted: the projected plan no longer carries the need, so the
+// reservation above never issues its slot. It is kept at status missing with the projection's located
+// reason and no instance, so the composition discloses why the behavior is absent and no later stage can
+// fill it (generation-recovery-and-source-editing "Chat construction").
+export function omit(screen: Screen, need: plans.Need, reason: string): void {
+  screen.slots[screen.slots.length] = {id:need.id,need:need.id,reads:need.reads,writes:[],provider:false,allowedKinds:[],valueType:publishedType(need),status:"missing",instance:null,reason:reason};
+}
 // The need-fixed value type of a slot output. A need without a published value issues none.
 // The value type one slot publishes for its need. Assembly and the custom writer both ask this one
 // rule, so a new need kind or figure format is never mapped twice with different results.

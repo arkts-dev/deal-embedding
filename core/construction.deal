@@ -402,7 +402,7 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
   }
   return {bindings:result,reasons:reasons};
 }
-export async function run(input: writing.Input, context: selecting.Context, plan: plans.Plan, registry: bindings.Registry, lookupSession: lookup.Session, omitted: string[]): Promise<Result> {
+export async function run(input: writing.Input, context: selecting.Context, plan: plans.Plan, registry: bindings.Registry, lookupSession: lookup.Session, omitted: chat.Omission[]): Promise<Result> {
   // Request-quote evidence for every content and action need, decided once before any stage implements
   // one: the rejected needs issue no binding, section, part or written source, and the needs with no
   // quote stay unchecked rather than covered (docs/spec-v0.8.md:283).
@@ -471,6 +471,12 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let rejectedIds: string[] = [];
   for (let entry of quotePass.rejected) { rejectedIds[rejectedIds.length] = entry.need; }
   let composition: screens.Composition = {screen:screens.reserve(plan,input.target),bindings:{},actions:{},connections:[]};
+  let omittedIds: string[] = [];
+  // Every need the chat projection omitted keeps its slot at status missing with the projection's
+  // located reason and no instance. The projected plan no longer carries the need, so the reservation
+  // above issued no slot for it; the omission issues its own, and the decision that the chat keeps only
+  // these behaviors is never revisited by a later stage.
+  for (let entry of omitted) { screens.omit(composition.screen,entry.need,entry.reason); omittedIds[omittedIds.length] = entry.id; }
   events.apply(composition.screen,settlement);
   // A need whose part could not be issued keeps its slot with the located reason the definition stage
   // recorded, so a refused figure type or formula is reported against its need instead of a generic
@@ -660,7 +666,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // its default or was abandoned is disclosed on its need. Both notices join the composition before
   // admission, coverage and the gap writer, so the accepted experience carries the disclosure whether
   // the ordinary composition ships as it stands or the writer replaces one of its needs.
-  for (let id of omitted) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_chat_"+id,chat.omission(id)); }
+  for (let entry of omitted) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_chat_"+entry.id,chat.omission(entry)); }
   for (let body of bodyNotices) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_body_"+body.need,body.need+": body "+body.status+" — "+body.reason); }
   // The composition is admitted before emission: an import outside the issued surface or a storage
   // call outside an effect position is an authority verdict, not source feedback, so it authorizes no
@@ -673,6 +679,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let questions: selections.Question[] = coverage.questions(plan,composition.screen);
   let judged: selections.Answer[] = await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+coverage.evidence(composition)+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(assembled.source)},plan,questions,false);
   let ledger: coverage.Ledger = coverage.judge(plan,composition.screen,judged); let open: string[] = []; let diagnostics: string = reasons;
+  // Every omitted need carries its coverage row at status missing with the projection's located reason.
+  // It is disclosed, never judged: the judgment above only reached the retained plan, and an omission is
+  // never reported as covered (generation-recovery-and-source-editing "Chat construction").
+  for (let entry of omitted) { coverage.omitted(ledger,entry.id,entry.reason); }
   // A need whose quote the frozen request never contains is rejected with its located reason: no
   // implementation was issued for it, so the ledger reports it missing and the composition discloses
   // that reason instead of covering behavior built on asserted request wording
@@ -685,7 +695,11 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // The issued composition notices (a declared owns entry no reducer writes, a layout fallback) are
   // compiler metadata that reaches the caller and the persisted record through this result.
   for (let note of assembled.metadata.notices) { diagnostics = diagnostics+"composition: "+note+"; "; }
-  for (let need of ledger.needs) { if (need.status !== "covered") { open[open.length] = need.id; diagnostics = diagnostics+need.id+": "+need.status+"; "; } }
+  // An omitted need is disclosed, never open work: the projection's decision is final for this chat, so
+  // an omission is never handed to alignment, the structural repair or the gap writer, which would emit
+  // the instance the projection dropped. Its row still reaches the diagnostics beside every other
+  // non-covered need.
+  for (let need of ledger.needs) { if (need.status !== "covered") { diagnostics = diagnostics+need.id+": "+need.status+"; "; if (!s.contains(omittedIds,need.id)) { open[open.length] = need.id; } } }
   // A need whose trigger the selector could not settle is never handed to the writer: the written
   // action would have to invent the trigger the decision stage refused to choose. It stays visibly
   // missing with its located reason instead, including when a requirement names it.
@@ -782,9 +796,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   }
   // A runnable partial ships its missing and unchecked behavior as notices whether or not a writer
   // ran for it, so an unhandled need is never silently dropped. A need whose notice the composition
-  // already carries is not disclosed twice.
+  // already carries is not disclosed twice, and an omitted need already carries the projection's own
+  // notice: its ledger row is a disclosure, not new missing behavior to announce here.
   let noticed: boolean = false;
-  for (let need of ledger.needs) { if (need.status !== "covered") { if (!carriesNotice(composition,"notice_"+need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); } noticed = true; } }
+  for (let need of ledger.needs) { if (need.status !== "covered") { if (s.contains(omittedIds,need.id)) { continue; } if (!carriesNotice(composition,"notice_"+need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); } noticed = true; } }
   if (noticed || wrote) { assembled = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan)); }
   if (missingRequirements.length > 0) {
     for (let id of missingRequirements) { composition.screen.instances[composition.screen.instances.length] = screens.notice("requirement_"+id,"Requirement "+id+": missing or unchecked original behavior"); }
@@ -874,7 +889,10 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
   let repaired: bindings.Registry = withoutOwner(registry,target.id);
   issueSources(repaired,replacement);
   let current: revisions.Revision = await revisions.issue({deal:assembled.source.deal,dealui:assembled.source.dealui});
-  let needs: string[] = []; for (let needValue of plan.needs) { needs[needs.length] = needValue.id; }
+  // The record's own slot identities are the needs this edit issues: they include every need the chat
+  // projection omitted in a slot, which the plan no longer names, so the record round-trips through the
+  // one composition decoder unchanged.
+  let needs: string[] = []; for (let slot of composition.screen.slots) { needs[needs.length] = slot.need; }
   let issued: editing.Issued = {revision:current.revision,digest:current.digest,target:input.target,needs:needs,record:screens.encode(composition),metadata:s.encode(assembled.metadata),fields:editing.schema(assembled.fields),registry:repaired,computations:computations,plan:plan,projection:current.source,canonical:current.source};
   let request: Record<string, string> = {op:"replace",target:target.id,kind:kind};
   return await editing.structuralEdit(issued,s.encode(request),s.encode(replacement),confidence);
