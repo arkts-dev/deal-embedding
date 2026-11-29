@@ -1426,6 +1426,38 @@
       ]
     },
     {
+      "id": "painter-style-values",
+      "family": "renderer-painters",
+      "owner": "ui-vocabulary-renderer-metadata-and-mechanism",
+      "requirement": "Every declared style family value reaches the painter it belongs to, so a known style is never replaced by the component's body or default presentation: a migrated caption paints the caption typography, a notice keeps its muted or warning tone, an invalid-draft reason keeps its danger tone, the text tone and typography roles, the AppTheme primary and style treatment, and the Card, Section, Stat, Tile, NumberStat, KeyValueItem, Badge, table, list, control, ActionBar, Header, Hero, Stage and Surface families each paint the value they declare (docs/spec-v0.8.md:637-655).",
+      "status": "covered",
+      "test": "bash tests/tools/test-renderer-rules.sh",
+      "seam": "painter-style-roles",
+      "sources": [
+        "tests/tools/fixtures/RendererRulesTest.kt"
+      ],
+      "evidence": "The text family's eleven declared values each resolve to their own typography or colour role, and the four presentations a migrated site binds - caption, muted, warning and danger - are each distinct from body, which is the degradation this item repairs: they used to paint as body text. The AppTheme's six styles are six treatments and its declared primary parses to the ARGB colour it names. The Card's four tones are the common family's roles and every tone-bearing component maps its declared values instead of the default, the Section's five styles are five presentations, the controls keep the outlined, quiet and tonal presentations apart, and the list, ActionBar, Header, Hero, Stage and Surface families name their own spacing, arrangement, placement and background. The same item pins each painter's own call site as source - the Text, Card, Section, IconButton and AppTheme sites and the two colour and typography role tables - so a painter that reads only its default presentation fails here. The two call sites a container role can invert are pinned too: a Card inside a framed container paints its declared tone behind the content instead of drawing the content in it - the tone rule keeps a container role out of the content colour - and a secondary IconButton draws the outlined control its declared emphasis names instead of the default filled one. Actual Compose drawing stays with the device row.",
+      "asserts": [
+        "PaintStyles.text(\"Text\", \"caption\") == TextPaint(TextRole.CAPTION, Tone.NONE)",
+        "PaintStyles.text(\"Text\", \"muted\") == TextPaint(TextRole.BODY, Tone.MUTED)",
+        "PaintStyles.text(\"Text\", \"warning\") == TextPaint(TextRole.BODY, Tone.WARNING)",
+        "PaintStyles.text(\"Text\", \"danger\") == TextPaint(TextRole.BODY, Tone.DANGER)",
+        "PaintStyles.text(\"Text\", value) != PaintStyles.text(\"Text\", \"body\")",
+        "StyledText(values.text(\\\"text\\\"), PaintStyles.text(\\\"Text\\\", styleName))",
+        "Tone.DANGER -> MaterialTheme.colorScheme.error",
+        "TextRole.CAPTION -> PackTheme.caption",
+        "PaintStyles.tone(\"Card\", value) == PaintStyles.tone(\"Stat\", value)",
+        "PaintStyles.control(\"IconButton\", \"secondary\") == ControlPaint(ControlEmphasis.OUTLINED, Tone.NONE)",
+        "background(tone.container(Color.Transparent))",
+        "Tone.NONE, Tone.SURFACE -> base",
+        "OutlinedIconButton(onClick = click",
+        "PaintStyles.iconTone(\"quiet\") == Tone.MUTED",
+        "PaintStyles.section(\"warning\") == SectionPaint(TextRole.HEADING, Tone.WARNING)",
+        "PaintStyles.primary(\"#3366cc\") == 0xFF3366CC.toInt()",
+        "themes.toSet().size == 6"
+      ]
+    },
+    {
       "id": "container-modes",
       "family": "renderer-modes",
       "owner": "ui-vocabulary-pack-and-rendering",
@@ -1703,7 +1735,7 @@
       "requirement": "Actual Compose painting and resource lifetime for every declared component, prop, child, style and event, including Tabs child content, Timer ticks, images, transforms, chart modes, feedback and the card profile.",
       "status": "device",
       "test": "bash tests/tools/build-cutover-test.sh",
-      "blocker": "Deterministic items prove rules, metadata, inventories, painter call sites and the two painter text rules of ClockText and NumberField (painter-clock-text, painter-number-field-text); actual painter behaviour is exercised only by the opt-in device APK and human visual acceptance remains separate. That lane currently covers images (ImageChecks), tabs (TabChecks), timer text (TimerPainterChecks) and target transport (TargetTransportChecks); the painted ClockText time and the painted fractional NumberField text have a rule item and a painter call-site pin but no device check that reads the drawn text, and motion presets, Path rotation and tone, Stage ordering, transforms, chart modes, container modes, feedback, the banner icon and the card profile have no device check yet. The merged accessibility node (which modifier order puts a declared label on, including the absent label published as an empty description) needs the same lane. The Progress and ProgressRing display clamp (android/src/rendering/DealRenderer.kt:789,797) also needs an actual painter review there."
+      "blocker": "Deterministic items prove rules, metadata, inventories, painter call sites and the two painter text rules of ClockText and NumberField (painter-clock-text, painter-number-field-text); actual painter behaviour is exercised only by the opt-in device APK and human visual acceptance remains separate. That lane currently covers images (ImageChecks), tabs (TabChecks), timer text (TimerPainterChecks) and target transport (TargetTransportChecks); the painted ClockText time and the painted fractional NumberField text have a rule item and a painter call-site pin but no device check that reads the drawn text, and the drawn typography and tone of the declared text and tone styles (painter-style-values pins the rule and the call sites, not the pixels), motion presets, Path rotation and tone, Stage ordering, transforms, chart modes, container modes, feedback, the banner icon and the card profile have no device check yet. The merged accessibility node (which modifier order puts a declared label on, including the absent label published as an empty description) needs the same lane. The Progress and ProgressRing display clamp (android/src/rendering/DealRenderer.kt:789,797) also needs an actual painter review there."
     },
     {
       "id": "painter-clock-text",

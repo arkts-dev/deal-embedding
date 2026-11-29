@@ -9,8 +9,16 @@ internal enum class Horizontal { START, CENTER, END }
 /** How a Row arranges its children: the adaptive wrap, one anchored row, or a split/joined row. */
 internal enum class RowArrangement { WRAP, CENTER, END, SPLIT, JOINED }
 
-/** A declared surface tone, painted as the theme's surface or accent background. */
-internal enum class Tone { NONE, SURFACE, ACCENT }
+/**
+ * A declared colour role, painted as the theme's own role: `surface` is the theme surface, `accent` the
+ * accent, `success`, `warning` and `danger` their Material roles and `muted` the secondary text role.
+ * `NONE` is the absence of a declared role: the painter keeps its own base presentation.
+ *
+ * Column and Row declare the first three values; every other tone family (Card, Section, Stat, Tile,
+ * NumberStat, KeyValueItem, Badge, Table, IconButton and the common family) declares the rest through
+ * [PaintStyles.tone].
+ */
+internal enum class Tone { NONE, SURFACE, ACCENT, SUCCESS, WARNING, DANGER, MUTED }
 
 internal data class ColumnMode(val gap: GapToken, val align: Horizontal, val tone: Tone)
 

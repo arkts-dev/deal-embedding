@@ -10,6 +10,7 @@ SOURCES=(
   android/src/rendering/NeutralValues.kt \
   android/src/rendering/NumericPresentation.kt \
   android/src/rendering/PropResolution.kt \
+  android/src/rendering/PaintStyles.kt \
   android/src/rendering/GraphicsValidation.kt \
   android/src/rendering/EventPayloads.kt \
   android/src/rendering/IngressValidation.kt \

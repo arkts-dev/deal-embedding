@@ -304,13 +304,109 @@ fun main(args: Array<String>) {
     check(StyleFamilies.allowed("Row") == listOf("default", "compact", "spacious", "center", "end", "surface", "accent", "split", "joined")) {
         "Row declares the container family plus split and joined"
     }
-    // Timer carries the text style family: its painter asks the family whether the value is the
-    // heading, which paints with distinct typography, and paints every other value as body.
-    check(StyleFamilies.heading("Timer", "heading"))
-    check(!StyleFamilies.heading("Timer", ""))
-    check(!StyleFamilies.heading("Timer", "caption"))
-    check(!StyleFamilies.heading("Timer", "nonsense"))
+    // Timer carries the text style family like every other text painter: a declared value paints its
+    // own typography or tone instead of the body presentation.
+    check(PaintStyles.text("Timer", "heading") == TextPaint(TextRole.HEADING, Tone.NONE))
+    check(PaintStyles.text("Timer", "caption") == TextPaint(TextRole.CAPTION, Tone.NONE)) { "a caption paints the caption typography" }
+    check(PaintStyles.text("Timer", "danger") == TextPaint(TextRole.BODY, Tone.DANGER))
+    check(PaintStyles.text("Button", "primary") == TextPaint(TextRole.BODY, Tone.NONE))
     check(StyleFamilies.resolve("Button", "primary") == "primary")
+
+    // The text family paints every declared value. A migrated caption, a notice's muted or warning
+    // style and an invalid-draft reason's danger style each reach the drawing instead of painting as
+    // the body text they replaced, and an empty style keeps the component's own base presentation.
+    check(PaintStyles.text("Text", "body") == TextPaint(TextRole.BODY, Tone.NONE)) { "body is the base presentation" }
+    check(PaintStyles.text("Text", "") == PaintStyles.text("Text", "body")) { "an empty style keeps the base presentation" }
+    check(PaintStyles.text("Text", "caption") == TextPaint(TextRole.CAPTION, Tone.NONE)) { "a caption paints the caption typography" }
+    check(PaintStyles.text("Text", "display") == TextPaint(TextRole.DISPLAY, Tone.NONE)) { "a display line paints its own typography" }
+    check(PaintStyles.text("Text", "title") == TextPaint(TextRole.TITLE, Tone.NONE)) { "a title paints its own typography" }
+    check(PaintStyles.text("Text", "heading") == TextPaint(TextRole.HEADING, Tone.NONE)) { "a heading paints the heading typography" }
+    check(PaintStyles.text("Text", "eyebrow") == TextPaint(TextRole.EYEBROW, Tone.ACCENT)) { "an eyebrow paints its own typography and tone" }
+    check(PaintStyles.text("Text", "metric") == TextPaint(TextRole.METRIC, Tone.NONE)) { "a metric paints the metric typography" }
+    check(PaintStyles.text("Text", "muted") == TextPaint(TextRole.BODY, Tone.MUTED)) { "a notice's muted style paints its own tone" }
+    check(PaintStyles.text("Text", "success") == TextPaint(TextRole.BODY, Tone.SUCCESS)) { "a success style paints its own tone" }
+    check(PaintStyles.text("Text", "warning") == TextPaint(TextRole.BODY, Tone.WARNING)) { "a notice's warning style paints its own tone" }
+    check(PaintStyles.text("Text", "danger") == TextPaint(TextRole.BODY, Tone.DANGER)) { "an invalid-draft reason paints its own tone" }
+    // The four presentations a migrated site binds are each distinct from body, which is exactly the
+    // omission this item exists to keep closed: they used to paint as body text.
+    for (value in listOf("caption", "muted", "warning", "danger")) {
+        check(PaintStyles.text("Text", value) != PaintStyles.text("Text", "body")) { "the $value style painted as body" }
+    }
+    // A value outside the family takes the declared fallback, and a value that names no typography
+    // keeps the component's own role: a NumberText stays metric in every tone.
+    check(PaintStyles.text("Text", "nonsense") == PaintStyles.text("Text", "body")) { "an unknown style takes the body fallback" }
+    check(PaintStyles.text("NumberText", "", TextRole.METRIC) == TextPaint(TextRole.METRIC, Tone.NONE)) { "a NumberText keeps its metric presentation" }
+    check(PaintStyles.text("NumberText", "caption", TextRole.METRIC) == TextPaint(TextRole.CAPTION, Tone.NONE)) { "a NumberText paints a declared caption" }
+    check(PaintStyles.text("NumberText", "warning", TextRole.METRIC) == TextPaint(TextRole.METRIC, Tone.WARNING)) { "a NumberText keeps its metric role in the warning tone" }
+    check(PaintStyles.text("ClockText", "muted") == TextPaint(TextRole.BODY, Tone.MUTED)) { "a ClockText paints a declared muted tone" }
+
+    // The declared tone families paint a colour role instead of the default presentation: a Card's
+    // four tones, the common family on a Stat, a Tile, a NumberStat, a KeyValueItem, a Badge and the
+    // tables, and an IconButton's named tones.
+    check(PaintStyles.tone("Card", "") == Tone.NONE) { "an empty Card style keeps the theme surface card" }
+    check(PaintStyles.tone("Card", "surface") == Tone.SURFACE) { "a surface Card paints the theme surface" }
+    for (value in listOf("accent", "success", "warning", "danger")) {
+        check(PaintStyles.tone("Card", value) == PaintStyles.tone("Stat", value)) { "a Card's $value tone paints its own role" }
+        check(PaintStyles.tone("Stat", value) != Tone.NONE) { "a Stat's $value tone was dropped" }
+        check(PaintStyles.tone("Tile", value) != Tone.NONE) { "a Tile's $value tone was dropped" }
+        check(PaintStyles.tone("NumberStat", value) != Tone.NONE) { "a NumberStat's $value tone was dropped" }
+        check(PaintStyles.tone("KeyValueItem", value) != Tone.NONE) { "a KeyValueItem's $value tone was dropped" }
+        check(PaintStyles.tone("Badge", value) != Tone.NONE) { "a Badge's $value tone was dropped" }
+        check(PaintStyles.tone("IconButton", value) != Tone.NONE) { "an IconButton's $value tone was dropped" }
+        check(PaintStyles.tone("Table", value) != Tone.NONE) { "a table's $value tone was dropped" }
+    }
+    check(PaintStyles.tone("Stat", "muted") == Tone.MUTED) { "the common family's muted value paints its own role" }
+    check(PaintStyles.tone("Stat", "") == Tone.NONE) { "an empty Stat style keeps the base presentation" }
+    check(PaintStyles.tone("IconButton", "quiet") == Tone.MUTED) { "a quiet icon button paints the muted role" }
+    check(PaintStyles.tone("IconButton", "secondary") == Tone.NONE) { "a secondary icon button keeps the outlined presentation" }
+    // The five Section styles are five presentations, and only the plain one is the base.
+    val sections = listOf("content", "hero", "summary", "supporting", "warning").map { PaintStyles.section(it) }
+    check(sections.toSet().size == 5) { "two Section styles paint the same presentation: $sections" }
+    check(PaintStyles.section("content") == SectionPaint(TextRole.HEADING, Tone.NONE)) { "a content Section keeps the section heading" }
+    check(PaintStyles.section("hero") == SectionPaint(TextRole.DISPLAY, Tone.ACCENT)) { "a hero Section promotes its heading to the display line" }
+    check(PaintStyles.section("warning") == SectionPaint(TextRole.HEADING, Tone.WARNING)) { "a warning Section paints the warning tone" }
+    // The control families: the outlined, quiet and tonal controls are each their own presentation.
+    check(PaintStyles.control("Button", "secondary").emphasis == ControlEmphasis.OUTLINED) { "a secondary Button is the outlined control" }
+    check(PaintStyles.control("IconButton", "secondary") == ControlPaint(ControlEmphasis.OUTLINED, Tone.NONE)) {
+        "a secondary IconButton is the outlined control, not the default filled one"
+    }
+    check(PaintStyles.control("Button", "primary") == ControlPaint(ControlEmphasis.FILLED, Tone.NONE)) { "the filled control is the primary presentation" }
+    check(PaintStyles.control("Cell", "danger") == ControlPaint(ControlEmphasis.FILLED, Tone.DANGER)) { "a danger Cell paints the danger role" }
+    check(PaintStyles.control("IconButton", "quiet").emphasis == ControlEmphasis.QUIET) { "a quiet IconButton is the label-only control" }
+    check(PaintStyles.control("IconButton", "success") == ControlPaint(ControlEmphasis.FILLED, Tone.SUCCESS)) { "a success IconButton paints the success role" }
+    // The icon control's tint: the declared primary role is the accent, the named tones paint their own
+    // role, and an empty style keeps the base presentation instead of the value it only falls back to.
+    check(PaintStyles.iconTone("") == Tone.NONE) { "an empty IconButton style keeps the base presentation" }
+    check(PaintStyles.iconTone("primary") == Tone.ACCENT) { "a primary IconButton paints the accent role" }
+    check(PaintStyles.iconTone("secondary") == Tone.NONE) { "a secondary IconButton keeps the base icon role under its outlined control" }
+    check(PaintStyles.iconTone("quiet") == Tone.MUTED) { "a quiet IconButton paints the muted role" }
+    check(PaintStyles.iconTone("danger") == Tone.DANGER) { "a danger IconButton paints the danger role" }
+    // The structural families paint their own spacing, arrangement, placement and surface.
+    check(PaintStyles.list("ListGroup", "default") != PaintStyles.list("ListGroup", "compact")) { "a compact list paints its own spacing" }
+    check(PaintStyles.list("ListGroup", "default") != PaintStyles.list("ListGroup", "comfortable")) { "a comfortable list paints its own spacing" }
+    check(PaintStyles.list("ListItem", "compact") == ListPaint(gap = 0, inset = 8)) { "a compact row paints its own inset" }
+    check(PaintStyles.list("NumberListItem", "comfortable") == ListPaint(gap = 12, inset = 20)) { "a comfortable row paints its own inset" }
+    check(PaintStyles.actionBar("") == BarArrangement.START) { "a plain ActionBar starts its children" }
+    check(PaintStyles.actionBar("end") == BarArrangement.END) { "an end ActionBar ends its children" }
+    check(PaintStyles.actionBar("center") == BarArrangement.CENTER) { "a centered ActionBar centers its children" }
+    check(PaintStyles.actionBar("spread") == BarArrangement.SPREAD) { "a spread ActionBar spreads its children" }
+    check(!PaintStyles.header("") && PaintStyles.header("center")) { "a centered Header centers its block" }
+    check(PaintStyles.tone("Hero", "accent") == Tone.ACCENT && PaintStyles.tone("Hero", "") == Tone.NONE) { "a Hero paints its declared accent" }
+    check(!PaintStyles.stageFloor("") && PaintStyles.stageFloor("floor")) { "a floor Stage paints its floor" }
+    check(PaintStyles.surfaceFill("") == SurfaceFill.DEFAULT) { "a plain Surface paints its default background" }
+    check(PaintStyles.surfaceFill("fill") == SurfaceFill.FILL) { "a filled Surface fills its width" }
+    check(PaintStyles.surfaceFill("clear") == SurfaceFill.CLEAR) { "a clear Surface paints nothing behind its shapes" }
+    // The AppTheme families: six distinct treatments, and the declared primary written as a colour.
+    val themes = listOf("clean", "soft", "expressive", "editorial", "technical", "playful").map { PaintStyles.theme(it) }
+    check(themes.toSet().size == 6) { "two AppTheme styles paint the same treatment: $themes" }
+    check(PaintStyles.theme("clean") == ThemePaint(GapToken.GROUP, inset = false, Tone.NONE)) { "a clean theme is the plain column" }
+    check(PaintStyles.theme("soft").tone == Tone.SURFACE) { "a soft theme sets its children on the theme surface" }
+    check(PaintStyles.theme("expressive").tone == Tone.ACCENT) { "an expressive theme sets its children on the accent container" }
+    check(PaintStyles.primary("") == null) { "an empty AppTheme primary keeps the host theme's own primary" }
+    check(PaintStyles.primary("#3366cc") == 0xFF3366CC.toInt()) { "a declared AppTheme primary is the colour it names" }
+    check(PaintStyles.primary("#3366cc80") == 0x803366CC.toInt()) { "a declared AppTheme primary keeps its declared alpha" }
+    check(PaintStyles.primary("blue") == null) { "a value outside the colour grammar names no colour" }
+    check(PaintStyles.primary("#3366c") == null) { "a short colour spelling names no colour" }
     check(StyleFamilies.resolve("Motion", "") == "pop") { "an empty Motion style takes its declared pop default" }
     accepted(node("Tile", listOf(text("label", "l"), text("value", "v"), number("span", 2.0))))
     rejected(node("Tile", listOf(text("label", "l"), text("value", "v"), number("span", 3.0))), "PROP_FAULT", "Tile", "span")
@@ -428,7 +524,7 @@ fun main(args: Array<String>) {
         listOf(node("Text", listOf(text("text", "Shown"), text("style", "heading")))))
     for (target in listOf("screen", "chat", "card")) accepted(spotlight, target)
     check(ContainerModes.column("accent").tone == Tone.ACCENT) { "the spotlight's accented column must paint the highlighted tone" }
-    check(StyleFamilies.heading("Text", "heading")) { "the spotlight's message must paint its heading" }
+    check(PaintStyles.text("Text", "heading").role == TextRole.HEADING) { "the spotlight's message must paint its heading" }
     check(ContainerModes.column("").tone == Tone.NONE) { "a plain body presentation must stay untoned, so it cannot be the spotlight" }
 
     // Static and framed Surface: only the framed node carries a frame slot.
@@ -1001,6 +1097,103 @@ fun main(args: Array<String>) {
             "maximum: Double, minimum: Double, mode: ChartMode)",
     )) {
         check(call in painter) { "the painter does not consume the declared rule: $call" }
+    }
+
+    // Every declared style family value reaches the painter it belongs to: the text painters draw the
+    // typography and tone their style names through the one presentation rule, and every tone, spacing,
+    // arrangement, placement and surface family draws the role it declares. A painter that reads only
+    // its component's default presentation again fails here, which is the omission this item repairs.
+    for (call in listOf(
+        "StyledText(values.text(\"text\"), PaintStyles.text(\"Text\", styleName))",
+        "PaintStyles.text(\"NumberText\", styleName, TextRole.METRIC)",
+        "PaintStyles.text(\"ClockText\", styleName)",
+        "PaintStyles.text(\"Timer\", styleName)",
+        "PaintStyles.tone(\"Card\", styleName)",
+        "background(tone.container(Color.Transparent))",
+        "PaintStyles.section(styleName)",
+        "Toned(\"SectionHeader\", styleName)",
+        "PaintStyles.header(styleName)",
+        "PaintStyles.tone(\"Hero\", styleName)",
+        "Toned(\"Stat\", styleName)",
+        "Toned(\"Tile\", styleName)",
+        "Toned(\"NumberStat\", styleName)",
+        "Toned(\"KeyValueItem\", styleName)",
+        "PaintStyles.tone(\"Badge\", styleName)",
+        "PaintStyles.tone(\"Table\", styleName)",
+        "PaintStyles.control(name, styleName)",
+        "PaintStyles.iconTone(styleName)",
+        "OutlinedIconButton(onClick = click",
+        "PaintStyles.list(\"ListGroup\", styleName)",
+        "PaintStyles.list(\"Timeline\", styleName)",
+        "PaintStyles.list(name, styleName).inset",
+        "PaintStyles.actionBar(styleName)",
+        "PaintStyles.theme(styleName)",
+        "PaintStyles.primary(values.text(\"primary\"))",
+        "PaintStyles.stageFloor(styleName)",
+        "PaintStyles.surfaceFill(styleName)",
+    )) {
+        check(call in painter) { "the painter does not paint the declared style value: $call" }
+    }
+    // The tone roles each name their own theme role, so caption, muted, warning and danger can never
+    // collapse onto the body colour: the one colour rule keeps them apart.
+    for (branch in listOf(
+        "Tone.ACCENT -> PackTheme.accent",
+        "Tone.SUCCESS -> MaterialTheme.colorScheme.secondary",
+        "Tone.WARNING -> MaterialTheme.colorScheme.tertiary",
+        "Tone.DANGER -> MaterialTheme.colorScheme.error",
+        "Tone.MUTED -> PackTheme.muted",
+    )) {
+        check(branch in painter) { "the tone roles must paint distinct theme roles: $branch" }
+    }
+    // The text roles each name their own typography role, so a caption, a display line, a title, an
+    // eyebrow and a metric can never collapse onto the body typography.
+    for (branch in listOf(
+        "TextRole.CAPTION -> PackTheme.caption",
+        "TextRole.DISPLAY -> PackTheme.hero",
+        "TextRole.TITLE -> PackTheme.heading",
+        "TextRole.HEADING -> PackTheme.heading",
+        "TextRole.EYEBROW -> PackTheme.label",
+        "TextRole.METRIC -> PackTheme.value",
+    )) {
+        check(branch in painter) { "the text roles must paint their own typography: $branch" }
+    }
+    // The declarations the emitted sites bind, pinned at the painter itself: the migrated caption and
+    // the notice/danger reasons read the one presentation rule, the card and the icon button read their
+    // declared tone, and the app theme paints its declared primary instead of dropping it.
+    check("StyledText(values.text(\"text\"), PaintStyles.text(\"Text\", styleName))" in painter) {
+        "the Text painter does not paint the declared text style"
+    }
+    check("Tone.DANGER -> MaterialTheme.colorScheme.error" in painter) {
+        "the danger tone does not paint the theme's error role"
+    }
+    check("TextRole.CAPTION -> PackTheme.caption" in painter) {
+        "the caption role does not paint the theme's caption typography"
+    }
+    check("PaintStyles.tone(\"Card\", styleName)" in painter) {
+        "the Card painter does not paint its declared tone"
+    }
+    // A framed Card paints its declared container tone behind the content instead of tinting the content
+    // with it: the tone names the surface behind the card, so a card inside a Section never draws its text
+    // in the colour of the container it sits on.
+    check("background(tone.container(Color.Transparent))" in painter) {
+        "the framed Card painter does not paint the container tone its style declares"
+    }
+    check("Tone.NONE, Tone.SURFACE -> base" in painter) {
+        "a container tone role must not become the colour its content is drawn in"
+    }
+    // An IconButton's declared emphasis is drawn by the painter, not only computed: a secondary icon
+    // button is the outlined control instead of the filled one it defaults to.
+    check("OutlinedIconButton(onClick = click" in painter) {
+        "the IconButton painter does not draw the outlined control a secondary style declares"
+    }
+    check("PaintStyles.section(styleName)" in painter) {
+        "the Section painter does not paint its declared style"
+    }
+    check("PaintStyles.iconTone(styleName)" in painter) {
+        "the IconButton painter does not paint its declared emphasis and tone"
+    }
+    check("PaintStyles.primary(values.text(\"primary\"))" in painter) {
+        "the AppTheme painter does not paint its declared primary"
     }
 
     // The two prop presentations this renderer repaired are pinned at the painter itself, not only in

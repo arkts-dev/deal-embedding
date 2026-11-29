@@ -247,9 +247,9 @@ private fun close(instrumentation: Instrumentation, activity: Activity) {
  * without the lifecycle gate keeps writing its reading while the host is below RESUMED, so it fails
  * the release item; a tick loop that resumes its frozen reading instead of reading the clock fails
  * the return items, whose first changed reading is still more than the one-second tolerance off the
- * clock. Timer styles resolve through `StyleFamilies.heading`, proven by the deterministic rule item;
- * the one-line typography mapping it feeds mirrors the Text painter and is not observable through
- * semantics.
+ * clock. Timer styles resolve through `PaintStyles.text`, proven by the deterministic rule item; the
+ * presentation it feeds (a declared typography or tone) mirrors the Text painter and is not observable
+ * through semantics.
  */
 fun checkTimerPainter(instrumentation: Instrumentation): String {
     val steps = mutableListOf<String>()

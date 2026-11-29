@@ -72,6 +72,60 @@ private class Values(private val map: Map<String, UiValue>) {
 }
 
 private val LocalFramed = compositionLocalOf { false }
+
+/**
+ * The painted colour of a declared tone role: one theme role per value, so a declared `accent`,
+ * `success`, `warning`, `danger` or `muted` tone never paints as the painter's default. A container
+ * role names the surface behind the content and never the colour the content is drawn in, so it keeps
+ * the content's own colour.
+ */
+@Composable private fun Tone.tint(base: Color = LocalContentColor.current): Color = when (this) {
+    Tone.NONE, Tone.SURFACE -> base
+    Tone.ACCENT -> PackTheme.accent
+    Tone.SUCCESS -> MaterialTheme.colorScheme.secondary
+    Tone.WARNING -> MaterialTheme.colorScheme.tertiary
+    Tone.DANGER -> MaterialTheme.colorScheme.error
+    Tone.MUTED -> PackTheme.muted
+}
+
+/** The container a declared tone role paints behind its content. */
+@Composable private fun Tone.container(base: Color): Color = when (this) {
+    Tone.NONE -> base
+    Tone.SURFACE -> PackTheme.surface
+    Tone.ACCENT -> PackTheme.accent.copy(alpha = .12f)
+    Tone.SUCCESS -> MaterialTheme.colorScheme.secondaryContainer
+    Tone.WARNING -> MaterialTheme.colorScheme.tertiaryContainer
+    Tone.DANGER -> MaterialTheme.colorScheme.errorContainer
+    Tone.MUTED -> MaterialTheme.colorScheme.surfaceContainerHigh
+}
+
+/** The typography a declared text role paints; a display line and a title keep their own scale. */
+@Composable private fun TextRole.typography() = when (this) {
+    TextRole.BODY -> PackTheme.body
+    TextRole.DISPLAY -> PackTheme.hero
+    TextRole.TITLE -> PackTheme.heading
+    TextRole.HEADING -> PackTheme.heading
+    TextRole.CAPTION -> PackTheme.caption
+    TextRole.EYEBROW -> PackTheme.label
+    TextRole.METRIC -> PackTheme.value
+}
+
+/** One text at the presentation its declared text style names, never at the body default. */
+@Composable private fun StyledText(text: String, paint: TextPaint, modifier: Modifier = Modifier,
+                                  fontWeight: FontWeight? = if (paint.role == TextRole.HEADING) FontWeight.SemiBold else null) =
+    Text(text, modifier, color = paint.tone.tint(), style = paint.role.typography(), fontWeight = fontWeight)
+
+/**
+ * Paints its content in the colour role the component's declared style names. A component whose family
+ * declares a tone paints that tone on the content it composes, so the declared role reaches the drawing
+ * instead of being replaced by the default content colour; a family value that names no tone keeps the
+ * painter's own presentation.
+ */
+@Composable private fun Toned(component: String, style: String, content: @Composable () -> Unit) {
+    val tone = PaintStyles.tone(component, style)
+    if (tone == Tone.NONE) content()
+    else CompositionLocalProvider(LocalContentColor provides tone.tint()) { content() }
+}
 private val LocalCardTarget = compositionLocalOf { false }
 private val LocalTextPattern = staticCompositionLocalOf<TextPattern> { error("No renderer pattern mechanism") }
 private val LocalStageDepth = compositionLocalOf { false }
@@ -247,13 +301,12 @@ private fun Horizontal.alignment(): Alignment.Horizontal = when (this) {
 @Composable private fun ColumnBody(mode: ColumnMode, content: @Composable () -> Unit) {
     val gap = mode.gap.distance()
     val align = mode.align.alignment()
-    when (mode.tone) {
-        Tone.NONE -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = align) { content() }
-        Tone.SURFACE, Tone.ACCENT -> Surface(
-            Modifier.fillMaxWidth(), shape = RoundedCornerShape(PackTheme.surfaceRadius),
-            color = if (mode.tone == Tone.SURFACE) PackTheme.surface else PackTheme.accent.copy(alpha = .12f)) {
-            Column(Modifier.fillMaxWidth().padding(PackTheme.surfaceInset), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = align) { content() }
-        }
+    if (mode.tone == Tone.NONE) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = align) { content() }
+    } else Surface(
+        Modifier.fillMaxWidth(), shape = RoundedCornerShape(PackTheme.surfaceRadius),
+        color = mode.tone.container(PackTheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(PackTheme.surfaceInset), verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = align) { content() }
     }
 }
 
@@ -277,31 +330,25 @@ private fun Horizontal.alignment(): Alignment.Horizontal = when (this) {
     }
     when (mode.tone) {
         Tone.NONE -> body()
-        Tone.SURFACE, Tone.ACCENT -> Surface(
+        else -> Surface(
             Modifier.fillMaxWidth(), shape = RoundedCornerShape(PackTheme.surfaceRadius),
-            color = if (mode.tone == Tone.SURFACE) PackTheme.surface else PackTheme.accent.copy(alpha = .12f)) {
+            color = mode.tone.container(PackTheme.surface)) {
             Box(Modifier.fillMaxWidth().padding(PackTheme.surfaceInset)) { body() }
         }
     }
 }
 
 /** The painted tone of the second chart series, from its declared common-family value. */
-@Composable private fun ChartTone(name: String): Color = when (name) {
-    "accent" -> PackTheme.accent
-    "success" -> MaterialTheme.colorScheme.secondary
-    "warning" -> MaterialTheme.colorScheme.tertiary
-    "danger" -> MaterialTheme.colorScheme.error
-    else -> PackTheme.muted
+@Composable private fun ChartTone(name: String): Color {
+    val tone = PaintStyles.tone("Sparkline", name)
+    return (if (tone == Tone.NONE) Tone.MUTED else tone).tint()
 }
 
 /** The painted stroke of a declared Path style: the common family's own tone. The empty and default
  *  values paint the theme accent, which is the renderer's own primary, so a host theme decides it. */
-@Composable private fun PathTone(name: String): Color = when (StyleFamilies.resolve("Path", name)) {
-    "success" -> MaterialTheme.colorScheme.secondary
-    "warning" -> MaterialTheme.colorScheme.tertiary
-    "danger" -> MaterialTheme.colorScheme.error
-    "muted" -> PackTheme.muted
-    else -> PackTheme.accent
+@Composable private fun PathTone(name: String): Color {
+    val tone = PaintStyles.tone("Path", name)
+    return (if (tone == Tone.NONE) Tone.ACCENT else tone).tint()
 }
 
 /** The platform keys a declared keyboardType asks for; the hint never restricts the typed value. */
@@ -315,23 +362,21 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
     KeyboardHint.TEXT -> KeyboardType.Text
 }
 
-@Composable private fun ProgressBar(fraction: Double) {
+@Composable private fun ProgressBar(fraction: Double, colour: Color) {
     val background = PackTheme.muted.copy(alpha = .25f)
-    val accent = PackTheme.accent
     Canvas(Modifier.fillMaxWidth().height(8.dp)) {
         drawRoundRect(background, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-        drawRoundRect(accent, size = androidx.compose.ui.geometry.Size(size.width * fraction.toFloat(), size.height),
+        drawRoundRect(colour, size = androidx.compose.ui.geometry.Size(size.width * fraction.toFloat(), size.height),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
     }
 }
 
-@Composable private fun ProgressDial(fraction: Double) {
+@Composable private fun ProgressDial(fraction: Double, colour: Color) {
     val background = PackTheme.muted.copy(alpha = .25f)
-    val accent = PackTheme.accent
     Canvas(Modifier.size(48.dp)) {
         val stroke = Stroke(width = 6.dp.toPx())
         drawArc(background, 0f, 360f, false, style = stroke)
-        drawArc(accent, -90f, 360f * fraction.toFloat(), false, style = stroke)
+        drawArc(colour, -90f, 360f * fraction.toFloat(), false, style = stroke)
     }
 }
 
@@ -368,7 +413,7 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
  * performs no business completion. Hiding or leaving the composition cancels the tick loop, and
  * the next visible tick recomputes from the current clock instead of replaying hidden time.
  */
-@Composable private fun NativeTimer(epochMillis: Double, down: Boolean, heading: Boolean) {
+@Composable private fun NativeTimer(epochMillis: Double, down: Boolean, paint: TextPaint) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var clockMillis by remember(epochMillis, down) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(epochMillis, down, lifecycle) {
@@ -381,8 +426,7 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
             }
         }
     }
-    Text(TimerPresentation.text(epochMillis, down, clockMillis),
-        style = if (heading) PackTheme.heading else PackTheme.body)
+    StyledText(TimerPresentation.text(epochMillis, down, clockMillis), paint)
 }
 
 /** Frame and pointer delivery for a Surface; the frame-target rule decides whether frames subscribe. */
@@ -523,19 +567,52 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
         RenderComponent.Column -> ColumnBody(ContainerModes.column(styleName)) { children() }
         RenderComponent.Row -> RowBody(ContainerModes.row(styleName), PackTheme.inputMinimumWidth.value.toInt().coerceAtLeast(160)) { children() }
         RenderComponent.Card -> {
-            if (LocalFramed.current) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { children() }
-            else Surface(shape = RoundedCornerShape(PackTheme.surfaceRadius), color = PackTheme.surface) {
+            val tone = PaintStyles.tone("Card", styleName)
+            if (LocalFramed.current) {
+                // A framed Card still paints the container tone its style declares, and that tone is the
+                // surface behind the content: it never becomes the colour the content is drawn in, which
+                // would draw the card's text in the colour of the container it sits on.
+                Box(Modifier.fillMaxWidth().background(tone.container(Color.Transparent))) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { children() }
+                }
+            }
+            else Surface(shape = RoundedCornerShape(PackTheme.surfaceRadius), color = tone.container(PackTheme.surface)) {
                 CompositionLocalProvider(LocalFramed provides true) {
                     Column(Modifier.fillMaxWidth().padding(PackTheme.surfaceInset), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { children() }
                 }
             }
         }
-        RenderComponent.Scroll -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { children() }
-        RenderComponent.ActionBar -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PackTheme.tightGap), verticalAlignment = Alignment.CenterVertically) { children() }
-        RenderComponent.TileGrid -> AdaptiveRow(PackTheme.metricMinimumWidth.value.toInt(), PackTheme.groupGap) { children() }
-        RenderComponent.Canvas -> Box(Modifier.fillMaxWidth()) { children() }
-        RenderComponent.Layers -> Box(Modifier.size(values.number("width").dp, values.number("height").dp)) { children() }
-        RenderComponent.AppTheme -> Column(Modifier.fillMaxWidth()) { children() }
+        RenderComponent.Scroll -> Toned("Scroll", styleName) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { children() }
+        }
+        RenderComponent.ActionBar -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = when (PaintStyles.actionBar(styleName)) {
+                BarArrangement.CENTER -> Arrangement.spacedBy(PackTheme.tightGap, Alignment.CenterHorizontally)
+                BarArrangement.END -> Arrangement.spacedBy(PackTheme.tightGap, Alignment.End)
+                BarArrangement.SPREAD -> Arrangement.SpaceBetween
+                BarArrangement.START -> Arrangement.spacedBy(PackTheme.tightGap)
+            }) { children() }
+        RenderComponent.TileGrid -> Toned("TileGrid", styleName) {
+            AdaptiveRow(PackTheme.metricMinimumWidth.value.toInt(), PackTheme.groupGap) { children() }
+        }
+        RenderComponent.Canvas -> Toned("Canvas", styleName) { Box(Modifier.fillMaxWidth()) { children() } }
+        RenderComponent.Layers -> Toned("Layers", styleName) {
+            Box(Modifier.size(values.number("width").dp, values.number("height").dp)) { children() }
+        }
+        RenderComponent.AppTheme -> {
+            val theme = PaintStyles.theme(styleName)
+            val primary = PaintStyles.primary(values.text("primary"))
+            val content: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth().let { if (theme.inset) it.padding(PackTheme.surfaceInset) else it },
+                    verticalArrangement = Arrangement.spacedBy(theme.gap.distance())) { children() }
+            }
+            val themed: @Composable () -> Unit =
+                if (primary == null) content
+                else { { MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(primary)), content = content) } }
+            if (theme.tone == Tone.NONE) themed()
+            else Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(PackTheme.surfaceRadius),
+                color = theme.tone.container(PackTheme.surface)) { themed() }
+        }
         RenderComponent.Grid -> ColumnGrid(ContainerModes.columns(values.number("columns", 1.0)), ContainerModes.gridGap("Grid", styleName).distance()) { children() }
         RenderComponent.MetricGroup -> ColumnGrid(ContainerModes.columns(values.number("columns", 1.0)), ContainerModes.gridGap("MetricGroup", styleName).distance()) { children() }
         RenderComponent.KeyValueGroup -> ColumnGrid(ContainerModes.columns(values.number("columns", 1.0)), ContainerModes.gridGap("KeyValueGroup", styleName).distance()) { children() }
@@ -551,71 +628,99 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
             ColumnGrid(ContainerModes.adaptiveColumns(widthPx, minimumPx, gapPx), gap) { children() }
         }
         RenderComponent.Section -> {
-            if (LocalFramed.current) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) {
-                if (values.text("title").isNotEmpty()) Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                if (values.text("subtitle").isNotEmpty()) Text(values.text("subtitle"), style = PackTheme.caption, color = PackTheme.muted)
+            val section = PaintStyles.section(styleName)
+            val subtitleTone = if (section.tone == Tone.NONE) Tone.MUTED else section.tone
+            val content: @Composable () -> Unit = {
+                if (values.text("title").isNotEmpty())
+                    StyledText(values.text("title"), TextPaint(section.title, section.tone), modifier = Modifier.semantics { heading() })
+                if (values.text("subtitle").isNotEmpty())
+                    StyledText(values.text("subtitle"), TextPaint(TextRole.CAPTION, subtitleTone))
                 children()
-            } else Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(PackTheme.surfaceRadius), color = PackTheme.surface) {
+            }
+            if (LocalFramed.current) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { content() }
+            else Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(PackTheme.surfaceRadius), color = section.tone.container(PackTheme.surface)) {
                 CompositionLocalProvider(LocalFramed provides true) {
-                    Column(Modifier.fillMaxWidth().padding(PackTheme.surfaceInset), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) {
-                        if (values.text("title").isNotEmpty()) Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                        if (values.text("subtitle").isNotEmpty()) Text(values.text("subtitle"), style = PackTheme.caption, color = PackTheme.muted)
-                        children()
-                    }
+                    Column(Modifier.fillMaxWidth().padding(PackTheme.surfaceInset), verticalArrangement = Arrangement.spacedBy(PackTheme.groupGap)) { content() }
                 }
             }
         }
-        RenderComponent.SectionHeader -> Column(Modifier.fillMaxWidth()) {
-            Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-            Row(horizontalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
-                if (values.text("subtitle").isNotEmpty()) Text(values.text("subtitle"), style = PackTheme.caption, color = PackTheme.muted)
-                if (values.text("count").isNotEmpty()) Text(values.text("count"), style = PackTheme.caption, color = PackTheme.accent)
+        RenderComponent.SectionHeader -> Toned("SectionHeader", styleName) {
+            Column(Modifier.fillMaxWidth()) {
+                StyledText(values.text("title"), TextPaint(TextRole.HEADING, Tone.NONE), modifier = Modifier.semantics { heading() })
+                Row(horizontalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
+                    if (values.text("subtitle").isNotEmpty()) Text(values.text("subtitle"), style = PackTheme.caption, color = PackTheme.muted)
+                    if (values.text("count").isNotEmpty()) Text(values.text("count"), style = PackTheme.caption, color = PackTheme.accent)
+                }
             }
         }
-        RenderComponent.Header -> Column(Modifier.fillMaxWidth()) {
-            if (values.text("eyebrow").isNotEmpty()) Text(values.text("eyebrow"), style = PackTheme.caption, color = PackTheme.accent)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (values.text("icon").isNotEmpty()) PackIcon(values.text("icon"))
-                Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+        RenderComponent.Header -> {
+            val center = PaintStyles.header(styleName)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
+                if (values.text("eyebrow").isNotEmpty()) Text(values.text("eyebrow"), style = PackTheme.caption, color = PackTheme.accent)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (values.text("icon").isNotEmpty()) PackIcon(values.text("icon"))
+                    StyledText(values.text("title"), TextPaint(TextRole.HEADING, Tone.NONE), modifier = Modifier.semantics { heading() })
+                }
+                if (values.text("supporting").isNotEmpty()) Text(values.text("supporting"), style = PackTheme.caption, color = PackTheme.muted)
             }
-            if (values.text("supporting").isNotEmpty()) Text(values.text("supporting"), style = PackTheme.caption, color = PackTheme.muted)
         }
         RenderComponent.Hero -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
             if (values.text("eyebrow").isNotEmpty()) Text(values.text("eyebrow"), style = PackTheme.caption, color = PackTheme.accent)
-            Text(values.text("title"), style = PackTheme.hero, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            StyledText(values.text("title"), TextPaint(TextRole.DISPLAY, PaintStyles.tone("Hero", styleName)),
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
             if (values.text("supporting").isNotEmpty()) Text(values.text("supporting"), style = PackTheme.body, color = PackTheme.muted)
             children()
         }
-        RenderComponent.Text -> Text(values.text("text"), style = if (StyleFamilies.heading("Text", styleName)) PackTheme.heading else PackTheme.body)
-        RenderComponent.NumberText -> Text(NumericPresentation.display(values.number("value"), values.all), style = PackTheme.value)
-        RenderComponent.ClockText -> Text(ClockPresentation.text(values.number("minutes"), values.text("prefix"), values.text("suffix")))
-        RenderComponent.Image -> ImageContent(values.text("src"), values.text("alt"))
-        RenderComponent.Icon -> PackIcon(values.text("name"))
-        RenderComponent.Badge -> Surface(shape = RoundedCornerShape(999.dp), color = PackTheme.accent) {
-            Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (values.text("icon").isNotEmpty()) PackIcon(values.text("icon"), Modifier.size(12.dp))
-                Text(values.text("text"), style = PackTheme.caption)
+        RenderComponent.Text -> StyledText(values.text("text"), PaintStyles.text("Text", styleName))
+        RenderComponent.NumberText -> StyledText(NumericPresentation.display(values.number("value"), values.all),
+            PaintStyles.text("NumberText", styleName, TextRole.METRIC))
+        RenderComponent.ClockText -> StyledText(
+            ClockPresentation.text(values.number("minutes"), values.text("prefix"), values.text("suffix")),
+            PaintStyles.text("ClockText", styleName))
+        RenderComponent.Image -> Toned("Image", styleName) { ImageContent(values.text("src"), values.text("alt")) }
+        RenderComponent.Icon -> PackIcon(values.text("name"), tint = PaintStyles.tone("Icon", styleName).tint())
+        RenderComponent.Badge -> {
+            val tone = PaintStyles.tone("Badge", styleName)
+            Surface(shape = RoundedCornerShape(999.dp), color = tone.container(PackTheme.accent)) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (values.text("icon").isNotEmpty()) PackIcon(values.text("icon"), Modifier.size(12.dp))
+                    Text(values.text("text"), style = PackTheme.caption)
+                }
             }
         }
-        RenderComponent.Stat -> LabeledValue(values.text("label"), values.text("value"), values.text("supporting"))
-        RenderComponent.Tile -> Box(Modifier.fillMaxWidth(if (values.number("span", 1.0) == 2.0) 1f else .5f)) {
+        RenderComponent.Stat -> Toned("Stat", styleName) {
             LabeledValue(values.text("label"), values.text("value"), values.text("supporting"))
         }
-        RenderComponent.NumberStat -> LabeledValue(values.text("label"), NumericPresentation.display(values.number("value"), values.all), values.text("supporting"))
-        RenderComponent.KeyValueItem -> LabeledValue(values.text("label"), values.text("value"), values.text("supporting"))
-        RenderComponent.ListGroup -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
-            if (values.text("title").isNotEmpty()) Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold)
-            children()
+        RenderComponent.Tile -> Toned("Tile", styleName) {
+            Box(Modifier.fillMaxWidth(if (values.number("span", 1.0) == 2.0) 1f else .5f)) {
+                LabeledValue(values.text("label"), values.text("value"), values.text("supporting"))
+            }
         }
-        RenderComponent.Timeline -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
-            if (values.text("title").isNotEmpty()) Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold)
-            children()
+        RenderComponent.NumberStat -> Toned("NumberStat", styleName) {
+            LabeledValue(values.text("label"), NumericPresentation.display(values.number("value"), values.all), values.text("supporting"))
+        }
+        RenderComponent.KeyValueItem -> Toned("KeyValueItem", styleName) {
+            LabeledValue(values.text("label"), values.text("value"), values.text("supporting"))
+        }
+        RenderComponent.ListGroup -> {
+            val list = PaintStyles.list("ListGroup", styleName)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(list.gap.dp)) {
+                if (values.text("title").isNotEmpty()) StyledText(values.text("title"), TextPaint(TextRole.HEADING, Tone.NONE))
+                children()
+            }
+        }
+        RenderComponent.Timeline -> {
+            val list = PaintStyles.list("Timeline", styleName)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(list.gap.dp)) {
+                if (values.text("title").isNotEmpty()) StyledText(values.text("title"), TextPaint(TextRole.HEADING, Tone.NONE))
+                children()
+            }
         }
         RenderComponent.ListItem, RenderComponent.TimelineItem -> Surface(
             onClick = { if (values.flag("enabled", true)) emit("onTap", null) },
             enabled = values.flag("enabled", true), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") }) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(PaintStyles.list(name, styleName).inset.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (values.text("icon").isNotEmpty()) PackIcon(values.text("icon"))
                 Column(Modifier.weight(1f)) {
                     Text(values.text("title"), style = PackTheme.body)
@@ -628,7 +733,7 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
             onClick = { if (values.flag("enabled", true)) emit("onTap", null) },
             enabled = values.flag("enabled", true), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") }) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(PaintStyles.list("NumberListItem", styleName).inset.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(values.text("title"), style = PackTheme.body)
                     if (values.text("subtitle").isNotEmpty()) Text(values.text("subtitle"), style = PackTheme.caption, color = PackTheme.muted)
@@ -636,29 +741,51 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
                 Text(NumericPresentation.display(values.number("value"), values.all), style = PackTheme.value)
             }
         }
-        RenderComponent.Table -> Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth()) { values.strings("headers").forEach { Text(it, Modifier.weight(1f), style = PackTheme.caption, color = PackTheme.muted) } }
-            children()
+        RenderComponent.Table -> {
+            val tone = PaintStyles.tone("Table", styleName)
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth()) { values.strings("headers").forEach { Text(it, Modifier.weight(1f), style = PackTheme.caption, color = tone.tint(PackTheme.muted)) } }
+                children()
+            }
         }
-        RenderComponent.TableRow -> Row(Modifier.fillMaxWidth()) { values.strings("cells").forEach { Text(it, Modifier.weight(1f), style = PackTheme.body) } }
+        RenderComponent.TableRow -> Toned("TableRow", styleName) {
+            Row(Modifier.fillMaxWidth()) { values.strings("cells").forEach { Text(it, Modifier.weight(1f), style = PackTheme.body) } }
+        }
         RenderComponent.Button, RenderComponent.Cell -> {
             val label = values.text("text")
             val click = { if (values.flag("enabled", true)) emit("onClick", null) }
             val description = values.text("accessibilityLabel").ifEmpty { label }
-            if (StyleFamilies.resolve(name, styleName) == "secondary") {
+            val control = PaintStyles.control(name, styleName)
+            if (control.emphasis == ControlEmphasis.OUTLINED) {
                 OutlinedButton(onClick = click, enabled = values.flag("enabled", true),
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) { Text(label) }
             } else {
-                Button(onClick = click, enabled = values.flag("enabled", true),
+                // The filled control is the component's own primary presentation; a declared tone paints
+                // its own container and content role instead of the default one.
+                val colours = if (control.tone == Tone.NONE) ButtonDefaults.buttonColors()
+                    else ButtonDefaults.buttonColors(containerColor = control.tone.container(PackTheme.surface),
+                        contentColor = control.tone.tint())
+                Button(onClick = click, enabled = values.flag("enabled", true), colors = colours,
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
                     contentPadding = PaddingValues(16.dp)) { Text(label) }
             }
         }
-        RenderComponent.IconButton -> IconButton(onClick = { if (values.flag("enabled", true)) emit("onClick", null) },
-            enabled = values.flag("enabled", true),
-            modifier = Modifier.size(48.dp).semantics { contentDescription = values.text("accessibilityLabel").ifEmpty { values.text("label") } }) {
-            PackIcon(values.text("icon"))
+        RenderComponent.IconButton -> {
+            val control = PaintStyles.control("IconButton", styleName)
+            val click = { if (values.flag("enabled", true)) emit("onClick", null) }
+            val enabled = values.flag("enabled", true)
+            val modifier = Modifier.size(48.dp).semantics {
+                contentDescription = values.text("accessibilityLabel").ifEmpty { values.text("label") }
+            }
+            val icon: @Composable () -> Unit = {
+                PackIcon(values.text("icon"), tint = PaintStyles.iconTone(styleName).tint())
+            }
+            // The declared emphasis is the control's own presentation, not only the icon overlay: a
+            // secondary icon button draws the outlined control instead of the filled one it defaults to.
+            if (control.emphasis == ControlEmphasis.OUTLINED)
+                OutlinedIconButton(onClick = click, enabled = enabled, modifier = modifier) { icon() }
+            else IconButton(onClick = click, enabled = enabled, modifier = modifier) { icon() }
         }
         RenderComponent.TextField -> {
             val authoritative = values.text("value")
@@ -703,7 +830,7 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") },
                 shape = RoundedCornerShape(16.dp))
         }
-        RenderComponent.NumberField -> {
+        RenderComponent.NumberField -> Toned("NumberField", styleName) {
             val lower = values.number("minimum"); val upper = values.number("maximum")
             val step = values.number("step", 1.0)
             val value = values.number("value")
@@ -724,7 +851,7 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
                 Text("\u00b1" + NumericPresentation.format(step, "", "", 1, 0), style = PackTheme.caption)
             }
         }
-        RenderComponent.TimeField, RenderComponent.DateField -> {
+        RenderComponent.TimeField, RenderComponent.DateField -> Toned(name, styleName) {
             val time = component == RenderComponent.TimeField
             val value = values.number("value")
             val text = if (time) DraftConversion.timeText(value) else DraftConversion.dayText(value)
@@ -739,26 +866,32 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
                 label = { Text(values.text("label")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel").ifEmpty { values.text("label") } })
         }
-        RenderComponent.Toggle, RenderComponent.Checkbox -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(values.text("label"), modifier = Modifier.weight(1f), style = PackTheme.body)
-            Checkbox(checked = values.flag("checked"), onCheckedChange = { next -> emit("onChange", next.toString()) },
-                modifier = Modifier.semantics { contentDescription = values.text("accessibilityLabel") })
-        }
-        RenderComponent.Slider -> Column(Modifier.fillMaxWidth()) {
-            Text(values.text("label"), style = PackTheme.caption)
-            Slider(value = values.number("value").toFloat(), valueRange = values.number("minimum").toFloat()..values.number("maximum").toFloat(),
-                onValueChange = { next -> emit("onChange", next.toString()) },
-                modifier = Modifier.semantics { contentDescription = values.text("accessibilityLabel") })
-        }
-        RenderComponent.Select -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
-            val selected = values.number("selected", -1.0).toInt()
-            values.strings("labels").forEachIndexed { index, label ->
-                FilterChip(selected = index == selected, onClick = { emit("onChange", index.toString()) }, label = { Text(label) },
+        RenderComponent.Toggle, RenderComponent.Checkbox -> Toned(name, styleName) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(values.text("label"), modifier = Modifier.weight(1f), style = PackTheme.body)
+                Checkbox(checked = values.flag("checked"), onCheckedChange = { next -> emit("onChange", next.toString()) },
                     modifier = Modifier.semantics { contentDescription = values.text("accessibilityLabel") })
             }
         }
-        RenderComponent.Tabs -> {
+        RenderComponent.Slider -> Toned("Slider", styleName) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(values.text("label"), style = PackTheme.caption)
+                Slider(value = values.number("value").toFloat(), valueRange = values.number("minimum").toFloat()..values.number("maximum").toFloat(),
+                    onValueChange = { next -> emit("onChange", next.toString()) },
+                    modifier = Modifier.semantics { contentDescription = values.text("accessibilityLabel") })
+            }
+        }
+        RenderComponent.Select -> Toned("Select", styleName) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PackTheme.tightGap)) {
+                val selected = values.number("selected", -1.0).toInt()
+                values.strings("labels").forEachIndexed { index, label ->
+                    FilterChip(selected = index == selected, onClick = { emit("onChange", index.toString()) }, label = { Text(label) },
+                        modifier = Modifier.semantics { contentDescription = values.text("accessibilityLabel") })
+                }
+            }
+        }
+        RenderComponent.Tabs -> Toned("Tabs", styleName) {
             val labels = values.strings("labels")
             // Only the selected child is composed and it keeps the renderer's dispatch, so its
             // controls stay live; ingress guarantees a panel for an accepted tree.
@@ -776,7 +909,9 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
                 }
             }
         }
-        RenderComponent.InsetBanner, RenderComponent.EmptyState -> Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") }) {
+        RenderComponent.InsetBanner, RenderComponent.EmptyState -> Surface(shape = RoundedCornerShape(16.dp),
+            color = PaintStyles.tone(name, styleName).container(MaterialTheme.colorScheme.primaryContainer),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") }) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (values.text("icon").isNotEmpty()) PackIcon(values.text("icon"))
                 Text(values.text("title"), style = PackTheme.heading, fontWeight = FontWeight.SemiBold)
@@ -789,32 +924,36 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
             val capped = values.number("value").coerceIn(0.0, maximum)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(values.text("label"), style = PackTheme.caption)
-                ProgressBar(if (maximum > 0) capped / maximum else 0.0)
+                ProgressBar(if (maximum > 0) capped / maximum else 0.0, PaintStyles.tone("Progress", styleName).tint(PackTheme.accent))
             }
         }
         RenderComponent.ProgressRing -> {
             val maximum = values.number("maximum")
             val capped = values.number("value").coerceIn(0.0, maximum)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProgressDial(if (maximum > 0) capped / maximum else 0.0)
+                ProgressDial(if (maximum > 0) capped / maximum else 0.0, PaintStyles.tone("ProgressRing", styleName).tint(PackTheme.accent))
                 Column { Text(values.text("label"), style = PackTheme.caption); if (values.text("text").isNotEmpty()) Text(values.text("text"), style = PackTheme.body) }
             }
         }
         RenderComponent.Spinner -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(22.dp), color = PaintStyles.tone("Spinner", styleName).tint(PackTheme.accent), strokeWidth = 2.dp)
             Text(values.text("label"), style = PackTheme.caption)
         }
-        RenderComponent.Snackbar -> Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") }) {
+        RenderComponent.Snackbar -> Surface(shape = RoundedCornerShape(12.dp),
+            color = PaintStyles.tone("Snackbar", styleName).container(MaterialTheme.colorScheme.secondaryContainer),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = values.text("accessibilityLabel") }) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(values.text("message"), Modifier.weight(1f), style = PackTheme.body)
                 if (values.text("actionText").isNotEmpty()) TextButton(onClick = { emit("onAction", null) }) { Text(values.text("actionText")) }
             }
         }
         RenderComponent.Skeleton -> Box(Modifier.size(values.number("width").dp, values.number("height").dp)
-            .background(PackTheme.muted.copy(alpha = .2f), RoundedCornerShape(if (values.flag("rounded")) 12.dp else 0.dp)))
-        RenderComponent.Divider -> Box(Modifier.fillMaxWidth().height(1.dp).background(PackTheme.muted.copy(alpha = .3f)))
+            .background(PaintStyles.tone("Skeleton", styleName).tint(PackTheme.muted).copy(alpha = .2f),
+                RoundedCornerShape(if (values.flag("rounded")) 12.dp else 0.dp)))
+        RenderComponent.Divider -> Box(Modifier.fillMaxWidth().height(1.dp)
+            .background(PaintStyles.tone("Divider", styleName).tint(PackTheme.muted).copy(alpha = .3f)))
         RenderComponent.Spacer -> Spacer(Modifier.height(when (StyleFamilies.resolve("Spacer", styleName)) { "small" -> 4.dp; "large" -> 24.dp; "none" -> 0.dp; else -> 12.dp }))
-        RenderComponent.Timer -> NativeTimer(values.number("millis"), values.flag("down"), StyleFamilies.heading("Timer", styleName))
+        RenderComponent.Timer -> NativeTimer(values.number("millis"), values.flag("down"), PaintStyles.text("Timer", styleName))
         RenderComponent.Ticker -> {
             val running = values.flag("running")
             val interval = values.number("intervalMs").toLong().coerceAtLeast(1)
@@ -936,7 +1075,10 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
         }
         RenderComponent.Stage -> {
             val perspective = values.number("perspective", 900.0)
-            Box(Modifier.fillMaxWidth().heightIn(min = values.number("height").dp)) {
+            val floor = PaintStyles.stageFloor(styleName)
+            Box(Modifier.fillMaxWidth()
+                .let { if (floor) it.background(PackTheme.surface, RoundedCornerShape(PackTheme.surfaceRadius)) else it }
+                .heightIn(min = values.number("height").dp)) {
                 CompositionLocalProvider(LocalPerspective provides perspective, LocalStageDepth provides true) {
                     Box(Modifier.fillMaxWidth()) {
                         // Transform layers sort their interpolated depth; ties keep source order.
@@ -945,10 +1087,23 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
                 }
             }
         }
-        RenderComponent.Surface ->
-            FramedGraphicsSurface(values.number("width"), values.number("height"), values.json("shapes"),
-                values.slot("onPointer"), values.slot("onFrame"), values.text("accessibilityLabel"), dispatch)
-        RenderComponent.Sparkline -> {
+        RenderComponent.Surface -> {
+            // The declared fill decides the background: the picture's own declared size, the full width
+            // the surface was given, or nothing behind the shapes.
+            val fill = PaintStyles.surfaceFill(styleName)
+            val picture: @Composable () -> Unit = {
+                FramedGraphicsSurface(values.number("width"), values.number("height"), values.json("shapes"),
+                    values.slot("onPointer"), values.slot("onFrame"), values.text("accessibilityLabel"), dispatch)
+            }
+            when (fill) {
+                SurfaceFill.CLEAR -> picture()
+                SurfaceFill.FILL -> Box(Modifier.fillMaxWidth()
+                    .background(PackTheme.surface, RoundedCornerShape(PackTheme.surfaceRadius))) { picture() }
+                SurfaceFill.DEFAULT -> Box(Modifier.size(values.number("width").dp, values.number("height").dp)
+                    .background(PackTheme.surface, RoundedCornerShape(PackTheme.surfaceRadius))) { picture() }
+            }
+        }
+        RenderComponent.Sparkline -> Toned("Sparkline", styleName) {
             val series = values.numbers("series")
             val second = values.numbers("series2")
             val mode = ChartModes.mode(series, second, values.flag("bars"), values.text("series2Style"))
