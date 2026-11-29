@@ -401,8 +401,14 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
       let expires: string = s.text(value.expires); let expired: string = s.text(value.expired);
       if (expires !== "expires_"+id) { return "ADMISSION_OWNERSHIP: operation expiry instant differs from its identity: "+id+" "+expires; }
       if (expired !== "expired_"+id) { return "ADMISSION_OWNERSHIP: operation expiry prerequisite differs from its identity: "+id+" "+expired; }
+      // The clock period the relative window was captured in is the third carried fact of the same
+      // record, so a dropped one leaves a window a later period can still decide.
+      if (!Object.hasOwn(value,"period")) { return "ADMISSION_OWNERSHIP: operation without its clock period identity: "+id; }
+      let period: string = s.text(value.period);
+      if (period !== "period_"+id) { return "ADMISSION_OWNERSHIP: operation clock period differs from its identity: "+id+" "+period; }
       if (!s.contains(declared,expires)) { return "ADMISSION_OWNERSHIP: operation expiry instant outside the compiled declarations: "+id+" "+expires; }
       if (!s.contains(declared,expired)) { return "ADMISSION_OWNERSHIP: operation expiry prerequisite outside the compiled declarations: "+id+" "+expired; }
+      if (!s.contains(declared,period)) { return "ADMISSION_OWNERSHIP: operation clock period outside the compiled declarations: "+id+" "+period; }
       // A triggered operation is raised from exactly one issued event slot, and the resource it is
       // raised from advances the revision of this operation: a dropped trigger resource would leave a
       // stale invocation looking current, which is the fact this check exists to catch.
@@ -563,14 +569,17 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
     if (deadlines.length < operationIds.length) { return "ADMISSION_OWNERSHIP: expiry deadline records differ from the issued operations"; }
     let expiring: string[] = []; let issued: string[] = [];
     for (let pair of deadlines) {
-      let expires: string = s.optionalText(pair,"expires"); let expired: string = s.optionalText(pair,"expired");
+      let expires: string = s.optionalText(pair,"expires"); let expired: string = s.optionalText(pair,"expired"); let period: string = s.optionalText(pair,"period");
       if (s.contains(issued,expires+"/"+expired)) { return "ADMISSION_OWNERSHIP: duplicate expiry deadline: "+expires; }
       issued[issued.length] = expires+"/"+expired;
       if (!s.contains(declared,expires)) { return "ADMISSION_OWNERSHIP: expiry deadline outside the compiled declarations: "+expires; }
       if (!s.contains(declared,expired)) { return "ADMISSION_OWNERSHIP: expiry prerequisite outside the compiled declarations: "+expired; }
+      if (period.trim() === "") { return "ADMISSION_OWNERSHIP: expiry deadline without its clock period identity: "+expires; }
+      if (!s.contains(declared,period)) { return "ADMISSION_OWNERSHIP: expiry deadline clock period outside the compiled declarations: "+period; }
       if (expires.startsWith("expires_")) {
         let operation: string = expires.substring(8);
         if (expires !== "expires_"+operation || expired !== "expired_"+operation) { return "ADMISSION_OWNERSHIP: expiry deadline differs from its operation identity: "+operation; }
+        if (period !== "period_"+operation) { return "ADMISSION_OWNERSHIP: expiry deadline clock period differs from its operation identity: "+operation; }
         if (!s.contains(operationIds,operation)) { return "ADMISSION_OWNERSHIP: expiry deadline names no issued operation: "+operation; }
         if (s.contains(expiring,operation)) { return "ADMISSION_OWNERSHIP: operation carries two expiry deadlines: "+operation; }
         expiring[expiring.length] = operation;
@@ -581,6 +590,7 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
         if (!expires.endsWith("_expires")) { return "ADMISSION_OWNERSHIP: expiry deadline names no issued result: "+expires; }
         let result: string = expires.substring(0,expires.length-8);
         if (expired !== result+"_expired") { return "ADMISSION_OWNERSHIP: expiry deadline differs from its result identity: "+result; }
+        if (period !== result+"_period") { return "ADMISSION_OWNERSHIP: expiry deadline clock period differs from its result identity: "+result; }
       }
     }
     for (let id of operationIds) { if (!s.contains(expiring,id)) { return "ADMISSION_OWNERSHIP: issued operation without its expiry deadline: "+id; } }

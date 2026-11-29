@@ -30,7 +30,7 @@ export class Source { deal: string; dealui: string; }
 // field list are compiler metadata. They are rebuilt on every assembly and never emitted into
 // generated source.
 export class SlotRecord { id: string; need: string; status: string; reads: string[]; writes: string[]; outputs: string[]; event: string; trigger: string; action: string; provider: boolean; allowedKinds: string[]; instance: string; reason: string; }
-export class OperationRecord { id: string; owner: string; module: string; function: string; trigger: string; triggerResource: string; rowKey: string; dependencies: string[]; arguments: Record<string, string>; expires: string; expired: string; }
+export class OperationRecord { id: string; owner: string; module: string; function: string; trigger: string; triggerResource: string; rowKey: string; dependencies: string[]; arguments: Record<string, string>; expires: string; expired: string; period: string; }
 // The runtime route of one checked event slot: the operation its trigger raises, the ordered queue its
 // committed events are retained in and the issued carrier the Session resolves the dispatch slot from.
 // None of it is emitted source and no model string can add, rename or duplicate one.
@@ -38,8 +38,11 @@ export class TriggerRecord { slot: string; need: string; operation: string; even
 // An authorized initial read: the authoritative activation-needed field the compiled reducer clears
 // before its effect starts and the issued carrier the Session dispatches once at activation.
 export class ActivationRecord { instance: string; field: string; action: string; carrier: string; }
-// The independently scheduled expiry transition and the deadline pair of every emitted operation.
-export class DeadlineRecord { expires: string; expired: string; }
+// The independently scheduled expiry transition and the deadline record of every emitted operation
+// and provider-bearing part: the recorded instant, the unexpired prerequisite the currentness hook
+// reads, and the Session clock period the relative window was captured in. A period identity of -1
+// means the record has no relative window, so a period change never retires an absolute instant.
+export class DeadlineRecord { expires: string; expired: string; period: string; }
 export class ExpiryRecord { action: string; carrier: string; deadlines: DeadlineRecord[]; }
 export class CompositeRecord { action: string; type: string; update: string; arms: string[]; }
 // The ownership matrix assembly decided over written resources, carried as compiler metadata so
@@ -628,7 +631,7 @@ export async function assembleWith(composition: screens.Composition, computation
     if (triggerKind === "row_tap" && !issuedField(allFields,rowKeyResource)) { s.reject("Row tap has no captured row identity: "+binding.id+" "+rowKeyResource); }
     let condition: string = ""; for (let item of ready) { if (item === "true") { continue; } if (condition === "") { condition = item; } else { condition = condition+" && "+item; } }
     if (condition === "") { condition = "true"; }
-    operations[operations.length] = {id:binding.id,owner:binding.owner,module:binding.module,function:binding.function,trigger:triggerKind,triggerResource:triggerValue,rowKey:rowKeyResource,dependencies:dependencies,arguments:binding.arguments,expires:"expires_"+binding.id,expired:"expired_"+binding.id};
+    operations[operations.length] = {id:binding.id,owner:binding.owner,module:binding.module,function:binding.function,trigger:triggerKind,triggerResource:triggerValue,rowKey:rowKeyResource,dependencies:dependencies,arguments:binding.arguments,expires:"expires_"+binding.id,expired:"expired_"+binding.id,period:"period_"+binding.id};
     conditions[conditions.length] = condition;
     for (let suffix of ["revision","status","sequence","phase"]) {
       let name: string = suffix+"_"+binding.id; s.unique(storageNames,name);
@@ -641,13 +644,14 @@ export async function assembleWith(composition: screens.Composition, computation
     // expiry, 0 meaning no expiry; the unexpired flag is what compiled policy materializes from it.
     // Both are authoritative, so a cold restore keeps the recorded deadline and the expired state that
     // survived with it, and the currentness hook reads the flag rather than source.
-    for (let suffix of ["expires","expired"]) {
+    for (let suffix of ["expires","expired","period"]) {
       let name: string = suffix+"_"+binding.id; s.unique(storageNames,name);
       let still: string = "0"; let kind: string = "number";
       if (suffix === "expired") { still = "false"; kind = "boolean"; }
+      if (suffix === "period") { still = "-1"; }
       allFields[allFields.length] = {instance:"operation",local:name,name:name,type:kind,role:"authoritative",initial:still};
     }
-    deadlines[deadlines.length] = {expires:"expires_"+binding.id,expired:"expired_"+binding.id};
+    deadlines[deadlines.length] = {expires:"expires_"+binding.id,expired:"expired_"+binding.id,period:"period_"+binding.id};
     // A clock-end or entry-added trigger commits an ordered queue of event identities with the row or
     // clock data captured at the event. The queue is authoritative, so an event an admission has not
     // consumed is retained across a committed edit and across a cold reopen; the checked event slot's
@@ -753,16 +757,24 @@ export async function assembleWith(composition: screens.Composition, computation
     if (!Object.hasOwn(instance,"deadlines")) { continue; }
     for (let pair of instance.deadlines as screens.Deadline[]) {
       let expires: string = s.text(pair.expires); let expired: string = s.text(pair.expired);
-      let instant: Field | null = null; let flag: Field | null = null;
-      for (let entry of allFields) { if (entry.name === expires) { instant = entry; } if (entry.name === expired) { flag = entry; } }
+      let instant: Field | null = null; let flag: Field | null = null; let window: Field | null = null;
+      // The period identity is the one the part records the window it was admitted under in, derived
+      // from the same result identity as the deadline pair: `..._period` for a result whose instant is
+      // `..._expires`. It is a number field (-1 when the record has no relative window), so a part can
+      // never name one identity for its instant and another for its period.
+      if (!expires.endsWith("_expires")) { s.reject("Instance deadline instant is not the result identity: "+instance.id+" "+expires); }
+      let period: string = expires.substring(0,expires.length-8)+"_period";
+      for (let entry of allFields) { if (entry.name === expires) { instant = entry; } if (entry.name === expired) { flag = entry; } if (entry.name === period) { window = entry; } }
       if (instant === null || flag === null) { s.reject("Instance deadline is not an issued resource: "+instance.id+" "+expires); }
+      if (window === null) { s.reject("Instance deadline period is not an issued resource: "+instance.id+" "+period); }
       if ((instant as Field).type !== "number") { s.reject("Instance deadline instant is not an issued number: "+instance.id+" "+expires); }
       if ((flag as Field).type !== "boolean") { s.reject("Instance deadline prerequisite is not an issued boolean: "+instance.id+" "+expired); }
-      if ((instant as Field).role !== "authoritative" || (flag as Field).role !== "authoritative") { s.reject("Instance deadline is not authoritative state: "+instance.id+" "+expires); }
+      if ((window as Field).type !== "number") { s.reject("Instance deadline period is not an issued number: "+instance.id+" "+period); }
+      if ((instant as Field).role !== "authoritative" || (flag as Field).role !== "authoritative" || (window as Field).role !== "authoritative") { s.reject("Instance deadline is not authoritative state: "+instance.id+" "+expires); }
       let known: boolean = false;
       for (let prior of deadlines) { if (prior.expires === expires && prior.expired === expired) { known = true; } }
       if (known) { s.reject("Duplicate issued deadline: "+expires); }
-      deadlines[deadlines.length] = {expires:expires,expired:expired};
+      deadlines[deadlines.length] = {expires:expires,expired:expired,period:period};
     }
   }
   let routeIndex: number = 0;
@@ -808,7 +820,7 @@ export async function assembleWith(composition: screens.Composition, computation
     operationSource = operationSource+"export class ExpireSession { at: number; }\n"
       +"// @ui-update\nexport function update_ExpireSession(state: AppState, action: ExpireSession): AppState {\n"
       +"  if (!Number.isFinite(action.at)) { return state; }\n"
-      +"  return bump(expireOperations(state, action.at), state);\n}\n";
+      +"  return bump(expireOperations(state, action.at, composerSession.period()), state);\n}\n";
   }
   // An authorized initial read is issued by the implementation that owns it: its emitted carrier, the
   // action it dispatches, and the authoritative activation-needed field compiled admission reads.
@@ -932,6 +944,10 @@ export async function assembleWith(composition: screens.Composition, computation
   // same facts for the call it admits, so the composed pair imports that host-owned module once under its
   // own alias the moment any instance dispatches an issued operation or issues a trigger route.
   if (routeIds.length > 0) { addImport(imports,"embedding/session","composerSession"); }
+  // The expiry transition revalidates every recorded relative window against the live Session period,
+  // so a composition that issues a deadline reads the same host facts a trigger route does. A resume
+  // therefore retires evidence captured before it instead of leaving it operational until its instant.
+  if (deadlines.length > 0) { addImport(imports,"embedding/session","composerSession"); }
   for (let instanceId of Object.keys(dispatchesByInstance)) {
     for (let record of dispatchesByInstance[instanceId] as screens.Dispatch[]) { addImport(imports,"embedding/session","session"); }
   }
@@ -1020,17 +1036,21 @@ export async function assembleWith(composition: screens.Composition, computation
           let suffix: string = String(index);
           body = body+"  let relative"+suffix+": number = session.relativeMs("+literals.quote(call.module)+","+literals.quote(call.function)+");\n"
             +"  let absolute"+suffix+": number = session.absolute("+literals.quote(call.module)+","+literals.quote(call.function)+");\n"
-            +"  let expiresAt"+suffix+": number = relative"+suffix+" >= 0 ? admittedAt+relative"+suffix+" : (absolute"+suffix+" >= 0 ? absolute"+suffix+" : 0);\n";
+            +"  let expiresAt"+suffix+": number = relative"+suffix+" >= 0 ? admittedAt+relative"+suffix+" : (absolute"+suffix+" >= 0 ? absolute"+suffix+" : 0);\n"
+            // The period identity is the Session clock period the relative window was admitted in. It is
+            // authoritative state, so the expiry transition can retire this evidence after a suspend and
+            // a resume without waiting for its instant; an absolute instant or no window records -1.
+            +"  let period"+suffix+": number = relative"+suffix+" >= 0 ? session.period() : -1;\n";
           if (record.attempt === "") {
             // A written effect carries no attempt field of its own: composition records the action it
             // admitted beside the issued sequence, so a duplicate tap of that same action dispatches
             // nothing while the call it duplicated is still in flight.
             let attemptField: string = "attempt_"+item.id+"_"+s.identifier(record.action);
             let changes: Record<string, string> = {}; changes[attemptField] = "action";
-            body = body+"  if ("+selection(record)+") { let stamped: AppState = "+copyExpression(allFields,changes,"next")+"; return admitOperation(state, stamped, "+literals.quote(record.operation)+", state.sequence_"+record.operation+"+1, "+literals.quote(record.phase)+", expiresAt"+suffix+", admittedAt); }\n";
+            body = body+"  if ("+selection(record)+") { let stamped: AppState = "+copyExpression(allFields,changes,"next")+"; return admitOperation(state, stamped, "+literals.quote(record.operation)+", state.sequence_"+record.operation+"+1, "+literals.quote(record.phase)+", expiresAt"+suffix+", admittedAt, period"+suffix+"); }\n";
           } else {
             body = body+"  let attempt"+suffix+": number = next."+qualified(item.id,record.attempt)+";\n"
-              +"  if ("+selection(record)+" && attempt"+suffix+" !== state."+qualified(item.id,record.attempt)+") { return admitOperation(state, next, "+literals.quote(record.operation)+", attempt"+suffix+", "+literals.quote(record.phase)+", expiresAt"+suffix+", admittedAt); }\n";
+              +"  if ("+selection(record)+" && attempt"+suffix+" !== state."+qualified(item.id,record.attempt)+") { return admitOperation(state, next, "+literals.quote(record.operation)+", attempt"+suffix+", "+literals.quote(record.phase)+", expiresAt"+suffix+", admittedAt, period"+suffix+"); }\n";
           }
           index = index+1;
         }
@@ -1040,7 +1060,7 @@ export async function assembleWith(composition: screens.Composition, computation
         // answers, and only the sequence that answers this invocation changes the operation's status, so
         // an obsolete completion publishes no business result and retires no other attempt.
         let instant: string = "action."+s.identifier((settles[0] as screens.Dispatch).instant);
-        body = "  let live: AppState = expireOperations(state, "+instant+");\n  let updated: AppState = recompute("+reducer+"(live, action));\n  let next: AppState = bump(updated, live);\n";
+        body = "  let live: AppState = expireOperations(state, "+instant+", session.period());\n  let updated: AppState = recompute("+reducer+"(live, action));\n  let next: AppState = bump(updated, live);\n";
         for (let record of settles) {
           let sequence: string = "action."+s.identifier(record.attempt);
           let settled: string = "next."+qualified(item.id,record.outcome);
@@ -1153,37 +1173,43 @@ export async function assembleWith(composition: screens.Composition, computation
     operationIndex = operationIndex+1;
   }
   hook = hook+"  return false;\n}\n";
-  // The expiry transition decides the one prerequisite the hook cannot: the Session supplies the
-  // reading its lane admitted and compiled policy compares it with each recorded instant. An
-  // undecidable reading expires an operation that has a deadline, and an operation that already
-  // expired is never re-trusted, so a later matched reading cannot make it current again.
+  // The expiry transition decides the two prerequisites the hook cannot: the Session supplies the
+  // reading its lane admitted and the clock period that reading belongs to, and compiled policy compares
+  // them with each recorded instant and with the period its relative window was captured in. An
+  // undecidable reading expires an operation that has a deadline, a changed clock period expires every
+  // recorded relative window, and an operation that already expired is never re-trusted, so a later
+  // matched reading cannot make it current again. An absolute instant is not a relative window: its
+  // recorded period identity is -1, so a Session suspend and resume never reopen it.
   // The expiry transition retires every issued deadline, whether it belongs to a composed operation or to
   // a provider-bearing part. The flag is what every readiness, publication and admission reads, so an
   // expired evidence is display-only from the reading that retires it.
-  let expirySource: string = "export function expireOperations(state: AppState, at: number): AppState {\n";
+  let expirySource: string = "export function expireOperations(state: AppState, at: number, period: number): AppState {\n";
   if (deadlines.length === 0) { expirySource = expirySource+"  return state;\n}\n"; }
   else {
     let expiredChanges: Record<string, string> = {};
+    expirySource = expirySource+"  let decided: boolean = Number.isFinite(period) && Math.floor(period) === period && period >= 0;\n";
     for (let deadline of deadlines) {
       let name: string = deadline.expired;
-      expirySource = expirySource+"  let "+name+": boolean = state."+name+";\n  if (!"+name+" && state."+deadline.expires+" !== 0 && (!Number.isFinite(at) || at >= state."+deadline.expires+")) { "+name+" = true; }\n";
+      expirySource = expirySource+"  let "+name+": boolean = state."+name+";\n  if (!"+name+" && ((state."+deadline.period+" >= 0 && (!decided || state."+deadline.period+" !== period)) || (state."+deadline.expires+" !== 0 && (!Number.isFinite(at) || at >= state."+deadline.expires+")))) { "+name+" = true; }\n";
       expiredChanges[name] = name;
     }
     expirySource = expirySource+"  return recompute("+copyExpression(allFields,expiredChanges,"state")+");\n}\n";
   }
   // Admission records the deadline of the invocation it admits through this transition: the recorded
-  // instant (0 meaning no expiry), the cleared prerequisite and the admission reading belong to the same
-  // decision, so an explicit retry is not refused forever by the deadline of the invocation it replaces.
-  // A deadline the admission reading has already passed is refused exactly as the compiled operation
-  // model refuses "Operation expiry before admission", so the two policies never disagree. Recording the
-  // prerequisite never re-trusts the correlation of the expired invocation: admission captures the new
-  // sequence and phase before it records, and the hook compares them.
-  let recordExpiry: string = "export function recordExpiry(state: AppState, operationId: string, expiresAt: number, admittedAt: number): AppState {\n";
+  // instant (0 meaning no expiry), the cleared prerequisite, the Session clock period its relative
+  // window was captured in and the admission reading belong to the same decision, so an explicit retry
+  // is not refused forever by the deadline of the invocation it replaces. A deadline the admission
+  // reading has already passed is refused exactly as the compiled operation model refuses "Operation
+  // expiry before admission", so the two policies never disagree. Recording the prerequisite never
+  // re-trusts the correlation of the expired invocation: admission captures the new sequence and phase
+  // before it records, and the hook compares them.
+  let recordExpiry: string = "export function recordExpiry(state: AppState, operationId: string, expiresAt: number, admittedAt: number, period: number): AppState {\n";
   if (operations.length === 0) { recordExpiry = recordExpiry+"  return state;\n}\n"; }
   else {
     recordExpiry = recordExpiry+"  if (expiresAt !== 0 && (!Number.isFinite(expiresAt) || expiresAt < 0 || expiresAt < admittedAt)) { return state; }\n";
+    recordExpiry = recordExpiry+"  if (!Number.isFinite(period) || Math.floor(period) !== period || period < -1) { return state; }\n";
     for (let operation of operations) {
-      let changes: Record<string, string> = {}; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false";
+      let changes: Record<string, string> = {}; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false"; changes[operation.period] = "period";
       recordExpiry = recordExpiry+"  if (operationId === "+literals.quote(operation.id)+") { return recompute("+copyExpression(allFields,changes,"state")+"); }\n";
     }
     recordExpiry = recordExpiry+"  return state;\n}\n";
@@ -1198,11 +1224,12 @@ export async function assembleWith(composition: screens.Composition, computation
   // about the tap; it commits with the record this transition writes, and an attempt the record does not
   // admit returns the pre-reducer state, so a lane whose operation is already in flight keeps its control
   // eligible instead of recording a private attempt no emitted reducer would ever retire.
-  let admitSource: string = "export function admitOperation(state: AppState, candidate: AppState, operationId: string, sequence: number, phase: string, expiresAt: number, admittedAt: number): AppState {\n";
+  let admitSource: string = "export function admitOperation(state: AppState, candidate: AppState, operationId: string, sequence: number, phase: string, expiresAt: number, admittedAt: number, period: number): AppState {\n";
   if (operations.length === 0) { admitSource = admitSource+"  return state;\n}\n"; }
   else {
     admitSource = admitSource+"  if (!Number.isFinite(sequence) || sequence < 1 || phase === \"\" || !Number.isFinite(admittedAt) || admittedAt < 1) { return state; }\n";
     admitSource = admitSource+"  if (expiresAt !== 0 && (!Number.isFinite(expiresAt) || expiresAt < 0)) { return state; }\n";
+    admitSource = admitSource+"  if (!Number.isFinite(period) || Math.floor(period) !== period || period < -1) { return state; }\n";
     // The issued prerequisites are the admission's own decision, not only the send and reply checks: an
     // unready argument, an invalid draft or an expired evidence refuses the invocation before any record
     // is written, so a refused admission changes no business state (the owner's candidate included) and
@@ -1212,7 +1239,7 @@ export async function assembleWith(composition: screens.Composition, computation
       let status: string = "status_"+operation.id;
       admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && !("+conditions[admissionIndex]+")) { return state; }\n";
       admissionIndex = admissionIndex+1;
-      let changes: Record<string, string> = {}; changes[status] = "\"pending\""; changes["sequence_"+operation.id] = "sequence"; changes["phase_"+operation.id] = "phase"; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false";
+      let changes: Record<string, string> = {}; changes[status] = "\"pending\""; changes["sequence_"+operation.id] = "sequence"; changes["phase_"+operation.id] = "phase"; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false"; changes[operation.period] = "period";
       admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && state."+status+" !== \"pending\") { return recompute("+copyExpression(allFields,changes,"candidate")+"); }\n";
     }
     admitSource = admitSource+"  return state;\n}\n";
@@ -1225,7 +1252,7 @@ export async function assembleWith(composition: screens.Composition, computation
   if (operations.length === 0) { settleSource = settleSource+"  return state;\n}\n"; }
   else {
     settleSource = settleSource+"  if (status !== \"ready\" && status !== \"error\" && status !== \"stale\") { return state; }\n";
-    settleSource = settleSource+"  let live: AppState = expireOperations(state, at);\n";
+    settleSource = settleSource+"  let live: AppState = expireOperations(state, at, composerSession.period());\n";
     for (let operation of operations) {
       let status: string = "status_"+operation.id;
       let changes: Record<string, string> = {}; changes[status] = "status";
@@ -1663,10 +1690,14 @@ function triggerRoute(id: string, kind: string, queue: string, eventClass: strin
     +"  let admittedAt: number = composerSession.now();\n"
     +"  let relative: number = composerSession.relativeMs("+literals.quote(moduleName)+","+literals.quote(functionName)+");\n"
     +"  let absolute: number = composerSession.absolute("+literals.quote(moduleName)+","+literals.quote(functionName)+");\n"
+    // A relative window belongs to the Session clock period it was admitted in, so the record captures
+    // that identity and the expiry transition retires it when a suspend or resume starts another one.
+    // An absolute instant or an admission with no window records -1 and is unaffected by the period.
+    +"  let period: number = relative >= 0 ? composerSession.period() : -1;\n"
     +"  let expiresAt: number = 0;\n"
     +"  if (relative >= 0) { expiresAt = admittedAt + relative; }\n"
     +"  else if (absolute >= 0) { expiresAt = absolute; }\n"
-    +"  return recordExpiry("+accepted+", "+literals.quote(id)+", expiresAt, admittedAt);\n"
+    +"  return recordExpiry("+accepted+", "+literals.quote(id)+", expiresAt, admittedAt, period);\n"
     +"}\n"
     +"// @ui-update\nexport function update_"+dispatch+"(state: AppState, action: "+dispatch+"): AppState {\n"
     +"  let updated: AppState = recompute(trigger_"+id+"(state, action));\n"

@@ -79,19 +79,26 @@ assert.strictEqual(composite.ready,true,'the composite did not commit a validate
 // answers, and a restored pending invocation is captured work that restores stale.
 const expiry=vm.runInContext(`(()=>{const app=dealLoad(dealFactories,'experience.js').entry;
  const initial=app.initialState.$f();
- const admitted=app.admitOperation.$f(initial,initial,'write',7,'send',1000,1000);
+ const admitted=app.admitOperation.$f(initial,initial,'write',7,'send',1000,1000,0);
  const sequence=admitted.sequence_write, phase=admitted.phase_write, revision=admitted.revision_write;
- const unexpired=app.expireOperations.$f(admitted,999);
- const past=app.expireOperations.$f(admitted,1000);
- const undecidable=app.expireOperations.$f(admitted,0/0);
- const later=app.expireOperations.$f(past,500);
- const duplicate=app.admitOperation.$f(admitted,admitted,'write',8,'send',2000,2000);
+ const unexpired=app.expireOperations.$f(admitted,999,0);
+ const past=app.expireOperations.$f(admitted,1000,0);
+ const undecidable=app.expireOperations.$f(admitted,0/0,0);
+ const later=app.expireOperations.$f(past,500,0);
+ // A Session suspend and resume start a new clock period: a recorded relative window captured in the
+ // earlier one is undecidable although its instant is still ahead, so the expiry transition retires it
+ // and the currentness hook refuses it. An absolute window records no period and survives the change.
+ const resumed=app.expireOperations.$f(admitted,999,1);
+ const resumedHook=app.invocationCurrent.$f(resumed,'write',sequence,phase,revision);
+ const absolute=app.admitOperation.$f(initial,initial,'write',9,'send',4000,1000,-1);
+ const absoluteAfterResume=app.expireOperations.$f(absolute,999,1);
+ const duplicate=app.admitOperation.$f(admitted,admitted,'write',8,'send',2000,2000,0);
  const candidate=app.update_f_a_Change.$f(initial,app.f_a_Change$new({value:9},'t',1,1));
- const refusedCandidate=app.admitOperation.$f(admitted,candidate,'write',8,'send',2000,2000);
- const undecidableAdmission=app.admitOperation.$f(initial,initial,'write',1,'send',0/0,0);
- const negativeDeadline=app.admitOperation.$f(initial,initial,'write',1,'send',-1,1);
- const zeroSequence=app.admitOperation.$f(initial,initial,'write',0,'send',0,0);
- const unissuedAdmission=app.admitOperation.$f(initial,initial,'other',1,'send',5000,5000);
+ const refusedCandidate=app.admitOperation.$f(admitted,candidate,'write',8,'send',2000,2000,0);
+ const undecidableAdmission=app.admitOperation.$f(initial,initial,'write',1,'send',0/0,0,0);
+ const negativeDeadline=app.admitOperation.$f(initial,initial,'write',1,'send',-1,1,0);
+ const zeroSequence=app.admitOperation.$f(initial,initial,'write',0,'send',0,0,0);
+ const unissuedAdmission=app.admitOperation.$f(initial,initial,'other',1,'send',5000,5000,0);
  const settled=app.settleOperation.$f(past,'write',7,'error',1000);
  const settledOther=app.settleOperation.$f(past,'write',6,'ready',1000);
  const settledUnissued=app.settleOperation.$f(past,'other',7,'ready',1000);
@@ -103,7 +110,9 @@ const expiry=vm.runInContext(`(()=>{const app=dealLoad(dealFactories,'experience
  // taken by the prior process, so a device restart leaves the current clock unable to decide it.
  const settledReady=app.settleOperation.$f(admitted,'write',7,'ready',999);
  const restoredUndecidable=app.bridgeRestoredState.$f(app.bridgePersistedState.$f(settledReady));
- return {admittedStatus:admitted.status_write,admittedSequence:sequence,admittedPhase:phase,admittedExpires:admitted.expires_write,admittedFlag:admitted.expired_write,admittedHook:app.invocationCurrent.$f(admitted,'write',sequence,phase,revision),
+ return {admittedStatus:admitted.status_write,admittedSequence:sequence,admittedPhase:phase,admittedExpires:admitted.expires_write,admittedFlag:admitted.expired_write,admittedPeriod:admitted.period_write,admittedHook:app.invocationCurrent.$f(admitted,'write',sequence,phase,revision),
+  resumedFlag:resumed.expired_write,resumedHook:resumedHook,
+  absoluteAfterResumeFlag:absoluteAfterResume.expired_write,absolutePeriod:absolute.period_write,
   unexpiredFlag:unexpired.expired_write,unexpiredHook:app.invocationCurrent.$f(unexpired,'write',sequence,phase,revision),
   pastFlag:past.expired_write,pastHook:app.invocationCurrent.$f(past,'write',sequence,phase,revision),
   undecidableFlag:undecidable.expired_write,retrusted:app.invocationCurrent.$f(later,'write',sequence,phase,revision),
@@ -116,7 +125,7 @@ const expiry=vm.runInContext(`(()=>{const app=dealLoad(dealFactories,'experience
   restoredSettledStatus:restoredSettled.status_write,
   restoredExpiredFlag:restoredExpired.expired_write,restoredExpiredHook:app.invocationCurrent.$f(restoredExpired,'write',sequence,phase,revision),
   restoredUndecidableDeadline:restoredUndecidable.expires_write,restoredUndecidableFlag:restoredUndecidable.expired_write,restoredUndecidableStatus:restoredUndecidable.status_write,
-  noDeadline:app.expireOperations.$f(initial,1e15).expired_write,noDeadlineUndecidable:app.expireOperations.$f(initial,0/0).expired_write,
+  noDeadline:app.expireOperations.$f(initial,1e15,0).expired_write,noDeadlineUndecidable:app.expireOperations.$f(initial,0/0,0).expired_write,
   unissuedHook:app.invocationCurrent.$f(admitted,'other',sequence,phase,revision),
   wrongRevision:app.invocationCurrent.$f(admitted,'write',sequence,phase,revision+1)};})()`,context);
 assert.strictEqual(expiry.admittedStatus,'pending','admission did not write the issued operation status');
@@ -124,7 +133,12 @@ assert.strictEqual(expiry.admittedSequence,7,'admission did not record the attem
 assert.strictEqual(expiry.admittedPhase,'send','admission did not record the attempt phase');
 assert.strictEqual(expiry.admittedExpires,1000,'admission did not record the invocation deadline');
 assert.strictEqual(expiry.admittedFlag,false,'admission kept an expired prerequisite it replaced');
+assert.strictEqual(expiry.admittedPeriod,0,'admission did not record the Session clock period of the relative window');
 assert.strictEqual(expiry.admittedHook,true,'an admitted unexpired operation with its correlation is not current');
+assert.strictEqual(expiry.resumedFlag,true,'a period change left a recorded relative window operational');
+assert.strictEqual(expiry.resumedHook,false,'a relative window from another Session period established currentness');
+assert.strictEqual(expiry.absolutePeriod,-1,'an absolute window recorded a relative clock period');
+assert.strictEqual(expiry.absoluteAfterResumeFlag,false,'a period change retired an absolute window');
 assert.strictEqual(expiry.unexpiredFlag,false,'a reading before the recorded expiry expired the operation');
 assert.strictEqual(expiry.unexpiredHook,true,'a reading before the recorded expiry lost currentness');
 assert.strictEqual(expiry.pastFlag,true,'a reading past the recorded expiry did not expire the operation');

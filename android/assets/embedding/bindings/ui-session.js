@@ -215,18 +215,27 @@ globalThis.mountDealUi = function(factories, entryId, persistedState = null, app
     }
     return '';
   };
-  // The expiry transition is scheduled by the Session's own lane and is dispatched only for a deadline
-  // the reading that lane took has reached, so it progresses while detached and costs no revision, no
-  // recompute and no render while every recorded deadline is still ahead. An undecidable reading is not
-  // the absence of a deadline: the compiled transition expires an operation that has one.
+  // The expiry transition is scheduled by the Session's own lane and is dispatched for a deadline the
+  // reading that lane took has reached or for a recorded relative window a Session suspend and resume
+  // carried into another clock period, so it progresses while detached and costs no revision, no
+  // recompute and no render while every recorded deadline is still ahead and still in its own period.
+  // An undecidable reading is not the absence of a deadline: the compiled transition expires an
+  // operation that has one.
   globalThis.dealExpire = function(monotone) {
     if (expiryRoute === null || !Array.isArray(expiryRoute.deadlines) || expiryRoute.deadlines.length === 0) return '';
     const state = stateNow(false);
     if (state === null) return '';
+    // The Session clock period is a host fact beside the window itself. A recorded relative window whose
+    // period is no longer the live one is undecidable, so the transition is dispatched even though its
+    // instant is still ahead; the compiled policy decides what that means for each record.
+    const period = typeof dealSession !== 'undefined' && dealSession !== null ? dealSession.period() : 0;
     let due = false;
     for (const pair of expiryRoute.deadlines) {
+      if (state[pair.expired] !== false) continue;
+      const recorded = typeof pair.period === 'string' ? state[pair.period] : -1;
+      if (typeof recorded === 'number' && recorded >= 0 && (!Number.isInteger(period) || recorded !== period)) { due = true; continue; }
       const at = state[pair.expires];
-      if (typeof at !== 'number' || at === 0 || state[pair.expired] !== false) continue;
+      if (typeof at !== 'number' || at === 0) continue;
       if (!Number.isFinite(monotone) || monotone >= at) due = true;
     }
     if (!due) return '';

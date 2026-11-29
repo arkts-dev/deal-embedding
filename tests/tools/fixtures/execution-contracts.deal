@@ -755,7 +755,7 @@ export function emitted(): null {
   insist(send.includes("if(!(state.minute_ready))"),"The emitted send skipped its readiness guard");
   insist(reply.includes("Invocation no longer authorized") && reply.includes("Invocation expired"),"The emitted reply admitted no re-read of the Session facts");
   insist(attempt.includes("action.sequence !== state.sequence_cal_2") && attempt.includes("action.phase !== \"AddEvent\"") && attempt.includes("state.status_cal_2 !== \"pending\""),"The emitted attempt compared no issued sequence, phase or status");
-  insist(current.includes("invocationCurrent(expireOperations(state, action.at),\"cal_2\",action.sequence,\"AddEvent\",action.revision)"),"The emitted publish gate did not decide through the live hook and expiry reading");
+  insist(current.includes("invocationCurrent(expireOperations(state, action.at, session.period()),\"cal_2\",action.sequence,\"AddEvent\",action.revision)"),"The emitted publish gate did not decide through the live hook and expiry reading");
   insist(refusal.includes("revision: revision") && refusal.includes("phase: \"AddEvent\"") && refusal.includes("at: at") && refusal.includes("ok: false"),"The emitted refusal carried no captured correlation");
   // A refusal this policy constructs is a definite pre-send, window or revocation decision: it is a
   // classified failure carrying its code and message, never the idle outcome of an untapped control and
