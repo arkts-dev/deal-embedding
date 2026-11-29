@@ -126,18 +126,25 @@ export function project(plan: plans.Plan, target: string): Projection {
 // between the composition notices, the slot and the coverage ledger.
 export function omission(omitted: Omission): string { return omitted.id+": missing — "+omitted.reason; }
 // A whole custom chat is compact, headerless and at most two sections (docs/spec-v0.8.md:291). The
-// compiler-parsed view facts are inspected before emission: a header anywhere in the draft or a third
-// section under its root container is a source constraint the writer can repair, never a silent layout
-// change. The rule reads structure, not source text, so a comment or a string literal can neither refuse
-// a compliant draft nor hide a header, and the same facts describe a fresh draft's view region and an
-// edited draft's emitted view. The specification's 'compact' clause is this whole-chat shape: the style
-// token 'compact' is a Column/Row/List/Grid style (docs/spec-v0.8.md:640,645,646) and this sentence
-// mandates no container style for a whole chat.
+// compiler-parsed view facts are inspected before emission: a Header, Hero or SectionHeader at the root
+// level, or a third section under the root container, is a source constraint the writer can repair,
+// never a silent layout change. The ban is about placement, not presence: a header inside one of the
+// chat's at-most-two containers is admissible, so the rule reads the root-level element names and never
+// every name in the view. The rule reads structure, not source text, so a comment or a string literal
+// can neither refuse a compliant draft nor hide a header, and the same facts describe a fresh draft's
+// view region and an edited draft's emitted view. The specification's 'compact' clause is this
+// whole-chat shape: the style token 'compact' is a Column/Row/List/Grid style (docs/spec-v0.8.md:640,
+// 645,646) and this sentence mandates no container style for a whole chat.
 export function compact(views: Record<string, unknown>[]): string {
   for (let view of views) {
-    for (let declared of s.stringArray(view.elements)) {
+    // The compiler's `children` fact is the root-level element names: the view's own root element, the
+    // elements directly under it and every further top-level node, where a root-level condition or loop
+    // contributes the elements it holds. A whole chat rooted at a heading is therefore a heading at the
+    // root rather than a heading inside a permitted container. The `elements` fact instead carries every
+    // name anywhere in the view, which refuses the nested header this contract permits.
+    for (let declared of s.stringArray(view.children)) {
       let element: string = name(declared);
-      if (element === "Header" || element === "Hero") { return "A whole chat draft is headerless"; }
+      if (element === "Header" || element === "Hero" || element === "SectionHeader") { return "A whole chat draft is headerless"; }
     }
     // The section count is the compiler's own structural fact: every Section reachable from the root's
     // children without crossing another Section, so neither a nested section of a section nor a wrapper

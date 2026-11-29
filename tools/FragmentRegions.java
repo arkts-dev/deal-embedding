@@ -63,20 +63,25 @@ public final class FragmentRegions {
             case UiModel.ForEach each -> each.children().stream().mapToInt(FragmentRegions::sectionCount).sum();
         };
     }
-    /** Every element name in a view, the element names directly under its first top-level container and
-     *  the view's own section count, as compiler-parsed facts. A condition or loop at that level
-     *  contributes the elements it holds, so a structural rule never has to read the source text. */
+    /** Every element name in a view, the element names at the view's root level and the view's own
+     *  section count, as compiler-parsed facts. The root level is the view's own root element and every
+     *  further top-level node, the elements directly under the first top-level container, and the
+     *  elements a root-level condition or loop holds, so the root element is read at its own level and a
+     *  structural rule never has to read the source text. */
     private static Map<String,Object> viewFacts(UiModel.View view) {
         List<String> all = new ArrayList<>(), top = new ArrayList<>();
         List<UiModel.Node> nodes = view.nodes();
         int sections = 0;
         if (!nodes.isEmpty() && nodes.getFirst() instanceof UiModel.Call root) {
             all.add(root.name());
+            // The view's own root element is a root-level element, never the container that holds the
+            // root level: a rule about the elements at the root has to see the element the view is.
+            top.add(root.name());
             for (UiModel.Node child : root.children()) { viewElements(child, all, top, true); }
             // The root call is counted as the section that holds the others when it is itself a Section,
             // so rooting a whole chat at Section cannot hide the section it is.
             sections += sectionCount(root);
-            for (int index = 1; index < nodes.size(); index++) { viewElements(nodes.get(index), all, top, false); sections += sectionCount(nodes.get(index)); }
+            for (int index = 1; index < nodes.size(); index++) { viewElements(nodes.get(index), all, top, true); sections += sectionCount(nodes.get(index)); }
         } else {
             for (UiModel.Node node : nodes) { viewElements(node, all, top, true); sections += sectionCount(node); }
         }

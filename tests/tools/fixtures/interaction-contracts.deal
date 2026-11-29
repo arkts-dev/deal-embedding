@@ -142,6 +142,22 @@ export async function chatProjection(): Promise<null> {
   insist(await shape(header) === "A whole chat draft is headerless","A chat header was admitted: "+await shape(header));
   let hero: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Hero(title: \"Hi\")}}";
   insist(await shape(hero) === "A whole chat draft is headerless","A chat hero was admitted: "+await shape(hero));
+  // The ban names the three issued heading components at the root level: a root SectionHeader is refused
+  // exactly as a root Header or Hero is, and a heading inside one of the chat's permitted containers is
+  // admissible because the rule decides placement, never presence anywhere in the view.
+  let sectionHeader: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.SectionHeader(title: \"Hi\")}}";
+  insist(await shape(sectionHeader) === "A whole chat draft is headerless","A chat section header was admitted: "+await shape(sectionHeader));
+  // The view's own root element is a root-level element, so a whole chat whose root is a heading carries
+  // that heading at the root rather than inside a permitted container: each of the three issued heading
+  // components is refused in that position exactly as it is under the chat's root container.
+  let rootHeader: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Header(title: \"Hi\")}";
+  insist(await shape(rootHeader) === "A whole chat draft is headerless","A root header was admitted: "+await shape(rootHeader));
+  let rootHero: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Hero(title: \"Hi\")}";
+  insist(await shape(rootHero) === "A whole chat draft is headerless","A root hero was admitted: "+await shape(rootHero));
+  let rootSectionHeader: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.SectionHeader(title: \"Hi\")}";
+  insist(await shape(rootSectionHeader) === "A whole chat draft is headerless","A root section header was admitted: "+await shape(rootSectionHeader));
+  let nestedHero: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Section(title: \"1\"){ui.Hero(title: \"Inner\")}ui.Text(text: \"a\")}}";
+  insist(await shape(nestedHero) === "","A nested hero refused a headerless whole chat: "+await shape(nestedHero));
   let three: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Section(title: \"1\"){ui.Text(text: \"a\")}ui.Section(title: \"2\"){ui.Text(text: \"b\")}ui.Section(title: \"3\"){ui.Text(text: \"c\")}}}";
   insist(await shape(three) === "A whole chat draft carries at most two sections","A third chat section was admitted: "+await shape(three));
   let two: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Section(title: \"1\"){ui.Text(text: \"a\")}ui.Section(title: \"2\"){ui.Text(text: \"b\")}}}";
