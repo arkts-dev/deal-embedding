@@ -11,10 +11,10 @@ export class Alternative { id: string; on: string; at: string; }
 export class Outcome { need: string; status: string; reason: string; }
 export class Settlement { settled: string[]; outcomes: Outcome[]; }
 export function triggers(): string[] { return ["countdown_end","entry_added","row_tap","time"]; }
-function clock(plan: plans.Plan, id: string): boolean {
-  for (let need of plan.needs) { if (need.id === id && (need.type === "countdown" || need.type === "stopwatch")) { return true; } }
-  return false;
-}
+// `countdown_end` is raised only by a countdown's completion record, so a stopwatch — which counts up and
+// never completes — is never a clock-end source. The predicate lives beside the plan values, so decode
+// and this question never hold two rules for one trigger (docs/spec-v0.8.md:180).
+function countdownEnd(plan: plans.Plan, id: string): boolean { return plans.countdownEndSource(plan.needs,id); }
 // A typed entries part is the only plan-level list source: `entry_added` adds to it and `row_tap`
 // taps one of its rows.
 function list(plan: plans.Plan, id: string): boolean {
@@ -31,7 +31,7 @@ export function resolves(plan: plans.Plan, on: string, at: string): boolean {
   s.oneOf(on,["button","countdown_end","entry_added","row_tap","time","other"]);
   if (on === "button") { return at === ""; }
   if (on === "other" || at === "") { return false; }
-  if (on === "countdown_end") { return clock(plan,at); }
+  if (on === "countdown_end") { return countdownEnd(plan,at); }
   if (on === "entry_added" || on === "row_tap") { return list(plan,at); }
   return timed(plan,at);
 }
@@ -65,8 +65,9 @@ export function unsettled(plan: plans.Plan): plans.Need[] {
 export function alternatives(plan: plans.Plan, need: plans.Need): Alternative[] {
   let result: Alternative[] = [{id:"button",on:"button",at:""}];
   for (let on of triggers()) {
+    // The one eligibility predicate decides every candidate source, so this loop enumerates the plan's
+    // needs and time inputs and lets `resolves` reject a source that kind cannot raise.
     for (let candidate of plan.needs) {
-      if (candidate.type !== "entries" && candidate.type !== "countdown" && candidate.type !== "stopwatch") { continue; }
       let at: string = candidate.id;
       if (resolves(plan,on,at)) { result[result.length] = {id:on+"_"+at,on:on,at:at}; }
     }

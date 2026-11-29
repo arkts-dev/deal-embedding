@@ -270,6 +270,15 @@ export function timeSource(inputs: Input[], id: string): boolean {
   for (let input of inputs) { if (input.id === id && input.kind === "time") { return true; } }
   return false;
 }
+// A `countdown_end` trigger is raised by the once-per-run completion record of a countdown: a stopwatch
+// counts up and never completes, so it is never a `countdown_end` source. The events question issues
+// its trigger alternatives from this same predicate, so decode and the selection stage never hold two
+// rules for one trigger and the question never offers an event the composition cannot raise
+// (docs/spec-v0.8.md:180).
+export function countdownEndSource(needs: Need[], id: string): boolean {
+  for (let need of needs) { if (need.id === id && need.type === "countdown") { return true; } }
+  return false;
+}
 function numericKindSource(kind: string): boolean { return kind === "amount" || kind === "percent" || kind === "count"; }
 function needTimeMeasure(need: Need): string {
   if (need.type === "live" && Object.hasOwn(need.spec,"measure")) { return timeMeasure(need.spec.measure); }
@@ -340,9 +349,15 @@ function admitSeeds(need: Need, original: string, facts: string): void {
 // Action.at names its clock/entries/list for countdown_end/entry_added/row_tap and a time source for
 // time; a button omits it. Labels imply no trigger, so the target kind is resolved here.
 function trigger(id: string, on: string, inputs: Input[], constants: Constant[], needs: Need[], owner: string): void {
-  if (on === "countdown_end" || on === "entry_added" || on === "row_tap") {
+  if (on === "countdown_end") {
+    // The completion source is the plan-level predicate the events question also reads, so the two
+    // stages cannot disagree about which need may raise a clock end.
+    if (countdownEndSource(needs,id)) { return; }
+    for (let need of needs) { if (need.id === id) { s.reject(owner+": countdown_end target is not a countdown"); } }
+    s.reject(owner+": unissued trigger target "+id);
+  }
+  if (on === "entry_added" || on === "row_tap") {
     for (let need of needs) { if (need.id === id) {
-      if (on === "countdown_end") { if (need.type === "countdown") { return; } s.reject(owner+": countdown_end target is not a countdown"); }
       if (on === "entry_added") { if (need.type === "entries") { return; } s.reject(owner+": entry_added target is not an entries need"); }
       if (need.type === "content" || need.type === "other" || need.type === "entries") { return; }
       s.reject(owner+": row_tap target is not a list need");
