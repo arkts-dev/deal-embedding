@@ -420,6 +420,23 @@ export function triggers(): null {
   insist(kept.settled.length === 0 && kept.outcomes.length === 2,"Unavailable trigger settled a source");
   insist((custom.needs[6].spec.on as string) === "other" && !Object.hasOwn(custom.needs[6].spec,"at"),"Unavailable trigger rewrote the plan");
   insist(kept.outcomes[0].status === "custom" && kept.outcomes[0].reason.includes("declare its trigger"),"Custom trigger reason");
+  // An `other` action whose `at` is already written prose is the same custom action: plan decode admits
+  // that `at` as text rather than an issued identifier (docs/spec-v0.8.md:180), so this question decides
+  // the trigger kind before it resolves or validates the text. A legal custom action stays open instead
+  // of aborting the request with a located schema rejection, and it settles no source.
+  let declaration: string = "when the user finishes the last entry";
+  let declaredPlan: plans.Plan = plans.decode("{\"title\":\"Written\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":["+action("written","other",declaration)+"],\"questions\":[]}",[],[],"","");
+  insist(s.text(declaredPlan.needs[0].spec.at) === declaration,"The written trigger declaration did not survive decode");
+  insist(ids(events.unsettled(declaredPlan)).join(",") === "written","A written `other` trigger was resolved as an issued source");
+  let writtenIssued: selection.Question[] = events.questions(declaredPlan);
+  insist(writtenIssued.length === 1 && writtenIssued[0].id === "events_written","No events question for a written `other` trigger");
+  insist(optionIds(writtenIssued[0]).join(",") === "button,unavailable","Issued options for a written `other` trigger: "+optionIds(writtenIssued[0]).join(","));
+  let writtenSettled: events.Settlement = events.settle(declaredPlan,[answer("events_written","unavailable",1)]);
+  insist(writtenSettled.settled.length === 0 && writtenSettled.outcomes[0].status === "custom","A written `other` trigger settled an issued event");
+  insist((declaredPlan.needs[0].spec.on as string) === "other" && (declaredPlan.needs[0].spec.at as string) === declaration,"A written `other` trigger was rewritten: "+s.encode(declaredPlan.needs[0].spec));
+  insist(!Object.hasOwn(declaredPlan.needs[0],"trigger"),"A written `other` trigger was recorded on the need");
+  let writtenSlots: screens.Screen = screens.reserve(declaredPlan,"screen");
+  for (let slot of writtenSlots.slots) { if (slot.need === "written") { insist(!Object.hasOwn(slot,"event") && !Object.hasOwn(slot,"trigger"),"A written `other` trigger issued an event slot"); } }
   // Unanswered and below-threshold answers leave the need visibly open with a located reason.
   let unanswered: events.Settlement = events.settle(triggerPlan(),[]);
   insist(unanswered.outcomes.length === 2 && unanswered.outcomes[0].status === "open" && unanswered.outcomes[0].reason.includes("unanswered"),"Unanswered trigger not reported");
