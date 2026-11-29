@@ -1,0 +1,7 @@
+// The frozen capability contract the composer fixtures assemble their operations against, written as the
+// declaration the production compiler writes beside a composed pair. A composed effect performs the
+// provider call itself, so the emitted import must compile against exactly this module.
+export function write(arg0: number): Promise<number>;
+export function writeText(arg0: string): Promise<string>;
+export function writeShort(arg0: string): Promise<string>;
+export function writeBounded(arg0: number): Promise<number>;

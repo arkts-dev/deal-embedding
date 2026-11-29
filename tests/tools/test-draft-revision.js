@@ -11,7 +11,8 @@ walk(base);const context=vm.createContext({sources});
 vm.runInContext(fs.readFileSync('android/assets/embedding/bindings/sandbox.js','utf8'),context);
 vm.runInContext(fs.readFileSync(path.join(process.env.DEAL_UI_ROOT||'dependencies/deal-ui','runtime-js/checkpoint.js'),'utf8'),context);
 vm.runInContext(fs.readFileSync(path.join(process.env.DEAL_UI_ROOT||'dependencies/deal-ui','runtime-js/session.js'),'utf8'),context);
-vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));globalThis.dealFactories=factories;const {entry,rt,checkpointSchema}=dealLoad(factories,'experience_entry.js');const session=createDealUiSession(entry,rt,null,()=>{throw Error('No effect expected');},checkpointSchema);`,context);
+vm.runInContext('configureDealCapabilities(contracts)',Object.assign(context,{contracts:[require('./fixtures/provider-contract.js').factsContract]}));
+vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));globalThis.dealFactories=factories;const {entry,rt,checkpointSchema}=dealLoad(factories,'experience_entry.js');globalThis.entry=entry;globalThis.rt=rt;globalThis.checkpointSchema=checkpointSchema;const session=createDealUiSession(entry,rt,null,()=>{throw Error('No effect expected');},checkpointSchema);globalThis.session=session;`,context);
 const state=()=>vm.runInContext("createDealUiCheckpoint(rt,checkpointSchema,entry.bridgeSchemaDigest.$f()).decode(JSON.parse(session.checkpoint()),entry.bridgeInitialState.$sig.substring(4))",context);
 const tree=()=>JSON.parse(vm.runInContext('session.snapshot()',context)).tree;
 function props(node){return Object.fromEntries(node.props.map(prop=>[prop.name,prop]));}

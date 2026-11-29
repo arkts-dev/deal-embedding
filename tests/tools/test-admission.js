@@ -150,7 +150,7 @@ if(eventSlots.length>0){
  if(process.argv[4]==='trigger')assert(routes.length>0,'the trigger pair under test carries no issued trigger route');
  const issuedRoute=routes[0];
  if(issuedRoute){
-  for(const field of ['queue','action','carrier','slot','need']){
+  for(const field of ['queue','action','carrier','slot','need','sequence','status']){
    const relabelledRoute=JSON.parse(manifest);relabelledRoute.composition.triggers.find(route=>route.operation===issuedRoute.operation)[field]='foreign_identity';
    assert(admit(JSON.stringify(relabelledRoute),true).includes('ADMISSION_OWNERSHIP'),'a trigger route with a relabelled '+field+' was admitted: '+issuedRoute.operation);
   }

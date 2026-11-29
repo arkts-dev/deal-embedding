@@ -28,4 +28,20 @@ const textContract = {
                  {name: 'words', type: {kind: 'number', fields: [], element: null, maximum: 0, minimumNumber: 1, maximumNumber: 300}}],
                result: {kind: 'string', fields: [], element: null, maximum: 8192, minimumNumber: 0, maximumNumber: 0}}],
 };
-module.exports = {providerContract, textContract, declaration};
+// The composed-operations fixture contract: the module the composer's own fixtures bind their plan actions
+// to, written as the declaration `tests/tools/fixtures/providers/facts.d.deal` states. A composed effect
+// performs the provider call itself, so the emitted import must resolve through this checked contract.
+const numberDomain = {kind: 'number', fields: [], element: null, maximum: 0, minimumNumber: -1.7976931348623157e308, maximumNumber: 1.7976931348623157e308};
+const textDomain = maximum => ({kind: 'string', fields: [], element: null, maximum: maximum, minimumNumber: 0, maximumNumber: 0});
+const factsContract = {
+  module: 'demo/facts',
+  description: 'Test record',
+  version: 1,
+  functions: [
+    {name: 'write', description: 'Record the constructed value', parameters: [{name: 'value', type: numberDomain}], result: numberDomain},
+    {name: 'writeText', description: 'Record a constructed label', parameters: [{name: 'label', type: textDomain(8192)}], result: textDomain(8192)},
+    {name: 'writeShort', description: 'Record a bounded label', parameters: [{name: 'label', type: textDomain(64)}], result: textDomain(8192)},
+    {name: 'writeBounded', description: 'Record a bounded rate', parameters: [{name: 'value', type: {kind: 'number', fields: [], element: null, maximum: 0, minimumNumber: 0, maximumNumber: 100}}], result: numberDomain},
+  ],
+};
+module.exports = {providerContract, textContract, factsContract, declaration};

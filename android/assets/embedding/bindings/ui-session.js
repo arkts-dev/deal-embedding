@@ -191,9 +191,25 @@ globalThis.mountDealUi = function(factories, entryId, persistedState = null, app
   // dispatch would commit a revision that carries no business change. It waits for the state to change
   // again, which is exactly when an unready argument or a pending operation becomes admissible.
   const refusedHead = Object.create(null);
+  // A route that commits no queue names the issued numeric source it is raised from instead: a row tap is
+  // raised from the capture counter the part advances for every tap and a scheduled time from the time
+  // source's own reading. The lane dispatches one trigger per observed change of that source, and it never
+  // invents one: a source the live state does not hold as a finite number raises nothing.
+  const observedSource = Object.create(null);
+  // A direct route consumes its reading only when the operation record shows the admission. The dispatch
+  // is raised with the issued sequence the operation held and the exact business state it was raised at,
+  // so the pass after it can tell an admitted invocation from one a transiently unready argument refused:
+  // a refused reading is remembered beside that state and dispatched again once the state moves, exactly
+  // as a refused queue head is, instead of being marked consumed before the outcome is known.
+  const pendingSource = Object.create(null);
+  // The first lane pass records the sources it finds as already observed, so mounting or reopening a
+  // composition raises nothing: a restored row capture or time reading is prior evidence, not a new event.
+  let sourcesPrimed = false;
+  const queuedRoute = route => typeof route.queue === 'string' && route.queue !== '';
   globalThis.dealTriggers = function() {
     if (triggerRoutes.length === 0) return '';
     for (const route of triggerRoutes) {
+      if (!queuedRoute(route)) continue;
       const slot = carrierSlot(route.carrier);
       for (let guard = 0; guard < 64; guard++) {
         const state = stateNow(false);
@@ -206,6 +222,8 @@ globalThis.mountDealUi = function(factories, entryId, persistedState = null, app
         const refused = refusedHead[route.queue];
         if (refused !== undefined && refused.event === head.event && refused.state === cachedText) break;
         session.dispatch(slot, String(head.event));
+        // The admitted invocation starts its provider call, so the state is unreadable until the reply
+        // settles: the next pass reads the retained queue and continues from its new head.
         const after = stateNow(false);
         if (after === null) break;
         const remaining = after[route.queue];
@@ -213,6 +231,49 @@ globalThis.mountDealUi = function(factories, entryId, persistedState = null, app
         delete refusedHead[route.queue];
       }
     }
+    for (const route of triggerRoutes) {
+      if (queuedRoute(route)) continue;
+      // A route the composition did not issue its operation record for is not dispatched: without the
+      // sequence no admission can be confirmed, so a reading it raised would be raised again forever.
+      if (typeof route.sequence !== 'string' || typeof route.status !== 'string') continue;
+      const slot = carrierSlot(route.carrier);
+      if (slot < 0) continue;
+      const state = stateNow(false);
+      if (state === null) continue;
+      const reading = state[route.resource];
+      if (typeof reading !== 'number' || !Number.isFinite(reading)) continue;
+      const issued = state[route.sequence];
+      const sequence = typeof issued === 'number' && Number.isFinite(issued) ? issued : 0;
+      const pending = pendingSource[route.carrier];
+      if (pending !== undefined) {
+        if (sequence > pending.sequence) {
+          // The dispatch raised an invocation: the reading it carried is the one this operation consumed
+          // and is never raised a second time.
+          observedSource[route.carrier] = pending.reading;
+          delete pendingSource[route.carrier];
+        } else if (state[route.status] === 'pending') {
+          // An invocation of this operation is in flight: the retained reading waits for it to settle.
+          continue;
+        } else if (cachedText === pending.state) {
+          // The business state did not move since the refusal, so this reading is still not admissible: a
+          // second dispatch would commit a transition that carries no business change. It waits for the
+          // state to change again, which is exactly when an unready argument becomes admissible.
+          continue;
+        } else {
+          // The state moved and the operation admitted nothing from that dispatch: the reading is retained
+          // and raised again at the state that may now admit it.
+          delete pendingSource[route.carrier];
+        }
+      }
+      if (!sourcesPrimed) { observedSource[route.carrier] = reading; continue; }
+      if (!Object.hasOwn(observedSource, route.carrier) || observedSource[route.carrier] === reading) continue;
+      // An invocation in flight is not a reason to lose a reading: the retained reading is dispatched once
+      // the operation that is pending has settled, so the dispatch below never commits a guarded no-op.
+      if (state[route.status] === 'pending') continue;
+      pendingSource[route.carrier] = {reading: reading, sequence: sequence, state: cachedText};
+      session.dispatch(slot, String(reading));
+    }
+    sourcesPrimed = true;
     return '';
   };
   // The expiry transition is scheduled by the Session's own lane and is dispatched for a deadline the

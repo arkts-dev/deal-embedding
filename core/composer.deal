@@ -1,5 +1,6 @@
 import * as plans from "./plan";
 import * as screens from "./screen";
+import * as embedding from "embedding";
 import * as bodies from "./hole-body";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
@@ -32,9 +33,22 @@ export class Source { deal: string; dealui: string; }
 export class SlotRecord { id: string; need: string; status: string; reads: string[]; writes: string[]; outputs: string[]; event: string; trigger: string; action: string; provider: boolean; allowedKinds: string[]; instance: string; reason: string; }
 export class OperationRecord { id: string; owner: string; module: string; function: string; trigger: string; triggerResource: string; rowKey: string; dependencies: string[]; arguments: Record<string, string>; expires: string; expired: string; period: string; }
 // The runtime route of one checked event slot: the operation its trigger raises, the ordered queue its
-// committed events are retained in and the issued carrier the Session resolves the dispatch slot from.
-// None of it is emitted source and no model string can add, rename or duplicate one.
-export class TriggerRecord { slot: string; need: string; operation: string; event: string; trigger: string; queue: string; action: string; carrier: string; }
+// committed events are retained in, the numeric source the Session observes one of them from, the issued
+// carrier the Session resolves the dispatch slot from and the operation's own sequence and status fields
+// the Session confirms an admitted reading against. None of it is emitted source and no model string can
+// add, rename or duplicate one.
+export class TriggerRecord { slot: string; need: string; operation: string; event: string; trigger: string; queue: string; action: string; carrier: string; resource: string; sequence: string; status: string; }
+// One emitted trigger route before it is rendered: the queue a clock end or an entry addition commits its
+// captured events to (empty for a row tap or a scheduled time), the numeric source the Session lane
+// observes, the nominal dispatch action and its carrier, the provider target the route invokes, the
+// captured arguments in contract order and the type of the value the frozen function returns. Assembly
+// renders both the admitting reducer and the dispatched effect from this one record, so a trigger can
+// never reach an operation without the admission its provider call requires.
+export class RouteRecord {
+  id: string; kind: string; queue: string; eventClass: string; action: string; carrier: string; condition: string;
+  moduleName: string; functionName: string; alias: string; resource: string; ready: string; arguments: string;
+  invocation: string; calls: string; result: string;
+}
 // An authorized initial read: the authoritative activation-needed field the compiled reducer clears
 // before its effect starts and the issued carrier the Session dispatches once at activation.
 export class ActivationRecord { instance: string; field: string; action: string; carrier: string; }
@@ -121,6 +135,24 @@ function addImport(imports: Import[], module: string, alias: string): void {
     if (item.alias === alias && item.module === module) { return; }
   }
   imports[imports.length] = {module:module,alias:alias};
+}
+// The import alias one frozen provider module is reached by in composed source: the module the issued
+// binding resolved, under an identity derived from that module alone. A module the composition already
+// imports keeps its one alias, so the composed effect never introduces a second name for the same
+// contract and no model string can choose the alias.
+function providerAlias(imports: Import[], module: string): string {
+  for (let item of imports) { if (item.module === module) { return item.alias; } }
+  let alphabet: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let base: string = "provider";
+  for (let ch of module) { if (alphabet.includes(ch)) { base = base+"_"+ch; } else { base = base+"_"; } }
+  let alias: string = base; let index: number = 2; let taken: boolean = true;
+  while (taken) {
+    taken = false;
+    for (let item of imports) { if (item.alias === alias) { taken = true; } }
+    if (taken) { alias = base+"_"+String(index); index = index+1; }
+  }
+  addImport(imports,module,alias);
+  return alias;
 }
 function importSource(imports: Import[]): string {
   let emitted: string[] = []; let result: string = "";
@@ -590,7 +622,7 @@ export async function assembleWith(composition: screens.Composition, computation
   let operationSource: string = ""; let operationTypes: string = ""; let triggers: TriggerRecord[] = []; let deadlines: DeadlineRecord[] = [];
   // The trigger routes are emitted after every operation field exists, because each admitted event
   // records the complete AppState: the bookkeeping of a later operation is not known yet inside the loop.
-  let routeIds: string[] = []; let routeKinds: string[] = []; let routeQueues: string[] = []; let routeClasses: string[] = []; let routeActions: string[] = []; let routeConditions: string[] = []; let routeModules: string[] = []; let routeFunctions: string[] = [];
+  let routes: RouteRecord[] = [];
   for (let binding of registry.bindings) {
     let dependencies: string[] = []; let ready: string[] = [];
     for (let key of Object.keys(binding.arguments)) {
@@ -609,7 +641,7 @@ export async function assembleWith(composition: screens.Composition, computation
     // a plan argument cannot carry a row identity, so that route does not exist.
     let triggerKind: string = ""; let triggerTarget: string = "";
     for (let entry of composition.screen.slots) { if (entry.need === binding.id && Object.hasOwn(entry,"event")) { triggerKind = s.text(entry.event); triggerTarget = s.identifier(entry.trigger); } }
-    let triggerValue: string = ""; let rowKeyResource: string = "";
+    let triggerValue: string = ""; let rowKeyResource: string = ""; let rowEventResource: string = "";
     if (triggerKind !== "") {
       if (triggerKind === "countdown_end") { triggerValue = "f_parts_triggered_"+triggerTarget; }
       else if (triggerKind === "time") {
@@ -618,8 +650,11 @@ export async function assembleWith(composition: screens.Composition, computation
         if (timeSource.ready !== "true" && timeSource.ready !== "") { addUnique(dependencies,timeSource.ready); }
       } else if (triggerKind === "row_tap") {
         // A row tap is raised from one captured row. The operation observes that row's own identity and
-        // values, never the collection that contains it, so an unrelated row edit leaves it current.
+        // values, never the collection that contains it, so an unrelated row edit leaves it current. The
+        // captured row's issued numeric identity beside its stable key is what the trigger lane observes,
+        // so the tap the part records is the event the operation is admitted from.
         rowKeyResource = "f_parts_rowKey_"+binding.id; triggerValue = rowKeyResource;
+        rowEventResource = "f_parts_rowEvent_"+binding.id;
       } else { triggerValue = "f_parts_records_"+triggerTarget; }
       if (!issuedField(allFields,triggerValue)) { s.reject("Trigger resource is not issued: "+binding.id+" "+triggerKind+" "+triggerTarget); }
       // The trigger resource is part of the same closed set: a derived time source contributes the
@@ -634,6 +669,7 @@ export async function assembleWith(composition: screens.Composition, computation
       if (!issued) { s.reject("Dependency set names an unissued resource: "+binding.id+" "+dependency); }
     }
     if (triggerKind === "row_tap" && !issuedField(allFields,rowKeyResource)) { s.reject("Row tap has no captured row identity: "+binding.id+" "+rowKeyResource); }
+    if (triggerKind === "row_tap" && !issuedField(allFields,rowEventResource)) { s.reject("Row tap has no issued numeric row identity: "+binding.id+" "+rowEventResource); }
     let condition: string = ""; for (let item of ready) { if (item === "true") { continue; } if (condition === "") { condition = item; } else { condition = condition+" && "+item; } }
     if (condition === "") { condition = "true"; }
     operations[operations.length] = {id:binding.id,owner:binding.owner,module:binding.module,function:binding.function,trigger:triggerKind,triggerResource:triggerValue,rowKey:rowKeyResource,dependencies:dependencies,arguments:binding.arguments,expires:"expires_"+binding.id,expired:"expired_"+binding.id,period:"period_"+binding.id};
@@ -657,26 +693,71 @@ export async function assembleWith(composition: screens.Composition, computation
       allFields[allFields.length] = {instance:"operation",local:name,name:name,type:kind,role:"authoritative",initial:still};
     }
     deadlines[deadlines.length] = {expires:"expires_"+binding.id,expired:"expired_"+binding.id,period:"period_"+binding.id};
-    // A clock-end or entry-added trigger commits an ordered queue of event identities with the row or
-    // clock data captured at the event. The queue is authoritative, so an event an admission has not
-    // consumed is retained across a committed edit and across a cold reopen; the checked event slot's
-    // carrier is the route that keeps the dispatch reachable without a reducer dispatch.
-    if (triggerKind === "countdown_end" || triggerKind === "entry_added") {
-      let counter: string = "f_parts_triggered_"+triggerTarget; let rows: string = "f_parts_rows_"+triggerTarget;
-      // The event source is the one the trigger kind is raised from: the countdown completion counter for a
-      // clock end and the prepared rows collection for an entry addition. A candidate whose raising
-      // implementation issues neither rejects instead of committing a queue no event can enter.
-      if (triggerKind === "countdown_end" && !issuedField(allFields,counter)) { s.reject("Trigger event queue has no issued completion counter: "+binding.id+" "+triggerTarget); }
-      if (triggerKind === "entry_added" && !issuedField(allFields,rows)) { s.reject("Trigger event queue has no issued rows collection: "+binding.id+" "+triggerTarget); }
-      let queue: string = "queue_"+binding.id; s.unique(storageNames,queue);
+    // Every triggered operation is raised by the Session lane from its issued carrier. A clock end and an
+    // entry addition commit an ordered queue of event identities with the row or clock data captured at
+    // the event: the queue is authoritative, so an event an admission has not consumed is retained across
+    // a committed edit and across a cold reopen. A row tap and a scheduled time are raised from the issued
+    // numeric source the lane observes. Each route records the provider target it invokes, its captured
+    // arguments and the completion that settles it, so the route, its admission and its effect are issued
+    // from the same facts as the operation they raise and no trigger bypasses send or reply admission.
+    if (triggerKind !== "") {
+      let queued: boolean = triggerKind === "countdown_end" || triggerKind === "entry_added";
       let eventClass: string = "TriggerEvent_"+binding.id; let dispatch: string = "Trigger_"+binding.id; let carrier: string = "trigger_"+binding.id;
-      allFields[allFields.length] = {instance:"operation",local:queue,name:queue,type:eventClass+"[]",role:"authoritative",initial:"[]"};
-      // The committed event's captured row or clock data is a closed nominal value of the composition.
-      operationTypes = operationTypes+"export class "+eventClass+" { event: number; key: string; at: number; }\n";
-      routeIds[routeIds.length] = binding.id; routeKinds[routeKinds.length] = triggerKind; routeQueues[routeQueues.length] = queue;
-      routeClasses[routeClasses.length] = eventClass; routeActions[routeActions.length] = dispatch; routeConditions[routeConditions.length] = condition;
-      routeModules[routeModules.length] = binding.module; routeFunctions[routeFunctions.length] = binding.function;
-      triggers[triggers.length] = {slot:binding.id,need:binding.id,operation:binding.id,event:triggerKind,trigger:triggerTarget,queue:queue,action:dispatch,carrier:carrier};
+      let queue: string = ""; let resource: string = triggerValue;
+      if (queued) {
+        let counter: string = "f_parts_triggered_"+triggerTarget; let rows: string = "f_parts_rows_"+triggerTarget;
+        // The event source is the one the trigger kind is raised from: the countdown completion counter for a
+        // clock end and the prepared rows collection for an entry addition. A candidate whose raising
+        // implementation issues neither rejects instead of committing a queue no event can enter.
+        if (triggerKind === "countdown_end" && !issuedField(allFields,counter)) { s.reject("Trigger event queue has no issued completion counter: "+binding.id+" "+triggerTarget); }
+        if (triggerKind === "entry_added" && !issuedField(allFields,rows)) { s.reject("Trigger event queue has no issued rows collection: "+binding.id+" "+triggerTarget); }
+        queue = "queue_"+binding.id; s.unique(storageNames,queue);
+        allFields[allFields.length] = {instance:"operation",local:queue,name:queue,type:eventClass+"[]",role:"authoritative",initial:"[]"};
+        // The committed event's captured row or clock data is a closed nominal value of the composition.
+        operationTypes = operationTypes+"export class "+eventClass+" { event: number; key: string; at: number; }\n";
+        resource = "f_parts_records_"+triggerTarget; if (triggerKind === "countdown_end") { resource = counter; }
+      } else {
+        // A row tap and a scheduled time raise their operation from one numeric source the Session lane
+        // observes, so the route carries that identity beside its carrier instead of a queue nothing fills.
+        eventClass = "";
+        if (triggerKind === "row_tap") { resource = rowEventResource; }
+      }
+      if (!issuedField(allFields,resource)) { s.reject("Trigger source is not issued: "+binding.id+" "+triggerKind+" "+resource); }
+      // One composed attempt per triggered operation records the exact dispatch the operation admitted, so a
+      // repeated lane dispatch of an invocation already in flight starts no second call, and the located
+      // reason of the last reply is readable authoritative state.
+      let attempt: string = "attempt_trigger_"+binding.id; s.unique(storageNames,attempt);
+      allFields[allFields.length] = {instance:"operation",local:attempt,name:attempt,type:dispatch+" | null",role:"runtime",initial:"null"};
+      for (let suffix of ["resultCode","resultMessage"]) {
+        let name: string = suffix+"_"+binding.id; s.unique(storageNames,name);
+        allFields[allFields.length] = {instance:"operation",local:name,name:name,type:"string",role:"authoritative",initial:"\"\""};
+      }
+      // The provider call the route dispatches is the frozen function the issued binding resolved: the
+      // composed effect imports exactly that module and calls that function with the constructed sources in
+      // contract order, so success, typed failure and an unknown outcome settle the same operation record.
+      let alias: string = providerAlias(imports,binding.module);
+      addImport(imports,"embedding/session","session");
+      let fn: embedding.CapabilityFunction = bindings.contractFunction(registry,binding.module,binding.function);
+      let result: string = bindings.declaredType(fn.result);
+      let invocation: string = ""; let calls: string = ""; let snapshot: string = ""; let separator: string = "";
+      let position: number = 0;
+      for (let parameter of fn.parameters) {
+        let selected: bindings.Source = bindings.source(registry,binding.arguments[parameter.name] as string);
+        let emitted: Field | null = null;
+        for (let entry of allFields) { if (entry.local === selected.getter || entry.name === selected.getter) { if (emitted !== null && (emitted as Field).name !== entry.name) { s.reject("Ambiguous trigger argument source: "+binding.id+" "+parameter.name); } emitted = entry; } }
+        if (emitted === null) { s.reject("Trigger argument source is not composed state: "+binding.id+" "+parameter.name); }
+        let target: Field = emitted as Field; let local: string = "argument"+String(position); let value: string = "state."+target.name;
+        // A derived resource is declared nullable in AppState, so the constructed argument is the validated
+        // value the caller already admitted read: the cast is the admission this operation's own
+        // prerequisite performed, never a coercion of an unavailable value.
+        if (target.role === "derived") { value = "(state."+target.name+" as "+target.type+")"; }
+        invocation = invocation+"  let "+local+": "+target.type+" = "+value+";\n";
+        calls = calls+separator+local; snapshot = snapshot+separator+value; separator = ", ";
+        position = position+1;
+      }
+      operationTypes = operationTypes+"export class Settled_"+binding.id+" { accepted: boolean; code: string; message: string; sequence: number; phase: string; revision: number; at: number; inner: "+result+" | null; }\n";
+      routes[routes.length] = {id:binding.id,kind:triggerKind,queue:queue,eventClass:eventClass,action:dispatch,carrier:carrier,condition:condition,moduleName:binding.module,functionName:binding.function,alias:alias,resource:resource,ready:"("+condition+")",arguments:"JSON.stringify(["+snapshot+"])",invocation:invocation,calls:calls,result:result};
+      triggers[triggers.length] = {slot:binding.id,need:binding.id,operation:binding.id,event:triggerKind,trigger:triggerTarget,queue:queue,action:dispatch,carrier:carrier,resource:resource,sequence:"sequence_"+binding.id,status:"status_"+binding.id};
     }
   }
   // The authoritative result surface of every issued operation: the qualified resources the reply
@@ -750,8 +831,9 @@ export async function assembleWith(composition: screens.Composition, computation
     expiryGuards[current.id] = guards;
   }
   let guardIndex: number = 0;
-  while (guardIndex < routeIds.length) {
-    if (Object.hasOwn(expiryGuards,routeIds[guardIndex])) { routeConditions[guardIndex] = routeConditions[guardIndex]+(expiryGuards[routeIds[guardIndex]] as string); }
+  while (guardIndex < routes.length) {
+    let guarded: RouteRecord = routes[guardIndex];
+    if (Object.hasOwn(expiryGuards,guarded.id)) { guarded.condition = guarded.condition+(expiryGuards[guarded.id] as string); guarded.ready = "("+guarded.condition+")"; }
     guardIndex = guardIndex+1;
   }
   // A provider-bearing part owns its own result, not a composed operation: the deadline it records when
@@ -783,11 +865,8 @@ export async function assembleWith(composition: screens.Composition, computation
     }
   }
   let routeIndex: number = 0;
-  while (routeIndex < routeIds.length) {
-    let routeId: string = routeIds[routeIndex]; let routeKind: string = routeKinds[routeIndex]; let routeQueue: string = routeQueues[routeIndex];
-    let emitted: Record<string, string> = {};
-    emitted[routeQueue] = "rest"; emitted["sequence_"+routeId] = "head.event"; emitted["phase_"+routeId] = literals.quote(routeKind); emitted["status_"+routeId] = "\"ready\"";
-    operationSource = operationSource+triggerRoute(routeId,routeKind,routeQueue,routeClasses[routeIndex],routeActions[routeIndex],routeConditions[routeIndex],copyExpression(allFields,emitted,"state"),routeModules[routeIndex],routeFunctions[routeIndex]);
+  while (routeIndex < routes.length) {
+    operationSource = operationSource+triggerRoute(routes[routeIndex],allFields);
     routeIndex = routeIndex+1;
   }
   // A frozen chat target with more than one retained fragment emits one labelled Tabs root with an
@@ -948,7 +1027,7 @@ export async function assembleWith(composition: screens.Composition, computation
   // composition with no such route keeps the minimal checked import surface. A start admission reads the
   // same facts for the call it admits, so the composed pair imports that host-owned module once under its
   // own alias the moment any instance dispatches an issued operation or issues a trigger route.
-  if (routeIds.length > 0) { addImport(imports,"embedding/session","composerSession"); }
+  if (routes.length > 0) { addImport(imports,"embedding/session","composerSession"); }
   // The expiry transition revalidates every recorded relative window against the live Session period,
   // so a composition that issues a deadline reads the same host facts a trigger route does. A resume
   // therefore retires evidence captured before it instead of leaving it operational until its instant.
@@ -1074,7 +1153,37 @@ export async function assembleWith(composition: screens.Composition, computation
         }
         body = body+"  return next;\n";
       } else {
-        body = "  let updated: AppState = recompute("+reducer+"(state, action));\n  return bump(updated, state);\n";
+        // The row tap gesture is the row this list renders: the tapped row's prepared numeric identity is the
+        // pack's tap payload, so the owner action that consumes that tap records the captured row beside it
+        // and the trigger lane raises the row-tap operation from the identity the part recorded. The capture
+        // reads the pre-removal records, because the row this gesture named may be the one it removed, and it
+        // validates the key against that mapping instead of trusting the payload. Several row-tap operations
+        // may name one list, so every one of them records its own captured identity and the committed
+        // candidate carries every pair: leaving all but the last operation without a row would ship a route
+        // the lane can never observe. A composition with no row-tap action on this list keeps the plain body.
+        let captures: string = ""; let captured: Record<string, string> = {}; let tappedCount: number = 0;
+        for (let operation of operations) { if (operation.trigger === "row_tap" && operation.rowKey === qualified(item.id,"rowKey_"+operation.id)) {
+          let target: string = "";
+          for (let slot of composition.screen.slots) { if (slot.need === operation.id && Object.hasOwn(slot,"trigger")) { target = s.text(slot.trigger); } }
+          if (target === "" || update.action !== "Remove_"+target) { continue; }
+          let capturing: string = "";
+          for (let handler of item.updates) { if (handler.action === "CaptureRow_"+operation.id) { capturing = qualified(item.id,handler.function); } }
+          if (capturing === "") { s.reject("Row tap has no issued capture reducer: "+item.id+"."+operation.id); }
+          let suffix: string = ""; if (tappedCount > 0) { suffix = String(tappedCount); }
+          let tappedRow: string = "tappedRow"+suffix; let prior: string = "prior"+suffix;
+          captures = captures+"  let "+tappedRow+": "+qualified(item.id,"CaptureRow_"+operation.id)+" = {key: action.key};\n"
+            +"  let "+prior+": AppState = "+capturing+"(state, "+tappedRow+");\n";
+          captured[qualified(item.id,"rowKey_"+operation.id)] = prior+"."+qualified(item.id,"rowKey_"+operation.id);
+          captured[qualified(item.id,"rowEvent_"+operation.id)] = prior+"."+qualified(item.id,"rowEvent_"+operation.id);
+          tappedCount = tappedCount+1;
+        } }
+        if (tappedCount === 0) {
+          body = "  let updated: AppState = recompute("+reducer+"(state, action));\n  return bump(updated, state);\n";
+        } else {
+          body = "  let updated: AppState = recompute("+reducer+"(state, action));\n"+captures
+            +"  let tapped: AppState = "+copyExpression(allFields,captured,"updated")+";\n"
+            +"  return bump(tapped, state);\n";
+        }
       }
       declarations = declarations+marker+"export function update_"+action+"(state: AppState, action: "+action+"): AppState {\n"+body+"}\n";
     }
@@ -1285,7 +1394,7 @@ export async function assembleWith(composition: screens.Composition, computation
     // A clock completion or an entry addition commits one ordered event with the row or clock data
     // captured at that event. The queue is appended in event order, so the oldest event stays the head
     // until an admission consumes it; a transition that adds nothing keeps the queue it had.
-    for (let record of triggers) { if (record.operation === operation.id) {
+    for (let record of triggers) { if (record.operation === operation.id && record.queue !== "") {
       let eventClass: string = "TriggerEvent_"+operation.id; let local: string = "events_"+operation.id;
       bumpSource = bumpSource+"  let "+local+": "+eventClass+"[] = next."+record.queue+";\n";
       if (record.event === "countdown_end") {
@@ -1661,6 +1770,10 @@ export async function assembleWith(composition: screens.Composition, computation
   // legitimate instance resource. The composer-owned names are also carried as their own fact: a
   // resource relabelled to the composer owner is not admitted unless the composer issued it.
   let composerOwned: string[] = [];
+  // A composer-issued runtime resource is runtime state too: the composed attempt of a triggered operation
+  // records the dispatch its admission accepted, so the carried runtime set names it instead of leaving
+  // admission to infer that a role holding no authoritative value is unreachable.
+  let composerRuntime: string[] = [];
   let carriedOwners: string[] = [];
   for (let record of ownerRecords) { carriedOwners[carriedOwners.length] = record.name; }
   for (let name of storageNames) {
@@ -1669,24 +1782,64 @@ export async function assembleWith(composition: screens.Composition, computation
     for (let field of allFields) { if (field.name === name) { role = field.role; } }
     ownerRecords[ownerRecords.length] = {name:name,owner:"composer",role:role};
     composerOwned[composerOwned.length] = name;
+    if (role === "runtime") { composerRuntime[composerRuntime.length] = name; }
   }
-  return {source:{deal:declarations,dealui:viewSource},fields:allFields,computations:ordered,metadata:{slots:slots,operations:operations,triggers:triggers,activation:activation,expiry:{action:"ExpireSession",carrier:"session_expiry",deadlines:deadlines},runtime:map.runtime,publications:publications,drivers:drivers,clockDrivers:clockDrivers,readings:readings,sessionClock:sessionClock,composites:compositeActions,chatRoot:chat,notices:notices,declarations:storageNames,owners:ownerRecords,composerOwned:composerOwned,instances:instanceRecords,sources:sourceIds}};
+  let runtimeNames: string[] = [];
+  for (let name of map.runtime) { runtimeNames[runtimeNames.length] = name; }
+  for (let name of composerRuntime) { if (!s.contains(runtimeNames,name)) { runtimeNames[runtimeNames.length] = name; } }
+  return {source:{deal:declarations,dealui:viewSource},fields:allFields,computations:ordered,metadata:{slots:slots,operations:operations,triggers:triggers,activation:activation,expiry:{action:"ExpireSession",carrier:"session_expiry",deadlines:deadlines},runtime:runtimeNames,publications:publications,drivers:drivers,clockDrivers:clockDrivers,readings:readings,sessionClock:sessionClock,composites:compositeActions,chatRoot:chat,notices:notices,declarations:storageNames,owners:ownerRecords,composerOwned:composerOwned,instances:instanceRecords,sources:sourceIds}};
 }
 // One triggered operation's dispatch route. The issued action is bound to the slot's carrier, so the
 // composition keeps the handler reachable without a view or reducer dispatch; the dispatch consumes the
-// head of the ordered queue and records the captured invocation identity, and it consumes nothing while
-// the head is not the dispatched event or the operation is not ready. A refused dispatch therefore
-// retains the event for a later admission instead of dropping it.
-function triggerRoute(id: string, kind: string, queue: string, eventClass: string, dispatch: string, condition: string, accepted: string, moduleName: string, functionName: string): string {
-  return "export class "+dispatch+" { event: number; }\n"
+// head of the ordered queue (or the issued row or time source) and commits an admitted invocation, and it
+// consumes nothing while the head is not the dispatched event or the operation is not ready. A refused
+// dispatch therefore retains the event for a later admission instead of dropping it, and the admitted
+// invocation is what the effect below sends under: the route records status, sequence, phase, revision and
+// the window before any call exists, so a clock end, an entry addition, a row tap and a scheduled time
+// reach their provider through the same send/reply admission a pressed control does.
+function triggerRoute(route: RouteRecord, fields: Field[]): string {
+  let id: string = route.id; let kind: string = route.kind; let dispatch: string = route.action;
+  let attempt: string = "attempt_trigger_"+id;
+  let changes: Record<string, string> = {}; let reasons: Record<string, string> = {};
+  changes[attempt] = "action"; changes["resultCode_"+id] = "\"\""; changes["resultMessage_"+id] = "\"\"";
+  reasons["resultCode_"+id] = "action.code"; reasons["resultMessage_"+id] = "action.message";
+  let body: string = "export class "+dispatch+" { event: number; }\n"
     +"export function trigger_"+id+"(state: AppState, action: "+dispatch+"): AppState {\n"
-    +"  let queue: "+eventClass+"[] = state."+queue+";\n"
-    +"  if (queue.length === 0) { return state; }\n"
-    +"  let head: "+eventClass+" = queue[0];\n"
-    +"  if (action.event !== head.event) { return state; }\n"
-    +"  if (state.status_"+id+" === \"pending\" || !("+condition+")) { return state; }\n"
-    +"  let rest: "+eventClass+"[] = []; let position: number = 1;\n"
-    +"  while (position < queue.length) { rest[rest.length] = queue[position]; position = position + 1; }\n"
+    +"  if (state.status_"+id+" === \"pending\") { return state; }\n"
+    +"  if (!("+route.condition+")) { return state; }\n"
+    +"  if (!Number.isFinite(action.event)) { return state; }\n";
+  // A queued event identity and a captured row identity both start at 1, so 0 is the absence of an event
+  // for those routes. A scheduled time is issued in minute-of-day, where 0 is midnight: a valid reading the
+  // route admits exactly as it admits any later minute.
+  if (kind !== "time") { body = body+"  if (action.event < 1) { return state; }\n"; }
+  let sequence: string = "";
+  if (route.queue !== "") {
+    changes[route.queue] = "rest";
+    body = body
+      +"  let queue: "+route.eventClass+"[] = state."+route.queue+";\n"
+      +"  if (queue.length === 0) { return state; }\n"
+      +"  let head: "+route.eventClass+" = queue[0];\n"
+      +"  if (action.event !== head.event) { return state; }\n"
+      +"  let rest: "+route.eventClass+"[] = []; let position: number = 1;\n"
+      +"  while (position < queue.length) { rest[rest.length] = queue[position]; position = position + 1; }\n";
+    sequence = "head.event";
+  } else if (kind === "row_tap") {
+    // The captured row is the event: the lane dispatches the capture counter the part advanced for that
+    // tap, and a dispatch for a counter the part did not issue, or one before any row was captured,
+    // admits nothing. The sequence is the operation's own counter, so two taps of one row are two
+    // invocations.
+    body = body
+      +"  if (state.f_parts_rowKey_"+id+" === \"\") { return state; }\n"
+      +"  if (action.event !== state."+route.resource+") { return state; }\n";
+    sequence = "state.sequence_"+id+"+1";
+  } else {
+    // A scheduled time is raised from the issued time source: the dispatched reading must be the value
+    // that source validates to, so a stale or invented instant admits nothing.
+    body = body+"  if (action.event !== (state."+route.resource+" as number)) { return state; }\n";
+    sequence = "state.sequence_"+id+"+1";
+  }
+  body = body
+    +"  let candidate: AppState = "+copyExpression(fields,changes,"state")+";\n"
     // The invocation this route admits records the window the host published for the target it calls, read
     // at the admission instant the host published for this transition: a relative bound starts at
     // admission and an absolute bound is the instant the host named, so the recorded deadline is in the
@@ -1694,8 +1847,8 @@ function triggerRoute(id: string, kind: string, queue: string, eventClass: strin
     // records the absence of a deadline, and a later admission replaces the instant of the invocation it
     // retries instead of leaving the previous one to refuse it forever.
     +"  let admittedAt: number = composerSession.now();\n"
-    +"  let relative: number = composerSession.relativeMs("+literals.quote(moduleName)+","+literals.quote(functionName)+");\n"
-    +"  let absolute: number = composerSession.absolute("+literals.quote(moduleName)+","+literals.quote(functionName)+");\n"
+    +"  let relative: number = composerSession.relativeMs("+literals.quote(route.moduleName)+","+literals.quote(route.functionName)+");\n"
+    +"  let absolute: number = composerSession.absolute("+literals.quote(route.moduleName)+","+literals.quote(route.functionName)+");\n"
     // A relative window belongs to the Session clock period it was admitted in, so the record captures
     // that identity and the expiry transition retires it when a suspend or resume starts another one.
     // An absolute instant or an admission with no window records -1 and is unaffected by the period.
@@ -1703,11 +1856,45 @@ function triggerRoute(id: string, kind: string, queue: string, eventClass: strin
     +"  let expiresAt: number = 0;\n"
     +"  if (relative >= 0) { expiresAt = admittedAt + relative; }\n"
     +"  else if (absolute >= 0) { expiresAt = absolute; }\n"
-    +"  return recordExpiry("+accepted+", "+literals.quote(id)+", expiresAt, admittedAt, period);\n"
+    +"  return admitOperation(state, candidate, "+literals.quote(id)+", "+sequence+", "+literals.quote(kind)+", expiresAt, admittedAt, period);\n"
     +"}\n"
     +"// @ui-update\nexport function update_"+dispatch+"(state: AppState, action: "+dispatch+"): AppState {\n"
     +"  let updated: AppState = recompute(trigger_"+id+"(state, action));\n"
     +"  return bump(updated, state);\n"
+    +"}\n";
+  // The dispatched provider call: the same send admission a pressed control runs (Session facts, identity,
+  // authority, confirmation, window and the composed currentness hook), the frozen function's own typed
+  // arguments in contract order and the same reply admission afterwards. A refused send or reply settles
+  // the operation with its located reason instead of publishing a successful invocation that called
+  // nothing, and a provider exception is reported through the declared failure mapper beside it.
+  let part: execution.EmittedEffect = {id:"trigger_"+id,operation:id,moduleName:route.moduleName,functionName:route.functionName,phase:kind,ready:route.ready,arguments:route.arguments,attempt:attempt,action:dispatch,completion:"Settled_"+id,inner:route.result,refused:"",stale:"",reducer:"triggerReply_"+id};
+  return body
+    +"// @ui-effect\nexport async function effect_"+dispatch+"(state: AppState, action: "+dispatch+"): Promise<Settled_"+id+"> {\n"
+    +execution.emittedEffectSend(part)
+    +route.invocation
+    +"  let inner: "+route.result+" = await "+route.alias+"."+route.functionName+"("+route.calls+");\n"
+    +execution.emittedEffectReply(part)
+    +"  return {accepted: true, code: \"\", message: \"\", sequence: sequence, phase: phase, revision: revision, at: liveNow, inner: inner};\n"
+    +"}\n"
+    // A provider exception is a typed failure of this invocation, not a Session fault: the mapper answers
+    // the same completion shape with the correlation the live record holds, so the operation settles as an
+    // error and publishes the located reason the host reported.
+    +"// @ui-effect-failure\nexport function effectFailure_"+dispatch+"(state: AppState, action: "+dispatch+", message: string): Settled_"+id+" {\n"
+    +"  return {accepted: false, code: \"PROVIDER_FAILURE\", message: message, sequence: state.sequence_"+id+", phase: "+literals.quote(kind)+", revision: state.revision_"+id+", at: session.now(), inner: null};\n"
+    +"}\n"
+    // The settlement of one dispatched invocation: only the invocation in flight answers, an obsolete or
+    // duplicate completion changes no bookkeeping, and an invocation whose evidence expired settles stale
+    // instead of publishing a result. The located reason of the last reply is authoritative state the view
+    // and the host read.
+    +"// @ui-update\nexport function update_Settled_"+id+"(state: AppState, action: Settled_"+id+"): AppState {\n"
+    +"  let live: AppState = expireOperations(state, action.at, session.period());\n"
+    +"  if (!(live.status_"+id+" === \"pending\" && live.sequence_"+id+" === action.sequence)) { return state; }\n"
+    +"  let still: boolean = invocationCurrent(live, "+literals.quote(id)+", action.sequence, "+literals.quote(kind)+", action.revision);\n"
+    +"  let status: string = \"error\";\n"
+    +"  if (!still) { status = \"stale\"; }\n"
+    +"  else if (action.accepted && action.inner !== null) { status = \"ready\"; }\n"
+    +"  let settled: AppState = settleOperation(live, "+literals.quote(id)+", action.sequence, status, action.at);\n"
+    +"  return bump(recompute("+copyExpression(fields,reasons,"settled")+"), state);\n"
     +"}\n";
 }
 function initialStateSource(fields: Field[], initial: Record<string, string>): string {
