@@ -345,7 +345,7 @@ fun main(args: Array<String>) {
 
     // The production painter resolves src and draws content through this mechanism, not alt text alone.
     val renderer = Files.readString(root.resolve("android/src/rendering/DealRenderer.kt"))
-    check("RenderComponent.Image -> ImageContent(values.text(\"src\"), values.text(\"alt\"))" in renderer) {
+    check("RenderComponent.Image -> Toned(\"Image\", styleName) { ImageContent(values.text(\"src\"), values.text(\"alt\")) }" in renderer) {
         "the Image painter must resolve src and draw its content"
     }
     check("Text(values.text(\"alt\"), style = PackTheme.caption, color = PackTheme.muted)" !in renderer) {

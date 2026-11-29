@@ -152,8 +152,8 @@ rm -rf "build/$app/rjava"
         sources = re.findall(r'^  (\S+\.kt)', script.read_text(), re.MULTILINE)
         # The extracted inventory is pinned so a formatting change cannot silently shrink the compile,
         # and its entries stay distinct so dropping one cannot be hidden by duplicating another.
-        self.assertEqual(len(sources), 30)
-        self.assertEqual(len(set(sources)), 30)
+        self.assertEqual(len(sources), 31)
+        self.assertEqual(len(set(sources)), 31)
         with tempfile.TemporaryDirectory() as directory:
             work = pathlib.Path(directory)
             for folder in ('tools', 'tests/tools', 'bin', 'kotlin/bin', 'kotlin/lib', 'jdk', 'build/embedding-library/classes'):

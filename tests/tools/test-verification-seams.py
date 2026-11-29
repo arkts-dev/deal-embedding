@@ -92,8 +92,8 @@ SEAMS = [
     # calls: restoring the numeric format the painter applied to a minute of day must fail the item that
     # pins the ClockText site as source, exactly as the helper mutation does.
     {'id': 'clock-painter-site', 'family': 'renderer-painters', 'path': 'android/src/rendering/DealRenderer.kt',
-     'old': 'Text(ClockPresentation.text(values.number("minutes"), values.text("prefix"), values.text("suffix")))',
-     'new': 'Text(NumericPresentation.format(values.number("minutes"), values.text("prefix"), values.text("suffix"), 2, 0))',
+     'old': 'ClockPresentation.text(values.number("minutes"), values.text("prefix"), values.text("suffix"))',
+     'new': 'NumericPresentation.format(values.number("minutes"), values.text("prefix"), values.text("suffix"), 2, 0)',
      'expect': 'does not paint a minute of day through the shared time presentation',
      'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
     # The same at the NumberField site: the retired zero-decimal format renders a fractional measurement
@@ -102,6 +102,14 @@ SEAMS = [
      'old': 'val text = DraftText.fieldText(value)',
      'new': 'val text = NumericPresentation.format(value, "", "", 1, 0)',
      'expect': 'does not paint the bound value\'s exact decimal spelling',
+     'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
+    # The declared style family value reaches the drawing: collapsing the caption role back onto body is
+    # the silent prop degradation the painter contract forbids, and the item that owns the text-family
+    # presentation observes it as the caption it can no longer tell from body.
+    {'id': 'painter-style-roles', 'family': 'renderer-painters', 'path': 'android/src/rendering/PaintStyles.kt',
+     'old': '"caption" -> TextRole.CAPTION',
+     'new': '"caption" -> TextRole.BODY',
+     'expect': 'a caption paints the caption typography',
      'command': ['bash', 'tests/tools/test-renderer-rules.sh']},
     {'id': 'event-events', 'family': 'event-payloads', 'path': 'android/src/rendering/EventPayloads.kt',
      'old': '"true", "false" -> EventPayload.Delivered(raw)',
