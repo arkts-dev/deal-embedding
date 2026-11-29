@@ -2009,6 +2009,36 @@ if(group==='all'||group==='live') {
   app.clockPump(121000,clockWall+121000);
   assert.strictEqual(s().f_section_timer_elapsed,0,'the issued end body runs once and does not refire');
   assert.strictEqual(s().f_section_timer_running,false,'a later reading does not restart the completed run');
+  // The other completion transition is Pause: a pause whose own admitted reading already reached the
+  // preset completes the run through the same emitted completion, so the end body runs there too instead
+  // of the run stopping with its required end work skipped. The issued body clears the elapsed time, so
+  // the elapsed value is what distinguishes a body that ran from a completed state that only stopped.
+  app.pressClock('Button','Reset',181000,clockWall+181000);
+  assert.strictEqual(s().f_section_timer_completed,false,'reset clears the completed run before the pause case');
+  app.pressClock('Button','Start',200000,clockWall+200000);
+  assert.strictEqual(s().f_section_timer_running,true,'the pause case starts a fresh run');
+  app.pressClock('Button','Pause',260000,clockWall+260000);
+  assert.strictEqual(s().f_section_timer_running,false,'a pause past the preset stops the run');
+  assert.strictEqual(s().f_section_timer_completed,true,'a pause past the preset completes the run');
+  assert.strictEqual(s().f_section_timer_elapsed,0,'a pause past the preset ran the issued end body that clears the elapsed time');
+  app.clockPump(320000,clockWall+320000);
+  assert.strictEqual(s().f_section_timer_elapsed,0,'the pause-completed end body never runs a second time');
+  assert.strictEqual(s().f_section_timer_completed,true,'a pause-completed run admits no second completion');
+  assert.strictEqual(s().f_section_timer_running,false,'a later reading does not restart the pause-completed run');
+  // The same boundary observed after a coalesced tick: the tick counts part of the preset, and the pause
+  // press's own admitted delta lands exactly on it. Equality completes, and it completes through the one
+  // emitted completion, so the end body runs on this transition as well and never on a later reading.
+  app.pressClock('Button','Reset',340000,clockWall+340000);
+  app.pressClock('Button','Start',360000,clockWall+360000);
+  app.clockPump(360500,clockWall+360500);
+  assert.strictEqual(s().f_section_timer_elapsed,500,'the coalesced tick counts part of the preset');
+  assert.strictEqual(s().f_section_timer_completed,false,'a partial advance is not a completion');
+  app.pressClock('Button','Pause',361000,clockWall+361000);
+  assert.strictEqual(s().f_section_timer_completed,true,'a pause landing exactly on the preset completes the run');
+  assert.strictEqual(s().f_section_timer_running,false,'a pause landing exactly on the preset stops the run');
+  assert.strictEqual(s().f_section_timer_elapsed,0,'a pause landing exactly on the preset ran the issued end body once');
+  app.clockPump(380000,clockWall+380000);
+  assert.strictEqual(s().f_section_timer_elapsed,0,'the boundary-landing pause end body never runs again');
 }
 console.log('catalogue runtime: local transitions, countdown end hole, interval carry, reading levels, ledger blocking, exact aggregate cents, keyed list taps, issued ports and issued hole bodies passed');
 })().catch(error=>{console.error(error);process.exit(1);});
