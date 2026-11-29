@@ -448,6 +448,7 @@ async function probePolicy(){
 (async()=>{
 if(group==='all'||group==='probe'){const total=await probePolicy();assert.strictEqual(total,84,'every public-probe policy case ran, none silently dropped');console.log('catalogue probe passed');}
 const aggregate=(group==='all'||group==='aggregate')?JSON.parse(await step('aggregate')):null;
+const largeAggregate=(group==='all'||group==='aggregate')?JSON.parse(await step('largeAggregate')):null;
 const wired=(group==='all'||group==='calendar')?JSON.parse(await step('calendar')):null;
 const lists=(group==='all'||group==='lists')?JSON.parse(await step('lists')):null;
 const issued=(group==='all'||group==='issued-bodies')?JSON.parse(await step('issuedBodies')):null;
@@ -1996,6 +1997,20 @@ if(group==='all'||group==='live') {
   assert.deepEqual(totalsChart.series,[12.35,2]);
   assert.deepEqual([totalsChart.minimum,totalsChart.maximum],[0,12.35],'the totals chart is zero-based');
   assert.ok(String(app.display('f_section_settle_transfers')).includes('Travel pays Food 5.17 EUR'),'settlement transfers the minimum debt and credit in label order');
+  // A large-value ledger keeps its cents integral through the aggregate: one Food entry of
+  // 204,973,285.01 (20,497,328,501 exact cents, inside the accepted safe range) publishes
+  // [136648856.67,-68324428.34,-68324428.33], and 136648856.67*100 is 13664885666.999998. Settlement
+  // restores the exact cents from the published decimal instead of refusing the representable cent.
+  const large=open('aggregate-large',largeAggregate),g=()=>large.state();
+  const largeAmount=must(large.slotBy('TextField','label','Amount','onChange'),'the large log binds its amount draft');
+  large.dispatch(largeAmount,'204973285.01');
+  large.dispatch(must(large.slot('Button','Add','onClick'),'the large log binds Add'),'0');
+  assert.strictEqual(g().f_section_large_total,204973285.01,'a large entry keeps its exact major-unit total');
+  assert.deepEqual(g().f_section_large_balances,[136648856.67,-68324428.34,-68324428.33],'the remainder cents are allocated in label order at a large magnitude');
+  const largeTransfers=String(large.display('f_section_largeSettle_transfers'));
+  assert.ok(!largeTransfers.includes('Unsafe aggregate amount'),'a representable cent is never refused by a float tolerance: '+largeTransfers);
+  assert.ok(largeTransfers.includes('Travel pays Food 68324428.34 IDR'),'settlement restores the first exact cent amount: '+largeTransfers);
+  assert.ok(largeTransfers.includes('Stay pays Food 68324428.33 IDR'),'settlement restores the second exact cent amount: '+largeTransfers);
   // A nonpositive or malformed draft never enters the records.
   app.dispatch(amount,'-1');app.dispatch(app.slot('Button','Add','onClick'),'0');
   assert.strictEqual(s().f_section_log_count,2,'a nonpositive amount is refused');

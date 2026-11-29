@@ -123,6 +123,19 @@ export async function aggregate(): Promise<string> {
   for (let port of ["labels","balances","currency"]) { links[links.length] = link("settle",port,"log",port); }
   return await compose(items,links);
 }
+// A large-value ledger: the buckets reach the published major-unit aggregate through exact integer
+// cents, so settlement restores those cents instead of trusting a float multiplication of the
+// published number by 100. One 204,973,285.01 entry inside the accepted minor-unit range is the case
+// whose published balances are already a floating-point epsilon away from their integer cents.
+export async function largeAggregate(): Promise<string> {
+  let items: Piece[] = [
+    {need:"large",kind:"record_log",json:"{\"labels\":[\"Food\",\"Travel\",\"Stay\"],\"currency\":\"IDR\"}"},
+    {need:"largeSettle",kind:"settle_up",json:"{}"}
+  ];
+  let links: Link[] = [];
+  for (let port of ["labels","balances","currency"]) { links[links.length] = link("largeSettle",port,"large",port); }
+  return await compose(items,links);
+}
 // Readers over typed publishers: the query box filters both lists, the selected row feeds the detail
 // view, and the checklist counts feed the summary and the progress line.
 async function listGroup(trips: boolean): Promise<string> {
