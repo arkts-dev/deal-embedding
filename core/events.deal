@@ -36,15 +36,25 @@ export function resolves(plan: plans.Plan, on: string, at: string): boolean {
   return timed(plan,at);
 }
 function trigger(need: plans.Need): string { return s.oneOf(need.spec.on,["button","countdown_end","entry_added","row_tap","time","other"]); }
+// Only an issued trigger kind reaches this read: `other` is a written declaration, so its `at` is prose
+// rather than a trigger target and is never validated as an identifier.
 function source(need: plans.Need): string {
   if (!Object.hasOwn(need.spec,"at")) { return ""; }
-  // A decoded plan may carry any value here for `other`, so the wire kind is checked before the
-  // identifier cast instead of raising an unclassified host type error.
+  // A decoded plan may carry any value here, so the wire kind is checked before the identifier cast
+  // instead of raising an unclassified host type error.
   let raw: unknown = need.spec.at;
   if (!s.encode(raw).startsWith("\"")) { s.reject("Action trigger source must be an identifier"); }
   return s.identifier(raw);
 }
-export function settled(plan: plans.Plan, need: plans.Need): boolean { return resolves(plan,trigger(need),source(need)); }
+// The kind is decided before `at` is read. An `other` action keeps its `at` as the written declaration of
+// a custom action (docs/spec-v0.8.md:180; core/plan.deal admits it as text), so the trigger stays
+// unresolved here and the need stays open for custom writing instead of aborting the request on a value
+// that was never an issued identifier.
+export function settled(plan: plans.Plan, need: plans.Need): boolean {
+  let on: string = trigger(need);
+  if (on === "other") { return false; }
+  return resolves(plan,on,source(need));
+}
 export function unsettled(plan: plans.Plan): plans.Need[] {
   let result: plans.Need[] = [];
   for (let need of plan.needs) { if (need.type === "action" && !settled(plan,need)) { result[result.length] = need; } }
