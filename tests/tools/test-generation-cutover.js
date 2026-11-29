@@ -246,10 +246,11 @@ function regionForm(source){const part=name=>source.split('<'+name+'>')[1].split
 const sceneRegions='<classes>import * as graphics from "embedding/graphics"; export class Start {value: number;} export class Frame {delta: number;}</classes><fields>snapshot_scene_value: number = 0; snapshot_scene_active: boolean = false; started_scene: boolean = false; settled_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];</fields><functions>export function shapesAt(frame: number): graphics.Shape[] {let shapes: graphics.Shape[] = [{tag: "rect", x: frame, y: 0, width: 20, height: 20, color: "#3366ff"}]; return shapes;} export function start(state: AppState, action: Start): AppState {if (state.started_scene && !state.settled_scene) {return {};} if (state.value_ready) { return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)}; } return {};} export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; let done: boolean = next >= 30; return {frames_scene: next, settled_scene: done, scene_shapes: shapesAt(next)};}</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Surface(width: 200, height: 200, shapes: state.scene_shapes, onFrame: action app.Frame {delta: payload}) ui.Button(text: "Start", onClick: action app.Start {value: payload})}}</view>';
 // A section that reaches the per-Experience store from a reducer: the call sits outside every effect
 // position, so admission refuses it before emission instead of asking the writer to repair it.
-// A whole custom chat draft: two labelled sections and no header, which is the compact shape the
-// target admits. The header draft beside it is what the assembled source constraint refuses.
-const chatRegions='<classes></classes><fields>shown: string = "Retained authored text 😀";</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Section(title: "One"){ui.Text(text: state.shown)}ui.Section(title: "Two"){ui.Text(text: "Second section")}}}</view>';
-const chatHeaderRegions='<classes></classes><fields>shown: string = "Retained authored text 😀";</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Header(title: "Chat outcome")ui.Text(text: state.shown)}}</view>';
+// A whole custom chat draft: two labelled sections and no root header, which is the compact shape the
+// target admits, with its hero inside the first section where the headerless ban permits it. The draft
+// beside it carries a root SectionHeader, which is what the assembled source constraint refuses.
+const chatRegions='<classes></classes><fields>shown: string = "Retained authored text 😀";</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Section(title: "One"){ui.Hero(title: "Outcome")ui.Text(text: state.shown)}ui.Section(title: "Two"){ui.Text(text: "Second section")}}}</view>';
+const chatSectionHeaderRegions='<classes></classes><fields>shown: string = "Retained authored text 😀";</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.SectionHeader(title: "Chat outcome")ui.Text(text: state.shown)}}</view>';
 const storeRegions='<classes>import * as storage from "host/storage";export class Change {value: number;}</classes><fields>value: number = 1;</fields><functions>export function change(state: AppState, action: Change): AppState { storage.save("value", "draft"); return {value: action.value}; }</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.NumberField(label: "Value", value: state.value, minimum: 0, maximum: 9, step: 1, onChange: action app.Change {value: payload})}}</view>';
 // A section whose declaration region imports a module outside the permitted surface.
 const importRegions='<classes>import * as console from "std/console";export class Change {value: number;}</classes><fields>value: number = 1;</fields><functions>export function change(state: AppState, action: Change): AppState {return {value: action.value};}</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.NumberField(label: "Value", value: state.value, minimum: 0, maximum: 9, step: 1, onChange: action app.Change {value: payload})}}</view>';
@@ -970,8 +971,9 @@ async function run(mode){
   }
   else if(mode==='chat-whole'){
    // A chat target is never classified and the ordinary plan is unusable, so the whole custom chat is
-   // the only writer. Its complete draft carries a header the assembled source constraint refuses; that
-   // draft stays the issued internal revision and the repair edits the header out of its view region.
+   // the only writer. Its complete draft carries a root SectionHeader the assembled source constraint
+   // refuses; that draft stays the issued internal revision and the repair edits the header out of its
+   // view region, leaving a hero inside the first section the ban permits.
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    assert.equal(classificationAsks,0,'a chat target is never classified');
    assert.equal(asks.filter(r=>r.stage==='planning').length,3,'the unusable plan runs its bounded planning asks');
@@ -980,7 +982,8 @@ async function run(mode){
    const repairs=asks.filter(r=>r.stage==='custom-edit');
    assert.equal(repairs.length,1,'the chat header was not repaired by one region edit: '+JSON.stringify(asks.map(r=>r.stage)));
    assert(repairs[0].diagnostics.includes('A whole chat draft is headerless'),'the header refusal is not source feedback: '+repairs[0].diagnostics);
-   assert(!acceptedSource.dealui.includes('ui.Header('),'a chat header reached the accepted source');
+   assert(!acceptedSource.dealui.includes('ui.SectionHeader('),'a chat section header reached the accepted source');
+   assert(acceptedSource.dealui.includes('ui.Hero(title: "Outcome")'),'a hero inside a permitted chat section was refused');
    assert((acceptedSource.dealui.match(/ui\.Section\(/g)||[]).length===2,'the accepted chat carries two sections: '+acceptedSource.dealui);
    assert.equal(checks,1,'only the repaired chat draft reaches a candidate check');
   }
@@ -1580,18 +1583,20 @@ async function run(mode){
       if(mode==='assembled-recovery'&&r.ask===1){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
       const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nRepair only ')[0]);assert.equal(r.maxTokens,2000);value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'label: "Value"',replace:'label: "Repaired value"'}]}),finish:'stop',refusal:''};}
      else if(r.stage==='custom-whole'){assert.equal(r.maxTokens,8000);
-      // A chat target's whole draft is headerless and at most two sections; the first attempt breaks both
-      // rules, so the assembled source constraint is what authorizes the compact repair.
-      value={content:mode==='chat-whole'?(r.ask===1?chatHeaderRegions:chatRegions):(mode==='chat-edited'||mode==='chat-edited-broken')?chatRegions:(mode==='truncated'&&r.ask===1?authoredRegions.split('</view>')[0]:authoredRegions),finish:mode==='truncated'&&r.ask===1?'length':'stop',refusal:''};}
+      // A chat target's whole draft is headerless and at most two sections; the first attempt carries a
+      // root section header the rule refuses, so the assembled source constraint authorizes the compact
+      // repair into the headerless two-section draft with a hero inside its first section.
+      value={content:mode==='chat-whole'?(r.ask===1?chatSectionHeaderRegions:chatRegions):(mode==='chat-edited'||mode==='chat-edited-broken')?chatRegions:(mode==='truncated'&&r.ask===1?authoredRegions.split('</view>')[0]:authoredRegions),finish:mode==='truncated'&&r.ask===1?'length':'stop',refusal:''};}
      else if(r.stage==='custom-edit'){
       const marker='\nCURRENT ISSUED SOURCE REVISION\n';const revision=JSON.parse(r.input.split(marker)[1].split('\nReturn only ')[0]);
       assert.equal(r.maxTokens,2000);
       if(mode==='chat-whole'){
-       // The header the chat target refuses is edited out of the view region, and the retained text
-       // becomes the two compact sections the target admits: both edits are disjoint in that region.
+       // The root section header the chat target refuses is edited out of the view region, and the
+       // retained text becomes the two compact sections the target admits: both edits are disjoint in
+       // that region, and the accepted chat keeps its hero inside the first section.
        assert(r.diagnostics.includes('A whole chat draft is headerless'),'the header refusal is not source feedback: '+r.diagnostics);
        assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),'the retained chat draft was not the internal region revision');
-       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'view',search:'ui.Header(title: "Chat outcome")',replace:''},{file:'view',search:'ui.Text(text: state.shown)',replace:'ui.Section(title: "One"){ui.Text(text: state.shown)}ui.Section(title: "Two"){ui.Text(text: "Second section")}'}]}),finish:'stop',refusal:''};break;
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'view',search:'ui.SectionHeader(title: "Chat outcome")',replace:''},{file:'view',search:'ui.Text(text: state.shown)',replace:'ui.Section(title: "One"){ui.Hero(title: "Outcome")ui.Text(text: state.shown)}ui.Section(title: "Two"){ui.Text(text: "Second section")}'}]}),finish:'stop',refusal:''};break;
       }
       if(mode==='gap-ownership'){
        // The internal draft named a field the composer does not issue; one localized view-region
