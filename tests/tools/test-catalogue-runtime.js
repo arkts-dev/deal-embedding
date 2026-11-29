@@ -802,6 +802,27 @@ for(const localGroup of localGroups) {
   app.dispatch(draft,'4'); app.dispatch(addReading,'0'); app.dispatch(draft,'4'); app.dispatch(addReading,'0');
   assert.strictEqual(s().f_section_reading_chart_min_display,4);
   assert.ok(s().f_section_reading_chart_max_display > s().f_section_reading_chart_min_display,'a single distinct value still leaves a nonempty range');
+  // The field is the control the reading is edited in, so the emitted control carries the bound number
+  // itself and the state publishes it unchanged: a fractional measurement (36.6, then 36.65) reaches the
+  // NumberField's `value` and the persisted latest as the number the draft holds, and the edit after it
+  // is read from that number instead of a zero-decimal spelling the state never held. The text painted
+  // from that value is the painter's own rule, asserted with its call site in
+  // tests/tools/fixtures/RendererRulesTest.kt: a Compose field's text is not part of the emitted tree
+  // this item reads, so this half proves the number the control carries and publishes, not the drawing.
+  const fieldValue=()=>{let found;const look=node=>{if(found!==undefined)return;if(node.component.split('.').pop()==='NumberField'){
+    const values=Object.fromEntries(node.props.map(item=>[item.name,item]));if(values.value!==undefined)found=values.value.numberValue;}
+    if(found===undefined)for(const child of node.children||[])look(child);};look(app.tree());assert.strictEqual(typeof found,'number','the emitted reading field carries no typed value');return found;};
+  app.dispatch(draft,'36.6');
+  assert.strictEqual(s().f_section_reading_draft,36.6,'the entered fractional reading is not the number the draft holds');
+  assert.strictEqual(fieldValue(),36.6,'the emitted reading field does not carry the fractional number its state holds');
+  app.dispatch(addReading,'0');
+  assert.strictEqual(s().f_section_reading_latest_display,36.6,'the published latest is not the fractional reading that was committed');
+  assert.strictEqual(fieldValue(),36.6,'the emitted reading field no longer carries the committed fractional number');
+  app.dispatch(draft,'36.65');
+  assert.strictEqual(s().f_section_reading_draft,36.65,'the edit after a fractional value does not reach state as the typed number');
+  assert.strictEqual(fieldValue(),36.65,'the emitted reading field does not carry the second fractional value');
+  app.dispatch(draft,'72.5'); app.dispatch(addReading,'0');
+  assert.strictEqual(s().f_section_reading_latest_display,72.5,'a fractional reading with a trailing place is not published as itself');
  }
  if(localGroup==='quick') {
   const today=localDay();

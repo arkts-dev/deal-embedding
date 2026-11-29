@@ -1691,7 +1691,56 @@
       "requirement": "Actual Compose painting and resource lifetime for every declared component, prop, child, style and event, including Tabs child content, Timer ticks, images, transforms, chart modes, feedback and the card profile.",
       "status": "device",
       "test": "bash tests/tools/build-cutover-test.sh",
-      "blocker": "Deterministic items prove rules, metadata, inventories and painter call sites; actual painter behaviour is exercised only by the opt-in device APK and human visual acceptance remains separate. That lane currently covers images (ImageChecks), tabs (TabChecks), timer text (TimerPainterChecks) and target transport (TargetTransportChecks); motion presets, Path rotation and tone, Stage ordering, transforms, chart modes, container modes, feedback, the banner icon and the card profile have no device check yet, and the merged accessibility node (which modifier order puts a declared label on, including the absent label published as an empty description) needs the same lane. The Progress and ProgressRing display clamp (android/src/rendering/DealRenderer.kt:744,752) also needs an actual painter review there."
+      "blocker": "Deterministic items prove rules, metadata, inventories, painter call sites and the two painter text rules of ClockText and NumberField (painter-clock-text, painter-number-field-text); actual painter behaviour is exercised only by the opt-in device APK and human visual acceptance remains separate. That lane currently covers images (ImageChecks), tabs (TabChecks), timer text (TimerPainterChecks) and target transport (TargetTransportChecks); the painted ClockText time and the painted fractional NumberField text have a rule item and a painter call-site pin but no device check that reads the drawn text, and motion presets, Path rotation and tone, Stage ordering, transforms, chart modes, container modes, feedback, the banner icon and the card profile have no device check yet. The merged accessibility node (which modifier order puts a declared label on, including the absent label published as an empty description) needs the same lane. The Progress and ProgressRing display clamp (android/src/rendering/DealRenderer.kt:789,797) also needs an actual painter review there."
+    },
+    {
+      "id": "painter-clock-text",
+      "family": "renderer-painters",
+      "owner": "ui-vocabulary-renderer-metadata-and-mechanism",
+      "requirement": "A ClockText node paints the shared time domain's minute of day (0-1439) as its HH:MM reading with the declared affixes, never as the bare minute count the numeric format prints, so an emitted time_of_day figure reads 17:15 and 00:05 instead of 1035 and 05; no locale, grouping or unit conversion applies.",
+      "status": "covered",
+      "test": "bash tests/tools/test-renderer-rules.sh python3 tests/tools/test-composer.py",
+      "seam": "clock-presentation",
+      "sources": [
+        "tests/tools/fixtures/RendererRulesTest.kt",
+        "tests/tools/test-presentation-paint.js"
+      ],
+      "evidence": "The painter's shared time presentation is exercised over the node the emitted time_of_day figure binds: 1035 paints 17:15, 5 paints 00:05, 0 and 1439 close the domain, the declared affixes are preserved, and the numeric format is shown to differ; the painter's own ClockText call site is pinned as source and the numeric format is pinned absent there, so restoring it at that site fails this item as well as inside the rule. The presentation pair's emitted tree carries the prepared minutes 510, 1035 and 5 of its three time_of_day figures from the packaged Session, which is the typed value each ClockText node hands the painter, not text the tree carries. The clock-presentation seam restores the numeric format inside ClockPresentation and the clock-painter-site seam restores it at the ClockText call site in DealRenderer.kt, and this item fails with each. Actual drawing of that text stays with the device lane.",
+      "asserts": [
+        "ClockPresentation.text(1035.0, \"\", \"\") == \"17:15\"",
+        "ClockPresentation.text(5.0, \"\", \"\") == \"00:05\"",
+        "ClockPresentation.text(1439.0, \"\", \"\") == \"23:59\"",
+        "ClockPresentation.text(1035.0, \"at \", \" local\") == \"at 17:15 local\"",
+        "ClockPresentation.text(1035.0, \"\", \"\") != NumericPresentation.format(1035.0, \"\", \"\", 2, 0)",
+        "ClockPresentation.text(values.number(\\\"minutes\\\")",
+        "NumericPresentation.format(values.number(\\\"minutes\\\")\" !in painter",
+        "the emitted minute of day 1035 does not paint as 17:15",
+        "the ClockText nodes do not carry the prepared minutes of the emitted figures",
+        "the '+need+' figure publishes no typed minute of day"
+      ]
+    },
+    {
+      "id": "painter-number-field-text",
+      "family": "renderer-painters",
+      "owner": "ui-vocabulary-renderer-metadata-and-mechanism",
+      "requirement": "A NumberField paints the bound value's exact checked decimal spelling, so a fractional reading stays the number its state holds in the field as well as in state and the following edit continues from the shown value instead of a rounded text; the declared step keeps its integral semantics and the ordered bounds are unchanged.",
+      "status": "covered",
+      "test": "bash tests/tools/test-renderer-rules.sh python3 tests/tools/test-catalogue-runtime.py",
+      "seam": "number-field-text",
+      "sources": [
+        "tests/tools/fixtures/RendererRulesTest.kt",
+        "tests/tools/test-catalogue-runtime.js"
+      ],
+      "evidence": "The field's authoritative presentation is exercised over fractional, negative and short decimal values: 36.6 paints 36.6 rather than the zero-decimal 37, the typed spelling survives the recomposition that follows its commit, and the edit after it converts the shown text instead of a rounded one; the painter's own NumberField call site is pinned as source, so restoring the retired zero-decimal format there fails this item as well as inside the rule. The emitted reading_status NumberField is driven through the packaged Session: the control's value carries 36.6 and then 36.65 while state holds and publishes those numbers and the following edit reaches state as the typed number, so what that half proves is the emitted control carrying and publishing the fractional number it edits, since a Compose field's painted text is not part of the tree this lane reads. The number-field-text seam restores the zero-decimal format inside DraftText.fieldText and the number-field-painter-site seam restores it at the NumberField call site in DealRenderer.kt, and this item fails with each.",
+      "asserts": [
+        "DraftText.fieldText(36.6) == \"36.6\"",
+        "DraftText.fieldText(36.6) != NumericPresentation.format(36.6, \"\", \"\", 1, 0)",
+        "a fractional field value was rounded for display",
+        "the committed fractional field value was replaced by",
+        "\"DraftText.fieldText(value)\" in painter",
+        "the emitted reading field does not carry the fractional number its state holds",
+        "the edit after a fractional value does not reach state as the typed number"
+      ]
     },
     {
       "id": "renderer-metadata",

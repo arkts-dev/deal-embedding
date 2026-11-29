@@ -588,7 +588,7 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
         }
         RenderComponent.Text -> Text(values.text("text"), style = if (StyleFamilies.heading("Text", styleName)) PackTheme.heading else PackTheme.body)
         RenderComponent.NumberText -> Text(NumericPresentation.display(values.number("value"), values.all), style = PackTheme.value)
-        RenderComponent.ClockText -> Text(NumericPresentation.format(values.number("minutes"), values.text("prefix"), values.text("suffix"), 2, 0))
+        RenderComponent.ClockText -> Text(ClockPresentation.text(values.number("minutes"), values.text("prefix"), values.text("suffix")))
         RenderComponent.Image -> ImageContent(values.text("src"), values.text("alt"))
         RenderComponent.Icon -> PackIcon(values.text("name"))
         RenderComponent.Badge -> Surface(shape = RoundedCornerShape(999.dp), color = PackTheme.accent) {
@@ -707,13 +707,14 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
             val lower = values.number("minimum"); val upper = values.number("maximum")
             val step = values.number("step", 1.0)
             val value = values.number("value")
-            // The draft belongs to the bound value, not to a rounded rendering of it.
-            val identity = DraftText.identity(value)
-            val authoritative = NumericPresentation.format(value, "", "", 1, 0)
-            var draft by draftOf(identity, authoritative)
+            // The draft belongs to the bound value, not to a rounded rendering of it: the field shows
+            // that value's exact checked decimal spelling, so a fractional measurement stays the number
+            // its state holds and the next keystroke is dispatched from the number it edits.
+            val text = DraftText.fieldText(value)
+            var draft by draftOf(text, text)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(value = DraftText.shown(draft, identity, authoritative), onValueChange = { raw ->
-                    draft = Draft(raw, identity)
+                OutlinedTextField(value = DraftText.shown(draft, text, text), onValueChange = { raw ->
+                    draft = Draft(raw, text)
                     // The checked decimal spelling, inside the declared bounds; every other spelling
                     // stays visible and uncommitted.
                     DraftConversion.decimal(raw)?.takeIf { it in lower..upper }?.let { emit("onChange", it.toString()) }
