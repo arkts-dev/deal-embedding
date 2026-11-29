@@ -30,11 +30,11 @@ class ApplicationProtocol internal constructor(private val context:Context, priv
     fun cancel(request:GenerationRequest){sync("cancel",request.id)}
     fun load(title:String,source:Source)=experience(call("load",title,source.deal,source.dealui))
     fun source(experience:Experience)=(sync("source",experience.id) as JSONObject).let{Source(it.getString("deal"),it.getString("dealui"))}
+    /** The host's own decline of a prepared Experience: the only path that frees an unrun preparation.
+     * A mount or save failure retains it, its saved source and the prior display owner
+     * (`docs/spec-v0.8.md:84`), so a retry can start the same Experience; nothing here discards a
+     * preparation the acceptance of an attempt failed to turn into a live Session. */
     fun release(experience:Experience){sync("release",experience.id)}
-    /** Own a prepared result until the app accepts it. Failure releases preparation, not saved source. */
-    fun <T> withPreparation(experience:Experience,accept:(Experience)->T):T=try{accept(experience)}catch(error:Throwable){
-        runCatching{release(experience);flushReclamation()}.onFailure{error.addSuppressed(it)};throw error
-    }
     fun flushReclamation()=controller.flushReclamation()
     fun run(experience:Experience)=Session((call("run",experience.id) as JSONObject).getString("id"))
     fun next(session:Session,cursor:String)=controller.update(session,cursor)

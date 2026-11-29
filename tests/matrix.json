@@ -38,10 +38,10 @@
       "id": "host-requests",
       "family": "host-protocol",
       "owner": "host-protocol-discovery-observation",
-      "requirement": "Request single use and cancellation, run admission persist-before-activate, repeated and concurrent run, close/release/forget/saved/shutdown ordering, and a delete refused while the first run owns the Experience so no Session is registered for a removed Experience and its saved record is never re-created behind the registry.",
+      "requirement": "Request single use and cancellation, run admission persist-before-activate, repeated and concurrent run, close/release/forget/saved/shutdown ordering, a mount or save failure retaining the preparation, saved source and prior display owner with no live Session so a retry starts the same Experience, and a delete refused while the first run owns the Experience so no Session is registered for a removed Experience and its saved record is never re-created behind the registry.",
       "status": "covered",
       "test": "node tests/tools/test-protocol.js python3 tests/tools/test-admission-policy.py",
-      "evidence": "Frozen requests, cancellation, single-flight and live Session reuse, saved release rejection and closure/forget are asserted on the packaged controller, which also refuses a delete during the outstanding start, leaves that start to register exactly one Session, closes it, and deletes the record the run persisted with an idempotent repeated verdict. test-admission-policy.py pins the compiled delete admission, the owner-free Session removal and the mechanism prepared-token owner check that no packaged controller fixture reaches.",
+      "evidence": "Frozen requests, cancellation, single-flight and live Session reuse, saved release rejection and closure/forget are asserted on the packaged controller, which also refuses a delete during the outstanding start, leaves that start to register exactly one Session, closes it, and deletes the record the run persisted with an idempotent repeated verdict. A failed save and a failed mount each abort only their own unactivated store: source(experience) still resolves and the retry starts a Session. test-admission-policy.py pins the compiled delete admission, the owner-free Session removal, the mechanism prepared-token owner check that no packaged controller fixture reaches, and the adapter's one host-owned release site that no failure path exercises.",
       "asserts": [
         "prepareStart','persistStart','activateStart",
         "error.code==='CANCELLED'",
@@ -51,7 +51,12 @@
         "the delete removes the record the run persisted",
         "a repeated delete reports an idempotent verdict",
         "require(!entry.starting,\"INVALID_ARGUMENT\",\"Experience is starting\")",
-        "preparedStarts.entries.removeAll{it.value.first==experience.id}"
+        "preparedStarts.entries.removeAll{it.value.first==experience.id}",
+        "a failed mount aborts its own unactivated store",
+        "a mount failure retains the prepared Experience",
+        "the retry after a mount failure starts a Session",
+        "only the host operation releases a prepared Experience",
+        "accepting an Experience must not free it"
       ]
     },
     {
