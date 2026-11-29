@@ -1607,6 +1607,59 @@ if(group==='all'||group==='custom') {
   assert.strictEqual(s().f_note_sent,'DENIED','an ungranted written call was not refused with DENIED');
   assert.strictEqual(s().f_note_pending,false,'a refused written call left the attempt in flight');
   app.configure();
+  // The same refusal on a writer that keeps the result it already published: a definite pre-send denial is
+  // a classification of that invocation and never the unknown outcome reserved for an external mutation
+  // whose result cannot be decided, so the operation settles as the failure `error` with the located code
+  // and message, the prior accepted result stands and no call was dispatched. Only an obsolete invocation
+  // is stale, and it retires its own attempt without publishing either.
+  const refusal=JSON.parse(await step('refusedSettlement'));
+  const refusalApp=open('refused-settlement',refusal,[{module:'host/notes',description:'',version:1,functions:[
+    {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:wire('string')}],result:wire('string'),classification:'read'}
+  ]}]),refusalState=()=>refusalApp.state();
+  refusalApp.press('Button','Send');
+  let refusedSent=await refusalApp.pump();
+  assert.deepEqual(refusedSent,['host/notes.send(["Hello"])'],'the admitted written call before the refusal dispatched nothing: '+JSON.stringify(refusedSent));
+  assert.strictEqual(refusalState().f_keep_sent,'ok','the admitted written call published no result');
+  assert.strictEqual(refusalState().status_keep_op,'ready','the admitted written call settled outside the ready classification');
+  refusalApp.configure({granted:[]});
+  refusalApp.press('Button','Send');
+  refusedSent=await refusalApp.pump();
+  assert.deepEqual(refusedSent,[],'an ungranted written effect dispatched a provider call');
+  assert.strictEqual(refusalState().status_keep_op,'error','a definite pre-send denial settled outside the error classification: '+JSON.stringify({status:refusalState().status_keep_op,reason:refusalState().f_keep_reason}));
+  assert.strictEqual(refusalState().f_keep_reason,'DENIED','a definite pre-send denial lost its located code: '+String(refusalState().f_keep_reason));
+  assert.ok(String(refusalState().f_keep_detail).includes('not granted'),'a definite pre-send denial lost its located message: '+String(refusalState().f_keep_detail));
+  assert.strictEqual(refusalState().f_keep_sent,'ok','a definite pre-send denial discarded the prior accepted result');
+  assert.strictEqual(refusalState().f_keep_pending,false,'a refused written call left its attempt in flight');
+  // An undisclosed function is the validation refusal of the same admission: no argument is validated
+  // against a classification the host never published, and the invocation settles as the same error.
+  refusalApp.configure({classification:{}});
+  refusalApp.press('Button','Send');
+  refusedSent=await refusalApp.pump();
+  assert.deepEqual(refusedSent,[],'an unclassified written function dispatched a provider call');
+  assert.strictEqual(refusalState().status_keep_op,'error','a validation refusal settled outside the error classification: '+JSON.stringify({status:refusalState().status_keep_op,reason:refusalState().f_keep_reason}));
+  assert.strictEqual(refusalState().f_keep_reason,'INVALID_ARGUMENT','a validation refusal lost its located code: '+String(refusalState().f_keep_reason));
+  assert.strictEqual(refusalState().f_keep_sent,'ok','a validation refusal discarded the prior accepted result');
+  // A Session that reports no lifetime is the revocation refusal of the same admission: it settles the
+  // invocation as the same error with its located code and keeps the accepted result as well.
+  refusalApp.configure({lifetime:''});
+  refusalApp.press('Button','Send');
+  refusedSent=await refusalApp.pump();
+  assert.deepEqual(refusedSent,[],'a Session without a lifetime dispatched a provider call');
+  assert.strictEqual(refusalState().status_keep_op,'error','a revocation refusal settled outside the error classification: '+JSON.stringify({status:refusalState().status_keep_op,reason:refusalState().f_keep_reason}));
+  assert.strictEqual(refusalState().f_keep_reason,'REVOKED','a revocation refusal lost its located code: '+String(refusalState().f_keep_reason));
+  assert.strictEqual(refusalState().f_keep_sent,'ok','a revocation refusal discarded the prior accepted result');
+  refusalApp.configure();
+  // An obsolete invocation is the one stale classification: a committed edit of the argument the operation
+  // reads retires the reply in flight, so the operation settles stale with its located reason and the
+  // result it already published.
+  refusalApp.press('Button','Send');
+  refusalApp.dispatch(must(refusalApp.slotBy('TextField','label','Draft','onChange'),'the refusal section binds its draft'),'Later');
+  refusedSent=await refusalApp.pump();
+  assert.deepEqual(refusedSent,['host/notes.send(["Hello"])'],'the obsolete written call did not dispatch its own argument: '+JSON.stringify(refusedSent));
+  assert.strictEqual(refusalState().status_keep_op,'stale','an obsolete written invocation settled outside the stale classification: '+JSON.stringify({status:refusalState().status_keep_op,reason:refusalState().f_keep_reason}));
+  assert.strictEqual(refusalState().f_keep_reason,'STALE','an obsolete written invocation lost its located reason');
+  assert.strictEqual(refusalState().f_keep_sent,'ok','an obsolete written invocation discarded the prior accepted result');
+  assert.strictEqual(refusalState().f_keep_pending,false,'an obsolete written invocation left its attempt in flight');
   // A written effect's mutation runs the same authority: without a host confirmation it dispatches
   // nothing, the approved argument snapshot dispatches once, and a host denial is final.
   app.configure({classification:{'host/notes/send':'mutating','host/notes/archive':'read'}});

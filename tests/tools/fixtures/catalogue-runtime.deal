@@ -475,6 +475,30 @@ export async function unnamedCallee(): Promise<string> {
   if (!refused) { throw {name:"TEST_FAILED",message:"A written effect called a record field no analysis resolves with no admission deciding it: "+reason}; }
   return element+" || "+reason;
 }
+// A written effect whose dispatch the composed admission refuses before any call leaves the lane. A
+// definite pre-send denial, revocation or validation refusal is a classified failure of that invocation
+// with its located code and message, never stale evidence, and the result the writer already published
+// stays authoritative. The writer publishes its accepted result and keeps it: its start reducer clears no
+// result and its completion reducer writes one only for an accepted reply, so a refusal can only leave it
+// in place.
+export async function refusedSettlement(): Promise<string> {
+  let text: embedding.WireType = {kind:"string",fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0};
+  let registry: bindings.Registry = bindings.create([contract("host/notes",[
+    {name:"send",description:"Send the drafted note",parameters:[{name:"text",type:text}],result:text}
+  ])]);
+  bindings.reserve(registry,{id:"keep_draft",type:"string",getter:"f_keep_draft",ready:"true",dependencies:[],owner:"keep",payloadOwner:"",schema:text});
+  let arguments0: Record<string, unknown> = {}; arguments0.text = "keep_draft";
+  let operations: Record<string, unknown> = {}; operations.keep_op = {module:"host/notes",function:"send",arguments:arguments0};
+  let rejected: string[] = await bindings.issueComposition(registry,operations,{},"","");
+  if (rejected.length !== 0) { throw {name:"TEST_FAILED",message:"Refusal-settlement binding rejected: "+rejected.join(", ")}; }
+  let declarations: string = "import * as host_notes from \"host/notes\"; export class Start { sequence: number; } export class Done { accepted: boolean; code?: string; message?: string; } export class Draft { value: string; }";
+  let helpers: string = "export function start(state: AppState, action: Start): AppState { if (state.pending) { return state; } return {pending: true}; }\nexport async function send(state: AppState, action: Start): Promise<Done> { if (!state.pending) { return {accepted: false, code: \"NOT_ADMITTED\"}; } await host_notes.send(state.draft); return {accepted: true}; }\nexport function done(state: AppState, action: Done): AppState { if (action.accepted) { return {pending: false, sent: \"ok\", reason: \"\"}; } return {pending: false, reason: action.code ?? \"refused\", detail: action.message ?? \"\"}; }\nexport function edit(state: AppState, action: Draft): AppState { return {draft: action.value}; }";
+  let fragment: screens.Fragment = {declarations:declarations,fields:[{name:"draft",type:"string",role:"authoritative",dependencies:[],initial:"\"Hello\"",owner:"keep"},{name:"sent",type:"string",role:"authoritative",dependencies:[],initial:"\"\"",owner:"keep"},{name:"reason",type:"string",role:"authoritative",dependencies:[],initial:"\"\"",owner:"keep"},{name:"detail",type:"string",role:"authoritative",dependencies:[],initial:"\"\"",owner:"keep"},{name:"pending",type:"boolean",role:"runtime",dependencies:[],initial:"false",owner:"keep"}],updates:[{action:"Start",function:"start"},{action:"Done",function:"done"},{action:"Draft",function:"edit"}],effects:[{action:"Start",function:"send"}],helpers:helpers,view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Button(text: \"Send\", value: 0, onClick: action app.Start {sequence: payload}) ui.TextField(label: \"Draft\", value: state.draft, onChange: action app.Draft {value: payload}) ui.Text(text: state.sent) } }",options:[],content:[],ports:[],holes:[],covers:[],owns:["keep"]};
+  let instance: screens.Instance = {id:"keep",kind:"custom",origin:"custom",parameters:{},fragment:fragment,bodies:{}};
+  let composition: screens.Composition = {screen:{title:"Refusal",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[instance]},bindings:{},actions:{},connections:[]};
+  let assembled: composer.Result = await composer.assembleWith(composition,[],registry,null);
+  return s.encode({deal:assembled.source.deal,dealui:assembled.source.dealui,metadata:assembled.metadata});
+}
 // The live figure: one panel publishes its five ports and reads them through the public-probe mechanism.
 export async function live(): Promise<string> {
   let composition: screens.Composition = {screen:{title:"Catalogue",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[]},bindings:{},actions:{},connections:[]};

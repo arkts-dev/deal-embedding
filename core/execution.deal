@@ -723,8 +723,14 @@ export function emittedEffectReply(part: EmittedEffect): string {
   return emittedReply(exchange,effectRefusal(part));
 }
 // The publish gate and settle of a written effect: only a current invocation reaches the writer's own
-// reducer; a refused or obsolete one reaches it with the refusal flag set, so the writer retires its own
-// attempt without publishing a business result.
+// reducer with a result; a refused or obsolete one reaches it with the failure flag set, so the writer
+// retires its own attempt, publishes no business result and renders the located reason instead.
+// A refusal of an invocation the lane admitted is a definite classification of that invocation and never
+// the unknown outcome reserved for an external mutation whose result cannot be decided: the identity,
+// authority and argument checks refuse before the call leaves the lane and the reply checks refuse a
+// result the Session no longer authorizes or no longer trusts. Every one of them settles the operation as
+// the failure `error`, with the code and message the writer records; only an obsolete invocation, which
+// the currentness hook below reports, settles `stale`.
 export function emittedEffectCurrent(part: EmittedEffect): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.phase); s.nonblank(part.completion); s.identifier(part.inner); s.nonblank(part.refused); s.nonblank(part.stale); s.identifier(part.reducer);
   let operation: string = literals.quote(part.operation); let refused: string = part.refused; let stale: string = part.stale; let inner: string = "(action.inner as "+part.inner+")";
@@ -732,7 +738,7 @@ export function emittedEffectCurrent(part: EmittedEffect): string {
     // A refusal of a dispatch that was never admitted changes nothing: the attempt it names is not the one
     // the operation record holds, so it retires neither that record nor the attempt in flight.
     +"  if(!action.accepted && action.code === \"NOT_ADMITTED\") { return state; }\n"
-    +"  if(!action.accepted || action.inner === null) { let retired: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"stale\", action.at), "+refused+"); return bump(recompute(retired), state); }\n"
+    +"  if(!action.accepted || action.inner === null) { let retired: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"error\", action.at), "+refused+"); return bump(recompute(retired), state); }\n"
     +"  if(!invocationCurrent(live,"+operation+",action.sequence,"+literals.quote(part.phase)+",action.revision)) { let obsolete: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"stale\", action.at), "+stale+"); return bump(recompute(obsolete), state); }\n"
     +"  let published: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"ready\", action.at), "+inner+");\n"
     +"  return bump(recompute(published), state);\n";
