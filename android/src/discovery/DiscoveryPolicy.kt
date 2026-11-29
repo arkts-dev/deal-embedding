@@ -53,7 +53,7 @@ internal class DiscoveryPolicy(context: Context, private val limits: ExecutionLi
     fun handoff(suggestionJson: String, input: CapturedDiscoveryFacts): HandoffPlan =
         HandoffPlan(JSONObject(envelope("handoff", suggestionJson, capture(input))))
     fun admit(input: CapturedDiscoveryFacts, fresh: CapturedDiscoveryFacts, issued: Boolean) {
-        decision("admit",input.evidence.identity,fresh.evidence.identity,input.catalogueJson,fresh.catalogueJson,issued.toString())
+        decision("admit",input.evidence.identity,fresh.evidence.identity,input.catalogueJson,fresh.catalogueJson,input.permissionIdentity,fresh.permissionIdentity,issued.toString())
     }
     override fun close() = teardown({ program.close() }, { SandboxEngine.release(engine) })
 }

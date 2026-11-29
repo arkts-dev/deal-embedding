@@ -27,6 +27,7 @@ export class Controller {
   refresh: (contracts: embedding.CapabilityContract[]) => null;
   permission: (module: string, granted: boolean) => null;
   permitted: (module: string) => string | null;
+  permissionIdentity: () => string;
   title: (value: string) => null;
   retain: (metadata: embedding.Experience, source: embedding.Source, saved: boolean) => embedding.Experience;
   source: (id: string) => embedding.Source;
@@ -149,6 +150,13 @@ export function create(seed: string, initialContracts: embedding.CapabilityContr
     permitted:function(module: string): string | null {
       if (!stopped) { for (let permission of permissions) { if (permission.module === module && permission.granted) { return permission.epoch; } } }
       return null;
+    },
+    permissionIdentity:function(): string {
+      // One permission identity over the disclosed grants. Every grant and revocation issues a new epoch,
+      // so this moves exactly when a module's permission does and never when anything else changes.
+      let parts: string[] = [];
+      for (let permission of permissions) { parts[parts.length] = permission.module + ":" + permission.epoch + ":" + (permission.granted ? "1" : "0"); }
+      return parts.join(";");
     },
     title:function(value: string): null { active(); return title(value); },
     retain:function(metadata: embedding.Experience, source: embedding.Source, saved: boolean): embedding.Experience {

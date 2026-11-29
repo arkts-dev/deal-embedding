@@ -207,15 +207,17 @@
       "id": "discovery-handoff",
       "family": "discovery-handoff",
       "owner": "host-protocol-discovery-observation",
-      "requirement": "The compiled intent is nonblank, at most 4096 UTF-16 units and is never the brief or its text; the prompt carries the disclosed facts and catalogue as data; re-admission returns for an issued suggestion with unchanged facts and catalogue and rejects with STALE for a superseded suggestion, changed facts or a changed catalogue.",
+      "requirement": "The compiled intent is nonblank, at most 4096 UTF-16 units and is never the brief or its text; the prompt carries the disclosed facts and catalogue as data; re-admission returns for an issued suggestion with unchanged facts, catalogue and permission identity and rejects with STALE for a superseded suggestion, changed facts, a changed catalogue or a changed permission grant, so a grant or revocation with no foreground change invalidates outstanding discovery work.",
       "status": "covered",
       "test": "node tests/tools/test-discovery.js",
-      "evidence": "test-discovery.js asserts the compiled intent bounds, that the intent is neither the brief nor its text, the disclosed facts and catalogue in the prompt, and the STALE re-admission of a superseded suggestion, changed facts and changed catalogue. The request that handoff becomes is asserted by tests/tools/test-discovery-handoff.js.",
+      "seam": "discovery-permissions",
+      "evidence": "test-discovery.js asserts the compiled intent bounds, that the intent is neither the brief nor its text, the disclosed facts and catalogue in the prompt, and the STALE re-admission of a superseded suggestion, changed facts, changed catalogue and changed permission identity; the `discovery-permissions` seam probe inverts the compiled permission comparison and this test fails. The request that handoff becomes, and the compiled permission identity a grant or revocation moves without a foreground change, are asserted by tests/tools/test-discovery-handoff.js.",
       "asserts": [
         "assert.notEqual(intent,suggestion.brief)",
         "assert(!intent.includes('Provide editable amount initialized to 84 EUR'))",
         "intent.length<=4096",
-        "error=>error.name==='STALE'"
+        "error=>error.name==='STALE'",
+        "error.message.includes('permission')"
       ]
     },
     {

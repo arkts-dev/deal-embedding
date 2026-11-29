@@ -94,22 +94,28 @@ assert(prompt.includes('split'));
 assert(prompt.includes('Need to split 84 EUR among 3 people; split not calculated.'));
 assert(prompt.includes('"module":"host/sensor"'));
 assert(prompt.includes('host/sensor.read'));
-// Admission: issued suggestion with unchanged facts and catalogue, otherwise STALE.
-assert.equal(invoke('admit','identity','identity',catalogue,catalogue,'true'),'');
+// Admission: issued suggestion with unchanged facts, catalogue and permission identity, otherwise STALE.
+const granted='host/sensor:seed-4:1';
+const admission=(capturedPermissions,currentPermissions)=>invoke('admit','identity','identity',catalogue,catalogue,capturedPermissions,currentPermissions,'true');
+assert.equal(admission(granted,granted),'','unchanged facts, catalogue and permission identity are admissible');
 for(const [label,args] of [
- ['unissued suggestion',['identity','identity',catalogue,catalogue,'false']],
- ['changed facts',['identity','changed',catalogue,catalogue,'true']],
- ['changed catalogue',['identity','identity',catalogue,catalogue+' ','true']]
+ ['unissued suggestion',['identity','identity',catalogue,catalogue,granted,granted,'false']],
+ ['changed facts',['identity','changed',catalogue,catalogue,granted,granted,'true']],
+ ['changed catalogue',['identity','identity',catalogue,catalogue+' ',granted,granted,'true']]
 ]){
  assert.throws(()=>invoke('admit',...args),error=>error.name==='STALE',label);
 }
+// "Foreground, fact or permission changes invalidate outstanding work": a grant or a revocation moves
+// the permission identity while the facts and the disclosed catalogue stay unchanged, and the located
+// refusal names that change rather than the evidence.
+assert.throws(()=>admission(granted,'host/sensor:seed-6:0'),error=>error.name==='STALE'&&error.message.includes('permission'),'a permission change invalidates outstanding discovery work');
 // The Kotlin bridge (DiscoveryPolicy.envelope) reads exactly this envelope; if the reified error shape
 // or the ok flag drifts, every invalidation downgrades to a generic host fault instead of a located
 // STALE/INVALID.
-const bridge=JSON.parse(vm.runInContext(`(() => { try { return JSON.stringify({ok:true,value: policy.admit.$f('identity','identity',${JSON.stringify(catalogue)},${JSON.stringify(catalogue)},'true')}); } catch (error) { if (!(error && error.\$classname === 'Error')) { throw error; } return JSON.stringify({ok:false,code: error.name || 'FAILED', message: error.message || 'Rejected by compiled discovery policy'}); } })()`,context));
+const bridge=JSON.parse(vm.runInContext(`(() => { try { return JSON.stringify({ok:true,value: policy.admit.$f('identity','identity',${JSON.stringify(catalogue)},${JSON.stringify(catalogue)},${JSON.stringify(granted)},${JSON.stringify(granted)},'true')}); } catch (error) { if (!(error && error.\$classname === 'Error')) { throw error; } return JSON.stringify({ok:false,code: error.name || 'FAILED', message: error.message || 'Rejected by compiled discovery policy'}); } })()`,context));
 assert.equal(bridge.ok,true);
 assert.equal(bridge.value,'');
-const refusedEnvelope=JSON.parse(vm.runInContext(`(() => { try { policy.admit.$f('identity','changed',${JSON.stringify(catalogue)},${JSON.stringify(catalogue)},'true'); return ''; } catch (error) { if (!(error && error.\$classname === 'Error')) { throw error; } return JSON.stringify({ok:false,code: error.name || 'FAILED', message: error.message || 'Rejected by compiled discovery policy'}); } })()`,context));
+const refusedEnvelope=JSON.parse(vm.runInContext(`(() => { try { policy.admit.$f('identity','changed',${JSON.stringify(catalogue)},${JSON.stringify(catalogue)},${JSON.stringify(granted)},${JSON.stringify(granted)},'true'); return ''; } catch (error) { if (!(error && error.\$classname === 'Error')) { throw error; } return JSON.stringify({ok:false,code: error.name || 'FAILED', message: error.message || 'Rejected by compiled discovery policy'}); } })()`,context));
 assert.equal(refusedEnvelope.ok,false);
 assert.equal(refusedEnvelope.code,'STALE');
 assert(refusedEnvelope.message.trim().length>0);

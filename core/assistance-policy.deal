@@ -93,8 +93,8 @@ export function create(): Assistance {
             require(phase === "idle","BUSY","Assistance is busy");
             require(issued !== null,"STALE","Stale or unissued suggestion");
             const suggestion: Suggestion = issued as Suggestion;
-            // Facts are revalidated here; the refreshed catalogue is revalidated by the compiled
-            // handoff admission before any request exists.
+            // Facts are revalidated here; the refreshed catalogue and the live permission identity are
+            // revalidated by the compiled admission before any request exists.
             require(suggestion.identity === input.identity,"STALE","Stale suggestion: the approved facts changed");
             require(input.generation,"DISABLED","Tailored tools are disabled");
             let saved: string = link(input);
