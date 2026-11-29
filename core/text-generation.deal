@@ -126,8 +126,11 @@ export function questions(candidates: Candidate[]): selections.Question[] {
   return result;
 }
 function admitted(candidate: Candidate, first: selecting.Result, second: selecting.Result): boolean {
+  // The real-data decision is a first-batch question; an unusable first batch moves it into the second,
+  // so it is read from whichever batch settled it (docs/spec-v0.8.md:283).
+  let answers: selections.Answer[] = selections.settled(first.answers,second.answers);
   let generated: boolean = false;
-  for (let answer of first.answers) { if (answer.id === "generate_"+candidate.id && answer.accepted && answer.selected === "generate") { generated = true; } }
+  for (let answer of answers) { if (answer.id === "generate_"+candidate.id && answer.accepted && answer.selected === "generate") { generated = true; } }
   let selected: boolean = false;
   for (let choice of second.choices) { if (choice.alternative === candidate.id) { selected = true; } }
   return generated && selected;

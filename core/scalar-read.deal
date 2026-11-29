@@ -57,9 +57,13 @@ export function argumentQuestions(candidates: Candidate[], first: selecting.Resu
   return result;
 }
 function admitted(candidate: Candidate, first: selecting.Result, second: selecting.Result): boolean {
+  // The real-data decision is a first-batch question and the argument decision a second-batch one. An
+  // unusable first batch moves its unanswered real-data question into the second, so each decision is
+  // read from whichever batch settled it (docs/spec-v0.8.md:283).
+  let answers: selections.Answer[] = selections.settled(first.answers,second.answers);
   let selected: boolean = false; for (let choice of second.choices) { if (choice.alternative === candidate.id) { selected = true; } }
-  let read: boolean = false; for (let answer of first.answers) { if (answer.id === "real_"+candidate.id && answer.accepted && answer.selected === "read") { read = true; } }
-  let bound: boolean = candidate.argument === ""; for (let answer of second.answers) { if (answer.id === "argument_"+candidate.id && answer.accepted && answer.selected === "bound") { bound = true; } }
+  let read: boolean = false; for (let answer of answers) { if (answer.id === "real_"+candidate.id && answer.accepted && answer.selected === "read") { read = true; } }
+  let bound: boolean = candidate.argument === ""; for (let answer of answers) { if (answer.id === "argument_"+candidate.id && answer.accepted && answer.selected === "bound") { bound = true; } }
   return selected && read && bound;
 }
 export function operands(candidates: Candidate[]): formula.Operand[] {
