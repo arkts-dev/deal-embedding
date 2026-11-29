@@ -614,16 +614,40 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // alternative per need makes that unreachable today, and the guard keeps a future second
   // implementation from silently losing its coverage.
   for (let entry of entries) { if (!entry.accepted) { locate(composition,entry.need,entry.reason); reasons = reasons+entry.need+": "+entry.reason+"; "; } }
-  // Publishers first; typed reader resolution is deterministic and never model-issued.
+  // Every accepted instance reserves its publication sources before any reader is placed: a reader
+  // resolves its publisher's issued source identity, and a kind whose readers are all optional - every
+  // kind with an optional read port is - is deferred here just like a required reader. Reserving only in
+  // the publisher branch made such a kind publish an identity the connection step could never resolve
+  // (docs/spec-v0.8.md:285; catalogue-sections "Catalogue kind contract"). Typed reader resolution
+  // itself stays deterministic and never model-issued.
   let pending: screens.Instance[] = [];
   let bodyNotices: BodyNotice[] = [];
   let authoredBodies: screens.Instance[] = [];
-  for (let entry of entries) { if (entry.accepted) { let instance: screens.Instance = await catalogue.instantiate(entry,registry); let reader: boolean = false; for (let port of instance.fragment.ports) { if (port.direction === "read") { reader = true; } }
-    if (reader) { pending[pending.length] = instance; } else { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); issueSources(registry,instance); for (let computation of catalogue.computations(instance,[],composition.screen.instances)) { computations[computations.length] = computation; } }
-  } }
-  // A reader's bodies are authored only after its ports connect: an instance the composition cannot
-  // place is never emitted, so it carries no body disclosure and spends no authoring ask.
-  for (let instance of pending) { let failure: string = place(composition,instance,registry,plan); if (failure === "") { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); for (let computation of catalogue.computations(instance,composition.connections,composition.screen.instances)) { computations[computations.length] = computation; } } }
+  let instances: screens.Instance[] = [];
+  for (let entry of entries) { if (entry.accepted) { let instance: screens.Instance = await catalogue.instantiate(entry,registry); instances[instances.length] = instance; issueSources(registry,instance); } }
+  for (let instance of instances) { let reader: boolean = false; for (let port of instance.fragment.ports) { if (port.direction === "read") { reader = true; } }
+    if (reader) { pending[pending.length] = instance; } else { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); for (let computation of catalogue.computations(instance,[],composition.screen.instances)) { computations[computations.length] = computation; } }
+  }
+  // A reader's bodies are authored only after its ports connect: an instance the composition cannot place
+  // is never emitted, so it carries no body disclosure and spends no authoring ask. Placement runs to a
+  // fixpoint over the accepted composition, so a reader placed in one pass publishes the ports the next
+  // pass resolves and a publisher placed later in the plan still serves an earlier reader. A reader no
+  // publisher serves keeps its located reason and leaves every need it covers visibly missing.
+  let progressed: boolean = true;
+  while (progressed && pending.length > 0) {
+    progressed = false;
+    let remaining: screens.Instance[] = [];
+    for (let instance of pending) {
+      if (connect(composition,instance,registry,plan) !== "") { remaining[remaining.length] = instance; continue; }
+      await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance);
+      for (let computation of catalogue.computations(instance,composition.connections,composition.screen.instances)) { computations[computations.length] = computation; }
+      progressed = true;
+    }
+    pending = remaining;
+  }
+  // A reader the composition cannot place is never emitted, so the publication sources it reserved leave
+  // the registry with it: no issued metadata names a resource no assembled instance declares.
+  for (let instance of pending) { let kept: bindings.Source[] = []; for (let source of registry.sources) { if (source.owner !== instance.id) { kept[kept.length] = source; } } registry.sources = kept; place(composition,instance,registry,plan); }
   if (composition.screen.instances.length === 0) { return {candidateId:"",attempts:0,diagnostics:"No runnable ordinary implementation; "+reasons,runnable:false}; }
   // A chat projection discloses every need it omitted as missing, and a catalogue body that reverted to
   // its default or was abandoned is disclosed on its need. Both notices join the composition before

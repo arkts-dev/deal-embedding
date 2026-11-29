@@ -590,6 +590,24 @@
       ]
     },
     {
+      "id": "slots-connections-catalogue-pairing",
+      "family": "slots-connections-publication",
+      "owner": "ownership-slots-operations-and-assembly",
+      "requirement": "Alignment resolves the catalogue's real publisher/reader kinds through the packaged construction entry: a kind whose declared readers are all optional (master_list with its optional query, itinerary with its optional start and deadline) reserves its declared publication sources and is still placed as a reader, so a required reader (detail_view over items: unknown[] and selected: number, list_summary over done and total) meets the publisher accepted for it; a declared `unknown`/`unknown[]` publication carries a host wire schema; reader placement reaches a fixpoint over the accepted composition.",
+      "status": "covered",
+      "test": "node tests/tools/test-generation-cutover.js",
+      "seam": "slot-identity",
+      "evidence": "The packaged generation entry runs the production construction route over one plan carrying both documented pairs - master_list publishing items: unknown[] and selected: number for detail_view, and itinerary publishing done and total for list_summary - with only inference, the checker compile and the host mechanisms mocked. Both publishers declare only optional readers, so the placement step defers them exactly as it defers a required reader; the accepted pair proves each reserved its publication sources before any reader connected, that both required readers resolved the publisher's issued source, that the declared `unknown[]` publication reserved a host wire schema instead of refusing the declared type, and that the authored rowMatches body reached the composed pair. Removing the publisher-side reservation, the reader-side `unknown` representation or the fixpoint traversal fails this row.",
+      "asserts": [
+        "a selected pair was re-asked by alignment",
+        "the master_list publication reserved no items/selected source",
+        "the itinerary publication reserved no done/total source",
+        "the detail reader did not read the selected row of its publisher",
+        "the summary reader did not read the published completion",
+        "the authored rowMatches body did not reach the composed pair"
+      ]
+    },
+    {
       "id": "publication",
       "family": "slots-connections-publication",
       "owner": "ownership-slots-operations-and-assembly",
