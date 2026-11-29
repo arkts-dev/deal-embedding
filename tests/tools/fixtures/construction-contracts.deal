@@ -1098,3 +1098,60 @@ export async function alignmentRounds(): Promise<null> {
   insist(alignment.reason(repeat,"reader") === "Alignment chose the unavailable option","The reader round reason: "+alignment.reason(repeat,"reader"));
   return null;
 }
+
+// ---- Select batches: an unusable first batch is settled by the second ---------------------------
+// The first batch issues parts versus catalogue, ownership and grounding/live decisions; the second
+// issues bindings, formulas, arguments, events and uncovered behavior. One refused, malformed or empty
+// first reply must not disable the catalogue route: the forced parts stay choices and every unsettled
+// need and question is asked again in the second batch
+// (docs/spec-v0.8.md:283; generation-recovery-and-source-editing "Selection and coverage judgement").
+function selectContext(): constructionSelection.Context { return {original:"Show the disclosed rows and keep the count",facts:"{}",contracts:"",specification:""}; }
+function selectPlan(): plans.Plan { return plans.decode("{\"title\":\"Select\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"rows\",\"type\":\"content\",\"words\":\"Show the disclosed rows\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"",""); }
+function selectAlternatives(): constructionSelection.Alternative[] {
+  return [{id:"part_rows",need:"rows",origin:"part",kind:"figure",criteria:"A written rows figure",eligible:true,reason:""},
+    {id:"cat_rows_metrics",need:"rows",origin:"catalogue",kind:"metrics",criteria:"An issued metrics section",eligible:true,reason:""}];
+}
+function selectOwnership(): selection.Question[] {
+  return [selection.question("ownership_rows","rows","ownership","Is the requested content personal/user-owned?",[{id:"user",criteria:"Personal records or existing user content must be retained."},{id:"authored",criteria:"The request permits new nonfactual authored text."}])];
+}
+function chosenAlternatives(result: constructionSelection.Result): string {
+  let ids: string[] = []; for (let choice of result.choices) { ids[ids.length] = choice.alternative; }
+  return ids.join(",");
+}
+export async function selectionFallback(): Promise<null> {
+  let context: constructionSelection.Context = selectContext();
+  let plan: plans.Plan = selectPlan();
+  let alternatives: constructionSelection.Alternative[] = selectAlternatives();
+  let ownership: selection.Question[] = selectOwnership();
+  // A: an unusable first batch settles nothing, so the second batch asks the ownership decision again
+  // and the catalogue section it selects is judged by that decision instead of being refused unchecked.
+  let first: constructionSelection.Result = await constructionSelection.first(context,plan,alternatives,[],ownership);
+  insist(!first.usable,"An unusable first batch was reported usable");
+  insist(first.answers.length === 0 && first.choices.length === 0 && first.settled.length === 0,"An unusable first batch settled a choice: "+s.encode(first));
+  let second: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,first,ownership,[]);
+  insist(second.usable,"An answered second batch was reported unusable");
+  insist(second.answers.length === 2,"The second batch did not settle both questions: "+s.encode(second.answers));
+  let decided: selection.Answer[] = selection.settled(first.answers,second.answers);
+  insist(selection.ownershipChecked(decided,"rows"),"The ownership decision the second batch settled is unchecked");
+  insist(!selection.initialOwned(decided,"rows"),"An authored owner was read as user-owned content");
+  insist(chosenAlternatives(second) === "cat_rows_metrics","The settled catalogue section was not selected: "+chosenAlternatives(second));
+  // B: a forced part is a kept choice. The unusable first batch retains it, the second batch does not
+  // ask its need again, and no later alternative replaces it.
+  let forced: constructionSelection.Choice[] = [{need:"rows",alternative:"part_rows",status:"selected",reason:""}];
+  let forcedFirst: constructionSelection.Result = await constructionSelection.first(context,plan,alternatives,forced,ownership);
+  insist(!forcedFirst.usable,"The forced-part first batch was reported usable");
+  insist(forcedFirst.settled.join(",") === "rows","The forced part did not settle its need: "+forcedFirst.settled.join(","));
+  let forcedSecond: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,forcedFirst,ownership,[]);
+  insist(forcedSecond.usable,"The forced-part second batch was reported unusable");
+  insist(chosenAlternatives(forcedSecond) === "part_rows","The forced part did not survive both batches: "+chosenAlternatives(forcedSecond));
+  insist(forcedSecond.settled.join(",") === "rows","The forced part's need was re-settled");
+  // C: a usable first batch is never re-asked: only the need it left open is issued again, and the
+  // ownership decision it already settled is not in the second batch.
+  let answered: constructionSelection.Result = await constructionSelection.first(context,plan,alternatives,[],ownership);
+  insist(answered.usable,"An answered first batch was reported unusable");
+  insist(selection.ownershipChecked(answered.answers,"rows"),"The first batch's ownership answer is unchecked");
+  let reopened: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,answered,ownership,[]);
+  insist(reopened.usable,"The second batch of an answered first batch was reported unusable");
+  insist(reopened.answers.length === 1 && reopened.answers[0].id === "rows","A settled ownership decision was re-asked: "+s.encode(reopened.answers));
+  return null;
+}

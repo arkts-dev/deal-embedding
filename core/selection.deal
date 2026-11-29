@@ -45,6 +45,16 @@ export function ownershipChecked(answers: Answer[], need: string): boolean {
   for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) { return true; } }
   return false;
 }
+// One decided set across the two selection batches: a decision is judged by the batch that settled it,
+// and an unusable first batch moves every question it could not answer into the second, so the two
+// batches answer disjoint questions and their union is exactly what settled this request
+// (docs/spec-v0.8.md:283).
+export function settled(first: Answer[], second: Answer[]): Answer[] {
+  let result: Answer[] = [];
+  for (let answer of first) { result[result.length] = answer; }
+  for (let answer of second) { result[result.length] = answer; }
+  return result;
+}
 export function question(id: string, need: string, category: string, instructions: string, options: Option[]): Question {
   let ids: string[] = []; for (let option of options) { s.unique(ids,s.identifier(option.id)); s.nonblank(option.criteria); }
   if (options.length === 0) { s.reject("Empty issued selection"); }

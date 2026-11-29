@@ -431,7 +431,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // The events question belongs to the second batch: the trigger is a selection decision, not a
   // writer choice (docs/spec-v0.8.md:260).
   for (let question of events.questions(plan)) { secondQuestions[secondQuestions.length] = question; }
-  let second: selecting.Result = await selecting.second(context,plan,alternatives,first,secondQuestions);
+  let second: selecting.Result = await selecting.second(context,plan,alternatives,first,firstQuestions,secondQuestions);
   let retained: selecting.Choice[] = [];
   for (let choice of second.choices) {
     let allowed: boolean = true;
@@ -445,6 +445,11 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   }
   second.choices = retained;
   if (!second.usable) { return {candidateId:"",attempts:0,diagnostics:"Unusable second selection batch",runnable:false}; }
+  // Every decision this request settled, from the batch that settled it: an unusable first batch moves
+  // its unanswered questions into the second, so the ownership, real-data and live answers are read here
+  // whichever batch recorded them and no stage judges a section by a batch that never answered for it
+  // (docs/spec-v0.8.md:283).
+  let settledAnswers: selections.Answer[] = selections.settled(first.answers,second.answers);
   // A written formula returned for an over-cap alternative set replaces the figure formula after
   // checked lowering and example verification.
   definitions = parts.applyWritten(plan,definitions,second.answers);
@@ -579,7 +584,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
           let found: catalogue.Configured = {need:outcome.need,definition:definition,parameters:parameters,accepted:true,reason:""};
           // A lookup fill is not an alignment: it is judged by the same initial ownership decision as the
           // selection batches that left its need open (docs/spec-v0.8.md:283).
-          disclose(found,first.answers,context,"initial");
+          disclose(found,settledAnswers,context,"initial");
           // The lookup fills the slot with the kind it found, exactly as the selection stage declares the
           // kind of the alternative it accepted: a slot whose selection was dropped by the once-per-kind
           // rule must not keep naming a kind no instance has.
@@ -608,7 +613,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // The one ownership and disclosure pass, over every issued section after Fill. Each entry is judged by
   // the rule its issuing stage decided, so an initial selection and an alignment can never be confused
   // (docs/spec-v0.8.md:283).
-  for (let entry of entries) { disclose(entry,first.answers,context,provenance(entry,aligned)); }
+  for (let entry of entries) { disclose(entry,settledAnswers,context,provenance(entry,aligned)); }
   // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
   // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
   // every refusal the stages above recorded, and the same reason joins the candidate diagnostics so a
@@ -741,7 +746,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // rebuilds the pair from the issued record, compiles, manifest-admits and checks it, and only a checked
   // rebuild becomes the candidate. A refusal changes nothing below, so the ordinary missing-behavior
   // writing still runs over the untouched composition and source.
-  let repairedEdit: editing.Edited | null = await structuralRepair(input,context,plan,composition,assembled,computations,registry,gaps,first);
+  let repairedEdit: editing.Edited | null = await structuralRepair(input,context,plan,composition,assembled,computations,registry,gaps,settledAnswers);
   if (repairedEdit !== null) {
     let committed: editing.Edited = repairedEdit as editing.Edited;
     // A candidate check the edit route performed is an attempt whether or not it accepted the rebuild:
@@ -848,7 +853,7 @@ function withoutOwner(registry: bindings.Registry, owner: string): bindings.Regi
 // leave the registry with it, and the edit route rebuilds the pair from the issued record and commits it
 // only after compilation, manifest admission and checking. A refusal returns no candidate, so the
 // caller keeps the assembled composition and its source untouched.
-async function structuralKind(input: writing.Input, context: selecting.Context, plan: plans.Plan, composition: screens.Composition, assembled: composer.Result, computations: composer.Computation[], registry: bindings.Registry, need: string, kind: string, confidence: number, first: selecting.Result): Promise<editing.Edited | null> {
+async function structuralKind(input: writing.Input, context: selecting.Context, plan: plans.Plan, composition: screens.Composition, assembled: composer.Result, computations: composer.Computation[], registry: bindings.Registry, need: string, kind: string, confidence: number, answers: selections.Answer[]): Promise<editing.Edited | null> {
   let found: screens.Instance | null = repairTarget(composition,need);
   if (found === null) { return null; }
   let target: screens.Instance = found as screens.Instance;
@@ -861,8 +866,8 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
   if (!filled.accepted) { return null; }
   // Ownership and disclosure govern a structural addition exactly as they govern an accepted
   // alignment: a section that may not reproduce the requested content is not a repair of it.
-  let userOwned: boolean = selections.userOwned(first.answers,need);
-  if (!selections.ownershipChecked(first.answers,need)) { return null; }
+  let userOwned: boolean = selections.userOwned(answers,need);
+  if (!selections.ownershipChecked(answers,need)) { return null; }
   if (userOwned) { for (let prompt of plan.needs) { if (prompt.id === need && !disclosure.admitsQuote(context.original,prompt.quote)) { return null; } } }
   if (catalogue.disclosed(filled,context.original,context.facts,userOwned) !== "") { return null; }
   let replacement: screens.Instance = await catalogue.instantiate(filled,registry);
@@ -878,7 +883,7 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
 // round (docs/spec-v0.8.md "Structural editing"): the selector chooses the applicable kind at the
 // structural-edit threshold, and the edit route decides. Only an accepted, checked rebuild carries a
 // candidate identity; every refusal returns null and the assembled composition stays the candidate.
-async function structuralRepair(input: writing.Input, context: selecting.Context, plan: plans.Plan, composition: screens.Composition, assembled: composer.Result, computations: composer.Computation[], registry: bindings.Registry, open: string[], first: selecting.Result): Promise<editing.Edited | null> {
+async function structuralRepair(input: writing.Input, context: selecting.Context, plan: plans.Plan, composition: screens.Composition, assembled: composer.Result, computations: composer.Computation[], registry: bindings.Registry, open: string[], answers: selections.Answer[]): Promise<editing.Edited | null> {
   let needs: string[] = []; let kinds: string[][] = []; let questions: selections.Question[] = [];
   for (let need of open) {
     let held: screens.Instance | null = repairTarget(composition,need);
@@ -898,19 +903,19 @@ async function structuralRepair(input: writing.Input, context: selecting.Context
     questions[questions.length] = selections.question("structural_"+need,need,"structural-edit","Replace the section that failed coverage only with an issued kind that preserves the complete original need; unavailable retains the assembled composition.",options);
   }
   if (questions.length === 0) { return null; }
-  let answers: selections.Answer[] = await selecting.repair(context,plan,questions);
-  if (answers.length === 0) { return null; }
+  let decidedAnswers: selections.Answer[] = await selecting.repair(context,plan,questions);
+  if (decidedAnswers.length === 0) { return null; }
   // The first accepted structural choice runs; a later one never edits a record the earlier decision
   // did not produce, so one round edits the record once.
   let index: number = 0;
   while (index < questions.length) {
     let answer: selections.Answer | null = null;
-    for (let value of answers) { if (value.id === questions[index].id) { answer = value; } }
+    for (let value of decidedAnswers) { if (value.id === questions[index].id) { answer = value; } }
     if (answer !== null) {
       let decided: selections.Answer = answer as selections.Answer;
       if (decided.accepted && decided.selected !== "unavailable" && decided.selected.startsWith("kind_")) {
         let kind: string = decided.selected.substring("kind_".length);
-        if (s.contains(kinds[index],kind)) { return await structuralKind(input,context,plan,composition,assembled,computations,registry,needs[index],kind,decided.probability,first); }
+        if (s.contains(kinds[index],kind)) { return await structuralKind(input,context,plan,composition,assembled,computations,registry,needs[index],kind,decided.probability,answers); }
       }
     }
     index = index+1;

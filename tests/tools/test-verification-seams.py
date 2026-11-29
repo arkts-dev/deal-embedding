@@ -134,6 +134,14 @@ SEAMS = [
      'new': 'if (answer.id === "addition_"+need) { return true; }',
      'expect': 'A below-threshold addition was authorized',
      'command': ['python3', 'tests/tools/test-construction-contracts.py']},
+    # An unusable first batch moves every question it left unanswered into the second. Dropping that
+    # carry leaves the ownership decision unasked, so the second batch never issues it and the contract
+    # lane's selection fallback observes the missing question instead of a settled catalogue section.
+    {'id': 'selection-carry', 'family': 'selection-alignment', 'path': 'core/construction-selection.deal',
+     'old': 'for (let question of unanswered(first,issued)) {',
+     'new': 'for (let question of unanswered(first,[])) {',
+     'expect': 'the selection-second batch issued',
+     'command': ['python3', 'tests/tools/test-construction-contracts.py']},
     # The chat projection retains five visible needs. Admitting a sixth consumes a place the omitted
     # behavior keeps and the interaction lane refuses the projection.
     {'id': 'chat-projection', 'family': 'chat-construction', 'path': 'core/chat.deal',

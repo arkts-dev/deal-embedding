@@ -11,13 +11,13 @@ for(const source of Object.values(sources))for(const line of source.split('\n'))
 }
 const context=vm.createContext({sources,protocolDeclarations:declarations});
 for(const name of ['sandbox.js','protocol-host.js'])vm.runInContext(fs.readFileSync(path.resolve('android/assets/embedding/bindings',name),'utf8'),context);
-vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)])); const loaded=dealLoad(factories,'checks.js'); loaded.entry.schemas.$f(); loaded.entry.planValues.$f(); const sparseText=[]; sparseText[1]='x'; const holeRefused=loaded.entry.textCollectionRefuses.$f(sparseText); const denseText=loaded.entry.textCollectionRefuses.$f(['a']); const sparseRecords=[]; sparseRecords[1]={id:'a'}; const recordHoleRefused=loaded.entry.recordCollectionRefuses.$f(sparseRecords); let finished=false,failure=null; loaded.entry.edits.$f().then(()=>loaded.entry.planningLimits.$f()).then(()=>{loaded.entry.triggers.$f();return loaded.entry.reviewAdmission.$f();}).then(()=>loaded.entry.selectDecisions.$f()).then(()=>loaded.entry.repairAdmission.$f()).then(()=>loaded.entry.classificationRoute.$f()).then(()=>loaded.entry.alignmentRounds.$f()).then(()=>{loaded.entry.admissionSurface.$f();return loaded.entry.admissionFragments.$f();}).then(()=>finished=true).catch(error=>{failure={code:error.code,message:error.message};finished=true;});`,context);
+vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)])); const loaded=dealLoad(factories,'checks.js'); loaded.entry.schemas.$f(); loaded.entry.planValues.$f(); const sparseText=[]; sparseText[1]='x'; const holeRefused=loaded.entry.textCollectionRefuses.$f(sparseText); const denseText=loaded.entry.textCollectionRefuses.$f(['a']); const sparseRecords=[]; sparseRecords[1]={id:'a'}; const recordHoleRefused=loaded.entry.recordCollectionRefuses.$f(sparseRecords); let finished=false,failure=null; loaded.entry.edits.$f().then(()=>loaded.entry.planningLimits.$f()).then(()=>{loaded.entry.triggers.$f();return loaded.entry.reviewAdmission.$f();}).then(()=>loaded.entry.selectDecisions.$f()).then(()=>loaded.entry.selectionFallback.$f()).then(()=>loaded.entry.repairAdmission.$f()).then(()=>loaded.entry.classificationRoute.$f()).then(()=>loaded.entry.alignmentRounds.$f()).then(()=>{loaded.entry.admissionSurface.$f();return loaded.entry.admissionFragments.$f();}).then(()=>finished=true).catch(error=>{failure={code:error.code,message:error.message};finished=true;});`,context);
 // A dynamic array that carries a hole is not an invariant collection: the checked decoders refuse it
 // rather than reading the hole as an undefined element, while a dense array of the same kind converts.
 assert.strictEqual(vm.runInContext('holeRefused',context),true,'Hole in a typed text collection admitted');
 assert.strictEqual(vm.runInContext('denseText',context),false,'Dense text collection refused');
 assert.strictEqual(vm.runInContext('recordHoleRefused',context),true,'Hole in a typed record collection admitted');
-let ids=0,dispatches=0,planningDispatches=0,reviews=0,replans=0,hostQuestions=0,classificationAsks=0;
+let ids=0,dispatches=0,planningDispatches=0,reviews=0,replans=0,hostQuestions=0,classificationAsks=0,selectionAsks=0;
 // The human-question review winners, in the order the fixture's scenarios dispatch them. The driver
 // only serves mechanisms; every admission assertion lives in the production policy under test.
 const reviewScript=[{winner:'ask',p:0.59},{winner:'ask',p:0.6},{winner:'ask',p:0.75},{winner:'default',p:0.9},{malformed:true},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9}];
@@ -28,6 +28,21 @@ const hostScript=[{optionId:null,text:null,cancelled:false},{optionId:'b',text:n
  {optionId:null,text:'\u{1F600}'.repeat(2048),cancelled:false},{optionId:null,text:'\u{1F600}'.repeat(2049),cancelled:false},
  {optionId:null,text:'x'.repeat(4097),cancelled:false},{optionId:null,text:'   ',cancelled:false},{optionId:'b',text:'free text',cancelled:false},{optionId:'zzz',text:null,cancelled:false},{optionId:null,text:null,cancelled:true}];
 const replanPlan={title:'Pick',inputs:[],constants:[],requirements:[{id:'preserve',text:'Keep the request',sources:['request'],needs:[]}],needs:[{id:'body',type:'other',words:'Something useful',reads:[],spec:{}}],questions:[{id:'q9',text:'Still needed?',default:'a',options:[{id:'a',label:'A'},{id:'b',label:'B'}]}]};
+// One reply per dispatched Select batch, in the order the fixture runs the selection scenarios. An
+// empty first batch is retried once by the policy itself, and the ids below are what each batch must
+// issue: the ownership decision an unusable first batch left unanswered has to be carried into the
+// second batch, and a usable first batch's ownership decision must never be re-asked there
+// (docs/spec-v0.8.md:283).
+const selectScript=[
+ {stage:'selection-first',ids:['rows','ownership_rows'],empty:true},
+ {stage:'selection-first',ids:['rows','ownership_rows'],empty:true},
+ {stage:'selection-second',ids:['rows','ownership_rows'],picks:{rows:'cat_rows_metrics',ownership_rows:'authored'}},
+ {stage:'selection-first',ids:['ownership_rows'],empty:true},
+ {stage:'selection-first',ids:['ownership_rows'],empty:true},
+ {stage:'selection-second',ids:['ownership_rows'],picks:{ownership_rows:'authored'}},
+ {stage:'selection-first',ids:['rows','ownership_rows'],picks:{rows:'unavailable',ownership_rows:'authored'}},
+ {stage:'selection-second',ids:['rows'],picks:{rows:'unavailable'}}
+];
 // One reply per dispatched alignment batch, in the order the fixture runs its scenarios. The driver
 // serves the mechanism only: it never decides a round, a threshold or a kind.
 const alignmentScript=[
@@ -107,6 +122,15 @@ const classificationScript=[
     }else if(ask.stage==='answered-replan'){
      replans++;assert(ask.input.includes('\nRESOLVED ANSWERS (data)\n'));assert(ask.input.includes('Preserve Requirement IDs'));
      reply.value={content:JSON.stringify(replanPlan),finish:'stop',refusal:''};
+    }else if(ask.stage==='selection-first'||ask.stage==='selection-second'){
+     // The Select batches: the driver serves the mechanism and asserts the issued question set, which
+     // is where an unusable first batch's unanswered decisions must reappear.
+     const script=selectScript[selectionAsks++];assert(script,'unscripted selection batch');
+     assert.equal(ask.stage,script.stage);assert.equal(ask.maxTokens,2000);assert.equal(ask.thinking,false);
+     const issued=JSON.parse(ask.questions);
+     assert.deepEqual(issued.map(question=>question.id),script.ids,'the '+script.stage+' batch issued '+JSON.stringify(issued.map(question=>question.id)));
+     if(script.empty)reply.value={content:'',finish:'stop',refusal:''};
+     else reply.value={content:JSON.stringify({answers:issued.map(question=>{const pick=(script.picks||{})[question.id]||'unavailable';return {id:question.id,selected:pick,probabilities:question.options.map(option=>({id:option.id,p:option.id===pick?1:0}))};})}),finish:'stop',refusal:''};
     }else if(ask.stage==='alignment'){
      const script=alignmentScript[alignments++];assert(script,'unscripted alignment batch');
      assert.equal(ask.maxTokens,2000);
@@ -140,7 +164,8 @@ const classificationScript=[
    assert.equal(vm.runInContext('failure',context),null);assert.equal(dispatches,2);assert.equal(planningDispatches,6);assert(ids>=4,'the host issues every construction identity');
    assert.equal(reviews,reviewScript.length,'every review scenario dispatched once');assert.equal(hostQuestions,hostScript.length);assert.equal(replans,3,'only a nondefault option or free text replans');
    assert.equal(classificationAsks,classificationScript.length,'every classification scenario asked exactly once');assert.equal(alignments,alignmentScript.length,'every alignment batch dispatched once');
-   console.log('construction contracts: schemas, selection, ordered alignment rounds, atomic revisions, charged dispatch limits, the events question, human question review and repair admission passed');return;
+   assert.equal(selectionAsks,selectScript.length,'every selection batch dispatched exactly once');
+   console.log('construction contracts: schemas, selection batches with an unusable first batch, ordered alignment rounds, atomic revisions, charged dispatch limits, the events question, human question review and repair admission passed');return;
   }
  }
  throw Error('Contract checks did not settle');
