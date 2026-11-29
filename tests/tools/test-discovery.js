@@ -35,6 +35,18 @@ assert.deepEqual(decide(answer({...suggestion,capabilityIds:['host/sensor.read']
 // Inclusive boundary values are accepted; one past them is rejected below.
 assert.equal(decide(answer({...suggestion,title:'t'.repeat(120)}),capture).accepted,true);
 assert.equal(decide(answer({...suggestion,brief:'b'.repeat(4096)}),capture).accepted,true,'the brief bound is inclusive at 4096');
+// The bound is stated in UTF-16 units, never in answer bytes: a 4096-unit brief in a three-byte script is
+// 12288 UTF-8 bytes and is accepted whole, while one unit past it is refused by the compiled brief rule.
+// No adapter byte cap may classify this answer before the compiled rule names the offending field.
+const nonLatinBrief='あ'.repeat(4096);
+assert.equal(Buffer.byteLength(nonLatinBrief,'utf8'),12288,'a 4096-unit brief in a three-byte script is wider than 8192 bytes');
+const nonLatin=decide(answer({...suggestion,brief:nonLatinBrief}),capture);
+assert.equal(nonLatin.accepted,true,'a 4096-unit non-Latin brief is accepted whole');
+assert.equal(nonLatin.suggestion.brief,nonLatinBrief,'the accepted brief is never truncated');
+const nonLatinOver=decide(answer({...suggestion,brief:nonLatinBrief+'あ'}),capture);
+assert.equal(nonLatinOver.accepted,false,'one UTF-16 unit past the brief bound is refused');
+assert.equal(nonLatinOver.code,'INVALID_REPLY');
+assert.equal(nonLatinOver.message,'Invalid discovery brief');
 // The model answer is exactly the four declared fields with declared types and issued references.
 const rejected=[
  ['unknown field',answer({...suggestion,extra:1})],

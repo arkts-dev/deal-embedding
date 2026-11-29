@@ -40,8 +40,10 @@ internal class DiscoveryPolicy(context: Context, private val limits: ExecutionLi
     }
     private fun decision(name: String, vararg arguments: String) { envelope(name, *arguments) }
     fun prompt(input: CapturedDiscoveryFacts) = call("prompt", capture(input))
+    /** The compiled policy classifies the answer: its UTF-16 title and brief bounds own overflow and name
+     * the offending field, and the reply itself is bounded by the configured sandbox input. An adapter byte
+     * cap here refuses a conforming answer in a multi-byte script before that rule can see it. */
     fun parse(text: String, input: CapturedDiscoveryFacts): DiscoverySuggestion? {
-        require(text.toByteArray(Charsets.UTF_8).size <= 8192) { "Discovery reply too large" }
         val result = JSONObject(call("validate", text, capture(input)))
         require(result.getBoolean("accepted")) { result.getString("message") }
         if (result.isNull("suggestion")) return null
