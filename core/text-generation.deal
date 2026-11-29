@@ -17,14 +17,16 @@ import * as literals from "./source-literals";
 // The capability binding is issued from the frozen disclosed contracts only: a candidate exists when a
 // disclosed function returns text from a prompt and a word count the contract can accept. Authority is
 // the Session's own live facts, the same ones core/execution.deal's emitted admission reads: the Session
-// lifetime, the module grant, the permission epoch and the host's classification of the disclosed
-// function. They are read before the call and again before the reply, so a grant, a revocation or an
-// epoch that moved while the call was in flight is what the reply is decided under
+// lifetime, the module grant, the permission epoch, the host's classification of the disclosed function
+// and the provider owner's consent. They are read before reuse, before the call and again before the
+// reply, so a grant, a revocation, an epoch or a consent that moved while the call was in flight is what
+// the reply is decided under
 // (docs/spec-v0.8.md: "grant and revoke synchronously update permissions and increment their epoch.
 // Check both before calls and replies"). Nothing is remembered between presses: a refusal is that
-// press's own classification, so the next press under a live grant dispatches again, and a
-// permission-classified completion clears the answers retained under the authority that no longer holds
-// instead of serving them. One section's revocation can land while a sibling's call is still out, so a
+// press's own classification, so the next press under a live grant and granted consent dispatches
+// again, and a permission-classified completion clears the answers retained under the authority that no
+// longer holds instead of serving them. One section's revocation can land while a sibling's call is
+// still out, so a
 // late answer is classified as the refusal and changes no reply, cache entry or record. Cancellation is
 // the Session's disposal of that pending wait: the completion is admitted only for the invocation that
 // is still current, so a late answer after cancellation changes no business result.
@@ -37,9 +39,9 @@ import * as literals from "./source-literals";
 // identical-success reuse, the 30-answer capacity by least recent use and the six dispatches per rolling
 // 60 000 ms are decided per owner, and one section's answer is never served for another section's
 // different authority scope, capability, prompt or word bound. The authority scope is the live one the
-// press was admitted under (permission epoch, grant and Session lifetime), so an answer produced under a
-// permission scope that no longer holds is never reused after the epoch moved. No bound crosses into
-// another Experience.
+// press was admitted under (permission epoch, grant, Session lifetime and provider consent), so an answer
+// produced under a permission or consent scope that no longer holds is never reused after the epoch or
+// the consent moved. No bound crosses into another Experience.
 //
 // Both windows are measured on the host's millisecond wall reading, never on the truncated whole-second
 // reading of std/time: the reuse window is 3000 ms wide to the millisecond and the rolling window is
@@ -159,10 +161,12 @@ function sharedHelpers(): string {
   // reading at all instead of a saved one.
   result = result+"export function publishTextNow(state: AppState, action: TextNow): AppState { return {textNow: action.now}; }\n";
   // The live authority scope of one press or reply as one unambiguous value: the permission epoch, the
-  // module grant and the Session lifetime it was admitted under. It is the scope part of the policy
-  // identity of core/execution.deal's admitText, so an answer produced under a permission scope that no
+  // module grant, the Session lifetime and the provider owner's consent it was admitted under. Consent is
+  // part of the identity, so an answer produced while the provider consented is never served after that
+  // consent was withdrawn, and a denied press reuses nothing. It is the scope part of the policy identity
+  // of core/execution.deal's admitText, so an answer produced under a permission or consent scope that no
   // longer holds is never reused. It is runtime bookkeeping and never enters saved state.
-  result = result+"export function textScope(epoch: number, granted: boolean, lifetime: string): string { let grant: string = \"0\"; if (granted) { grant = \"1\"; } return String(epoch)+\":\"+grant+\":\"+lifetime; }\n";
+  result = result+"export function textScope(epoch: number, granted: boolean, lifetime: string, consent: string): string { let grant: string = \"0\"; if (granted) { grant = \"1\"; } return String(epoch)+\":\"+grant+\":\"+lifetime+\":\"+consent; }\n";
   // The identity parts are length-prefixed, so a prompt that contains the encoder's own punctuation
   // can never make two different capabilities, prompts or word bounds share one answer.
   result = result+"export function textIdentity(scope: string, capability: string, prompt: string, words: number): string { return String(scope.length)+\":\"+scope+String(capability.length)+\":\"+capability+String(prompt.length)+\":\"+prompt+String(words); }\n";
@@ -182,11 +186,12 @@ function sharedHelpers(): string {
 // sibling.
 function helpersFor(candidate: Candidate): string {
   let id: string = candidate.id; let p: string = id+"_";
-  // This binding's policy identity: the live authority scope of the press (permission epoch, grant and
-  // Session lifetime), its capability, the prompt a press carries and the issued word bound. Two
-  // sections binding the same capability for the same prompt and word count are one identity, so a
-  // success either produced is reused by the other inside the window and both count against one rolling
-  // cap, while a scope whose epoch, grant or lifetime moved is another identity entirely.
+  // This binding's policy identity: the live authority scope of the press (permission epoch, grant,
+  // Session lifetime and provider consent), its capability, the prompt a press carries and the issued
+  // word bound. Two sections binding the same capability for the same prompt and word count are one
+  // identity, so a success either produced is reused by the other inside the window and both count
+  // against one rolling cap, while a scope whose epoch, grant, lifetime or consent moved is another
+  // identity entirely.
   let module: string = literals.quote(candidate.module);
   let functionName: string = literals.quote(candidate.function);
   let capability: string = literals.quote(candidate.module+"/"+candidate.function);
@@ -215,43 +220,46 @@ function helpersFor(candidate: Candidate): string {
   result = result+"export function stored_"+id+"(state: AppState, key: string, text: string, now: number): AppState { let keys: string[] = []; let texts: string[] = []; let stamps: number[] = []; let useds: number[] = []; let index: number = 0; while (index < state.textCacheKeys.length) { if (state.textCacheKeys[index] !== key) { keys[keys.length] = state.textCacheKeys[index]; texts[texts.length] = state.textCacheTexts[index]; stamps[stamps.length] = state.textCacheAt[index]; let used: number = state.textCacheUsed[index]; if (used > now) { used = now; } useds[useds.length] = used; } index = index+1; } keys[keys.length] = key; texts[texts.length] = text; stamps[stamps.length] = now; useds[useds.length] = now; while (keys.length > "+String(cacheCapacity())+") { let victim: number = 0; let scan: number = 1; while (scan < keys.length) { if (useds[scan] < useds[victim]) { victim = scan; } scan = scan+1; } let nextKeys: string[] = []; let nextTexts: string[] = []; let nextStamps: number[] = []; let nextUseds: number[] = []; let cursor: number = 0; while (cursor < keys.length) { if (cursor !== victim) { nextKeys[nextKeys.length] = keys[cursor]; nextTexts[nextTexts.length] = texts[cursor]; nextStamps[nextStamps.length] = stamps[cursor]; nextUseds[nextUseds.length] = useds[cursor]; } cursor = cursor+1; } keys = nextKeys; texts = nextTexts; stamps = nextStamps; useds = nextUseds; } return {textCacheKeys: keys, textCacheTexts: texts, textCacheAt: stamps, textCacheUsed: useds, "+p+"pending: false, "+p+"reply: text, "+p+"code: \"\", "+p+"outcome: \"success\", "+p+"status: \"Generated\"}; }\n";
   // Admission runs in the reducer, on the committed store, at the host millisecond reading the Session
   // published for this press: a duplicate pending press preserves the invocation and starts nothing, and
-  // the press's authority is the live Session - its lifetime, this module's grant, its permission epoch
-  // and the host's classification of the function - so an ungranted, lifetime-less, epoch-less or
-  // write-classified function never reaches the reuse lookup or the dispatch counter. Nothing is
-  // remembered between presses: the next press under a live grant is decided again. The reuse lookup is
-  // this binding's live authority scope and identity in the owner's one cache, and the dispatch is
-  // recorded before the call leaves so a failure counts toward the owner's cap. No reading is no
-  // measurement, so the press is refused instead of deciding the windows from a placeholder.
+  // the press's authority is the live Session - its lifetime, this module's grant, its permission epoch,
+  // the host's classification of the function and the provider owner's consent - so an ungranted,
+  // lifetime-less, epoch-less or write-classified function, or a consent that is not granted, never
+  // reaches the reuse lookup or the dispatch counter. Nothing is remembered between presses: the next
+  // press under a live grant and granted consent is decided again. The reuse lookup is this binding's
+  // live authority scope and identity in the owner's one cache, and the dispatch is recorded before the
+  // call leaves so a failure counts toward the owner's cap. No reading is no measurement, so the press
+  // is refused instead of deciding the windows from a placeholder.
   let start: string = "export function start_"+id+"(state: AppState, action: Generate_"+id+"): AppState {"
     +" if (action.sequence !== state."+p+"sequence || state."+p+"pending || state."+p+"sequence >= 9007199254740991) { return state; }"
     +" if (!allowed_"+id+"(state."+p+"draft)) { return state; }"
-    +" let epoch: number = session.epoch("+module+"); let lifetime: string = session.lifetime(); let granted: boolean = session.granted("+module+"); let classification: string = session.classification("+module+", "+functionName+");"
+    +" let epoch: number = session.epoch("+module+"); let lifetime: string = session.lifetime(); let granted: boolean = session.granted("+module+"); let classification: string = session.classification("+module+", "+functionName+"); let consent: string = session.consent("+module+");"
     +" if (lifetime === \"\") { return refusal_"+id+"(bump_"+id+"(state, action), \"INVALID_ARGUMENT\", \"Session lifetime is unknown\"); }"
     +" if (!granted) { return refusal_"+id+"(bump_"+id+"(state, action), \"DENIED\", \"Text generation is not granted\"); }"
     +" if (!(epoch >= 0)) { return refusal_"+id+"(bump_"+id+"(state, action), \"INVALID_ARGUMENT\", \"No permission epoch for this module\"); }"
     +" if (classification !== \"read\") { return refusal_"+id+"(bump_"+id+"(state, action), \"DENIED\", \"Not an authorized read\"); }"
+    +" if (consent !== \"granted\") { return refusal_"+id+"(bump_"+id+"(state, action), \"DENIED\", \"Text generation consent is not granted\"); }"
     +" if (state.textNow < 0) { return refusal_"+id+"(bump_"+id+"(state, action), \"CLOCK\", \"No host time reading for this press\"); }"
-    +" let now: number = state.textNow; let scope: string = textScope(epoch, granted, lifetime); let key: string = "+draftIdentity+"; let hit: number = textHit(state, key, now);"
+    +" let now: number = state.textNow; let scope: string = textScope(epoch, granted, lifetime, consent); let key: string = "+draftIdentity+"; let hit: number = textHit(state, key, now);"
     +" if (hit >= 0) { return reused_"+id+"(bump_"+id+"(state, action), hit, now); }"
     +" if (textRequests(state, now) >= "+String(dispatchCap())+") { return refusal_"+id+"(bump_"+id+"(state, action), \"RATE\", \"Too many calls in the last minute\"); }"
     +" return sending_"+id+"(bump_"+id+"(state, action), now); }\n";
   result = result+start;
   // One admitted invocation is one provider call. The effect reads the live Session facts before the
   // call and again before the reply is admitted, exactly as execution.emittedInvocation does for a
-  // provider read: a refusal starts no call, and a grant, a revocation, a lifetime or an epoch that
-  // moved while the call was out refuses the reply as no longer authorized instead of publishing an
-  // answer produced under authority that no longer holds. The captured scope is the one the answer is
-  // stored under; the effect never retries, and a late or superseded completion changes nothing.
+  // provider read: a refusal starts no call, and a grant, a revocation, a consent withdrawal, a lifetime
+  // or an epoch that moved while the call was out refuses the reply as no longer authorized instead of
+  // publishing an answer produced under authority that no longer holds. The captured scope is the one the
+  // answer is stored under; the effect never retries, and a late or superseded completion changes nothing.
   let effect: string = "export async function generate_"+id+"(state: AppState, action: Generate_"+id+"): Promise<Generated_"+id+"> {"
     +" if (!state."+p+"pending || state."+p+"action === null || (state."+p+"action as Generate_"+id+") !== action || state."+p+"sequence !== action.sequence+1) { return refused_"+id+"(-1, \"NOT_ADMITTED\", \"Not admitted\"); }"
-    +" let epoch: number = session.epoch("+module+"); let lifetime: string = session.lifetime(); let granted: boolean = session.granted("+module+"); let classification: string = session.classification("+module+", "+functionName+");"
+    +" let epoch: number = session.epoch("+module+"); let lifetime: string = session.lifetime(); let granted: boolean = session.granted("+module+"); let classification: string = session.classification("+module+", "+functionName+"); let consent: string = session.consent("+module+");"
     +" if (lifetime === \"\") { return refused_"+id+"(state."+p+"sequence, \"INVALID_ARGUMENT\", \"Session lifetime is unknown\"); }"
     +" if (!granted) { return refused_"+id+"(state."+p+"sequence, \"DENIED\", \"Text generation is not granted\"); }"
     +" if (!(epoch >= 0)) { return refused_"+id+"(state."+p+"sequence, \"INVALID_ARGUMENT\", \"No permission epoch for this module\"); }"
     +" if (classification !== \"read\") { return refused_"+id+"(state."+p+"sequence, \"DENIED\", \"Not an authorized read\"); }"
-    +" let scope: string = textScope(epoch, granted, lifetime); let prompt: string = state."+p+"draft; let value: string = \"\"; let ok: boolean = true; let code: string = \"\"; let message: string = \"Generated\";"
+    +" if (consent !== \"granted\") { return refused_"+id+"(state."+p+"sequence, \"DENIED\", \"Text generation consent is not granted\"); }"
+    +" let scope: string = textScope(epoch, granted, lifetime, consent); let prompt: string = state."+p+"draft; let value: string = \"\"; let ok: boolean = true; let code: string = \"\"; let message: string = \"Generated\";"
     +" try { value = await textProvider_"+id+"."+candidate.function+"(prompt, "+words+"); } catch (unknownError) { let error: Error = unknownError as Error; ok = false; code = error.name; message = error.message; }"
-    +" if (!(session.granted("+module+") && session.epoch("+module+") === epoch && session.lifetime() === lifetime && session.classification("+module+", "+functionName+") === \"read\")) { return refused_"+id+"(state."+p+"sequence, \"REVOKED\", \"Invocation no longer authorized\"); }"
+    +" if (!(session.granted("+module+") && session.epoch("+module+") === epoch && session.lifetime() === lifetime && session.classification("+module+", "+functionName+") === \"read\" && session.consent("+module+") === consent)) { return refused_"+id+"(state."+p+"sequence, \"REVOKED\", \"Invocation no longer authorized\"); }"
     +" if (ok && value.length < 1) { ok = false; code = \"BAD_RESPONSE\"; message = \"Empty answer\"; }"
     +" let outcome: string = \"failure\"; if (ok) { outcome = \"success\"; }"
     +" return {sequence: state."+p+"sequence, prompt: prompt, scope: scope, ok: ok, text: value, code: code, outcome: outcome, message: message}; }\n";

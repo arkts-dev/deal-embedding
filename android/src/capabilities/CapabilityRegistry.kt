@@ -13,10 +13,11 @@ internal interface CapabilitySession : AutoCloseable {
     fun drain(now: Long): List<JSONObject>
     /** The live Session facts compiled admission re-reads before a send and before a reply: the
      * Session lifetime, the permission epoch of each module, the granted modules, the host
-     * classification of each disclosed function, the host confirmation of one target and validated
-     * argument snapshot, the Experience origin, the frozen-request determination, clock trust and the
-     * configured window. Facts, never decisions: the generated Experience decides with them, and the
-     * host dispatch boundary decides every call with the same facts. */
+     * classification of each disclosed function, the provider owner's live consent of each module, the
+     * host confirmation of one target and validated argument snapshot, the Experience origin, the
+     * frozen-request determination, clock trust and the configured window. Facts, never decisions: the
+     * generated Experience decides with them, and the host dispatch boundary decides every call with
+     * the same facts. */
     fun authority(): String
     /** A Session suspend or resume starts a new clock period: every relative window captured under an
      * earlier period becomes undecidable, so compiled admission refuses its reply. */
@@ -102,6 +103,18 @@ internal class CapabilityRegistry(private val context: Context, private val disc
         for ((key, approval) in confirmations) { confirmation[key] = approval.status(epoch(approval.module)) }
         val request = requestAuthorityFact(origin, determination)
         return CapabilityFacts(classes, confirmation, origin, request.authorizes, request.target, request.arguments)
+    }
+    /** The provider owner's live consent for one accepted module. A local registration states it in
+     *  process; a discovered provider is asked over the authenticated Binder transport that carries its
+     *  contract, and a provider that cannot answer is read as denied. The fact is read at every
+     *  transition, so a withdrawal takes effect before the next cache reuse or dispatch. */
+    private fun providerConsent(provider: Provider): String {
+        provider.local?.let { return try { it.consent() } catch (_: Exception) { "denied" } }
+        val remote = provider.endpoint?.remote ?: return "denied"
+        return try {
+            val state = remote.consent()
+            if (state == "granted" || state == "denied" || state == "withdrawn") state else "denied"
+        } catch (_: Exception) { "denied" }
     }
     /** The exact mutation targets the accepted contracts disclose, keyed `module/function`. */
     private fun disclosedTargets(): Set<String> {
@@ -267,12 +280,14 @@ internal class CapabilityRegistry(private val context: Context, private val disc
         override fun authority(): String = synchronized(this@CapabilityRegistry) {
             val granted = JSONArray()
             val epochs = JSONObject()
+            val consent = JSONObject()
             val expiry = JSONObject()
             val window = limits.providerTimeoutMs
             for (provider in providers.values) {
                 val token = epoch(provider.contract.module)
                 if (token != null) granted.put(provider.contract.module)
                 epochs.put(provider.contract.module, if (token == null) -1 else (epochNumbers.getOrPut(token) { nextEpochNumber++ }))
+                consent.put(provider.contract.module, providerConsent(provider))
                 for (function in provider.contract.functions) {
                     val key = provider.contract.module + "/" + function.name
                     expiry.put(key, JSONObject().put("relativeMs", window).put("absolute", -1))
@@ -288,7 +303,7 @@ internal class CapabilityRegistry(private val context: Context, private val disc
             val confirmation = JSONObject()
             for ((key, value) in facts.confirmation) { confirmation.put(key, value) }
             JSONObject().put("lifetime", if (closed || ended) "" else identity).put("epochs", epochs).put("granted", granted)
-                .put("classification", classification).put("confirmation", confirmation).put("clockTrusted", !(closed || ended))
+                .put("classification", classification).put("confirmation", confirmation).put("consent", consent).put("clockTrusted", !(closed || ended))
                 .put("period", trustPeriod)
                 .put("origin", facts.origin).put("requestAuthorizes", facts.requestAuthorizes).put("requestTarget", facts.requestTarget).put("requestArguments", facts.requestArguments)
                 .put("now", android.os.SystemClock.elapsedRealtime()).put("expiry", expiry).toString()

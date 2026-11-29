@@ -108,6 +108,14 @@ class ProductionCallSiteTest(unittest.TestCase):
         self.assertTrue(expect(flat(LANE), 'Executors.newFixedThreadPool(width)'), 'provider handlers run on a fixed-width background lane')
         self.assertTrue(expect(flat(DISPATCH), 'work.future = lane.submit { run(id, work, name, args) }'), 'the handler is queued on the lane instead of being invoked on the caller thread')
 
+    def test_provider_consent_is_a_live_session_fact(self):
+        aidl = 'android/aidl/dev/deal/embedding/capabilities/ICapabilityService.aidl'
+        self.assertTrue(expect(flat(aidl), 'String consent();'), 'the provider transport carries the owner\'s live consent')
+        self.assertTrue(expect(flat(SERVICE), 'override fun consent(): String { caller(); return if (this@CapabilityService.consent()) "granted" else "denied" }'), 'the provider answers its own live consent over the authenticated Binder leg')
+        self.assertTrue(expect(flat(REGISTRY), 'val state = remote.consent()'), 'the consuming Session asks the discovered provider for its live consent')
+        self.assertTrue(expect(flat(REGISTRY), 'consent.put(provider.contract.module, providerConsent(provider))'), 'the Session publishes the provider consent of every bound module')
+        self.assertTrue(expect(flat(REGISTRY), '.put("consent", consent)'), 'the published Session facts carry the live provider consent')
+
     def test_the_configured_deadline_is_the_consuming_host_s(self):
         for relative in (SERVICE, DISPATCH, LANE):
             self.assertEqual(0, flat(relative).count('elapsedRealtime'), 'the provider leg keeps no clock of its own: ' + relative)

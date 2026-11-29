@@ -47,6 +47,9 @@ abstract class CapabilityService : Service() {
     }
     private val binder = object : ICapabilityService.Stub() {
         override fun describe(): String { caller(); return capabilities.disclosure() }
+        /** The provider owner's own consent, read live: a withdrawal is observed by the next Session
+         *  fact reading instead of only retiring a call that happened to be in flight. */
+        override fun consent(): String { caller(); return if (this@CapabilityService.consent()) "granted" else "denied" }
         override fun invoke(id: String, name: String, arguments: String, callback: ICapabilityResult) {
             val uid = caller()
             dispatch.admit(uid, id, name, arguments, BinderReply(id, callback))
