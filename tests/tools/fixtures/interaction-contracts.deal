@@ -10,9 +10,34 @@ import * as strings from "std/string";
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }
 function joined(needs: plans.Need[]): string { let values: string[] = []; for (let need of needs) { values[values.length] = need.id; } return values.join(","); }
 function joined2(values: string[]): string { return values.join(","); }
+function omittedIds(values: chat.Omission[]): string { let ids: string[] = []; for (let value of values) { ids[ids.length] = value.id; } return ids.join(","); }
+function omittedReason(values: chat.Omission[], id: string): string { for (let value of values) { if (value.id === id) { return value.reason; } } return ""; }
+// The slots of a projected chat exactly as the construction route issues them: the projected plan's own
+// reservation plus one slot per omission, at status missing with the projection's located reason and no
+// instance. The omitted need is not in the projected plan, so this is the only way its behavior is
+// described after the projection decided to drop it.
+function omittedScreen(projection: chat.Projection): screens.Screen {
+  let screen: screens.Screen = screens.reserve(projection.plan,"chat");
+  for (let value of projection.omitted) { screens.omit(screen,value.need,value.reason); }
+  return screen;
+}
+function slotOf(screen: screens.Screen, need: string): screens.Slot | null { for (let slot of screen.slots) { if (slot.need === need) { return slot; } } return null; }
+function missingSlot(screen: screens.Screen, need: string, reason: string): string {
+  let slot: screens.Slot | null = slotOf(screen,need);
+  if (slot === null) { return "no slot for "+need; }
+  let found: screens.Slot = slot as screens.Slot;
+  if (found.status !== "missing") { return need+" slot status "+found.status; }
+  if (found.instance !== null) { return need+" slot carries an instance"; }
+  if (found.reason !== reason) { return need+" slot reason "+found.reason; }
+  return "";
+}
 function contentNeed(id: string, reads: string): string { return "{\"id\":\""+id+"\",\"type\":\"content\",\"words\":\""+id+" behavior\",\"reads\":"+reads+",\"spec\":{}}"; }
 function projectionPlan(needs: string, requirements: string, inputs: string): plans.Plan { return plans.decode("{\"title\":\"Chat\",\"inputs\":"+inputs+",\"constants\":[],\"requirements\":"+requirements+",\"needs\":"+needs+",\"questions\":[]}",[],[],"",""); }
 function sixNeeds(): string { return contentNeed("shared","[]")+","+contentNeed("one","[\"shared\"]")+","+contentNeed("two","[\"shared\"]")+","+contentNeed("three","[\"shared\"]")+","+contentNeed("four","[\"shared\"]")+","+contentNeed("five","[\"shared\"]")+","+contentNeed("six","[\"shared\"]"); }
+// A plan whose first need reads a visible behavior the five-place cut dropped: the closure retains the
+// hidden dependencies of a retained need but never a visible behavior the cut removed, so the fixpoint
+// removes that need as an orphan dependent.
+function orphanNeeds(): string { return contentNeed("a","[\"g\"]")+","+contentNeed("b","[]")+","+contentNeed("c","[]")+","+contentNeed("d","[]")+","+contentNeed("e","[]")+","+contentNeed("f","[]")+","+contentNeed("g","[]"); }
 // A trigger-only action declared first: it is raised by the countdown need that follows it and presents no
 // behavior of its own, so it consumes no chat place and travels with nothing.
 function triggerOnlyNeeds(): string { return "{\"id\":\"done\",\"type\":\"action\",\"words\":\"Log the end of the countdown\",\"reads\":[\"clock\"],\"spec\":{\"on\":\"countdown_end\",\"operation\":\"host/log.write\",\"at\":\"clock\"}},"+countdownNeed()+","+contentNeed("a","[]")+","+contentNeed("b","[]")+","+contentNeed("c","[]")+","+contentNeed("d","[]")+","+contentNeed("e","[]"); }
@@ -48,7 +73,23 @@ export async function chatProjection(): Promise<null> {
   let plan: plans.Plan = projectionPlan("["+sixNeeds()+"]","[{\"id\":\"preserve\",\"text\":\"Keep six\",\"sources\":[\"request\"],\"needs\":[\"six\"]},{\"id\":\"keep_one\",\"text\":\"Keep one\",\"sources\":[\"request\"],\"needs\":[\"one\",\"six\"]}]","[]");
   let projected: chat.Projection = chat.project(plan,"chat");
   insist(joined(projected.plan.needs) === "shared,one,two,three,four","Chat projection kept: "+joined(projected.plan.needs));
-  insist(projected.omitted.join(",") === "five,six","Chat omission: "+projected.omitted.join(","));
+  insist(omittedIds(projected.omitted) === "five,six","Chat omission: "+omittedIds(projected.omitted));
+  // Every omitted need keeps its slot at status missing with the located reason and no instance, and the
+  // one disclosure sentence is the projection's own: the composition notice, the slot and the coverage
+  // ledger read this reason instead of three paraphrases.
+  let projectedSlots: screens.Screen = omittedScreen(projected);
+  insist(projectedSlots.slots.length === 7,"A seven-need chat issued "+String(projectedSlots.slots.length)+" slots");
+  insist(missingSlot(projectedSlots,"five",chat.retentionReason()) === "","Chat omission slot five: "+missingSlot(projectedSlots,"five",chat.retentionReason()));
+  insist(missingSlot(projectedSlots,"six",chat.retentionReason()) === "","Chat omission slot six: "+missingSlot(projectedSlots,"six",chat.retentionReason()));
+  insist(chat.omission(projected.omitted[0]) === "five: missing — chat retains the first five visible needs","Chat omission sentence: "+chat.omission(projected.omitted[0]));
+  insist(chat.omission(projected.omitted[1]) === "six: missing — chat retains the first five visible needs","Chat omission sentence: "+chat.omission(projected.omitted[1]));
+  // The composition record a chat with omissions persists round-trips through the one composition decoder
+  // when it is asked for the record's own slot identities: the projected plan no longer names an omitted
+  // need, so a record read against the plan alone would refuse the omission slot the composition carries.
+  let composed: screens.Composition = {screen:projectedSlots,bindings:{},actions:{},connections:[]};
+  let recordNeeds: string[] = []; for (let slot of projectedSlots.slots) { recordNeeds[recordNeeds.length] = slot.need; }
+  let reread: screens.Projection = screens.decode(screens.encode(composed),"chat",recordNeeds);
+  insist(reread.composition.screen.slots.length === 7 && missingSlot(reread.composition.screen,"six",chat.retentionReason()) === "","The chat record lost its omission slot: "+missingSlot(reread.composition.screen,"six",chat.retentionReason()));
   // A projected plan is a decodable plan: a requirement names only behaviors the plan still carries,
   // so the omitted need is never reported as a lost requirement and a retained one keeps its own.
   insist(projected.plan.requirements.length === 2 && projected.plan.requirements[0].id === "preserve","Requirement IDs were not preserved");
@@ -56,23 +97,36 @@ export async function chatProjection(): Promise<null> {
   insist(joined2(projected.plan.requirements[1].needs) === "one","A retained requirement need was dropped: "+s.encode(projected.plan.requirements[1]));
   // A screen or card target is never projected.
   insist(chat.project(plan,"screen").omitted.length === 0 && chat.project(plan,"screen").plan.needs.length === 7,"A screen target was projected");
+  // An orphan-dependent plan: the retained need reads a visible behavior the cut dropped, so the fixpoint
+  // removes it and the disclosure names that removal instead of the retention cut.
+  let orphanPlan: plans.Plan = projectionPlan("["+orphanNeeds()+"]","[]","[]");
+  let orphanProjected: chat.Projection = chat.project(orphanPlan,"chat");
+  insist(joined(orphanProjected.plan.needs) === "b,c,d,e","Orphan projection kept: "+joined(orphanProjected.plan.needs));
+  insist(omittedIds(orphanProjected.omitted) === "a,f,g","Orphan omission: "+omittedIds(orphanProjected.omitted));
+  insist(omittedReason(orphanProjected.omitted,"a") === "orphan dependent","Orphan dependent reason: "+omittedReason(orphanProjected.omitted,"a"));
+  insist(omittedReason(orphanProjected.omitted,"f") === "chat retains the first five visible needs" && omittedReason(orphanProjected.omitted,"g") === "chat retains the first five visible needs","Orphan plan retention reason: "+omittedIds(orphanProjected.omitted));
+  let orphanSlots: screens.Screen = omittedScreen(orphanProjected);
+  insist(orphanSlots.slots.length === 7,"An orphan-dependent chat issued "+String(orphanSlots.slots.length)+" slots");
+  insist(missingSlot(orphanSlots,"a",chat.orphanReason()) === "","Orphan omission slot a: "+missingSlot(orphanSlots,"a",chat.orphanReason()));
+  insist(missingSlot(orphanSlots,"f",chat.retentionReason()) === "" && missingSlot(orphanSlots,"g",chat.retentionReason()) === "","Orphan plan omission slots: "+missingSlot(orphanSlots,"f",chat.retentionReason())+missingSlot(orphanSlots,"g",chat.retentionReason()));
+  insist(chat.omission(orphanProjected.omitted[0]) === "a: missing — orphan dependent","Orphan omission sentence: "+chat.omission(orphanProjected.omitted[0]));
   // A trigger-only action presents no behavior: a countdown-end action declared before five content
   // needs consumes no place, so the countdown and the first four behaviors are the five visible needs and
   // the action is disclosed as omitted beside the fifth behavior.
   let triggerPlan: plans.Plan = projectionPlan("["+triggerOnlyNeeds()+"]","[]",minutesInput());
   let triggerProjected: chat.Projection = chat.project(triggerPlan,"chat");
   insist(joined(triggerProjected.plan.needs) === "clock,a,b,c,d","A trigger-only action consumed a chat place: "+joined(triggerProjected.plan.needs));
-  insist(triggerProjected.omitted.join(",") === "done,e","Trigger-only action omission: "+triggerProjected.omitted.join(","));
+  insist(triggerProjected.omitted.length === 2 && omittedIds(triggerProjected.omitted) === "done,e","Trigger-only action omission: "+omittedIds(triggerProjected.omitted));
   // A button action presents its own behavior: it keeps its place and the sixth and seventh behaviors are
   // the omitted ones, so the rule never hides every action.
   let buttonPlan: plans.Plan = projectionPlan("["+buttonActionNeeds()+"]","[]","[]");
   let buttonProjected: chat.Projection = chat.project(buttonPlan,"chat");
   insist(joined(buttonProjected.plan.needs) === "save,a,b,c,d","A button action lost its chat place: "+joined(buttonProjected.plan.needs));
-  insist(buttonProjected.omitted.join(",") === "e,f","Button action omission: "+buttonProjected.omitted.join(","));
+  insist(omittedIds(buttonProjected.omitted) === "e,f","Button action omission: "+omittedIds(buttonProjected.omitted));
   // A need that reads an input is not an orphan: disclosed sources are not chat behaviors.
   let inputPlan: plans.Plan = projectionPlan("["+inputNeeds()+"]","[]","[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}]");
   let inputs: chat.Projection = chat.project(inputPlan,"chat");
-  insist(inputs.plan.needs.length === 5 && inputs.omitted.join(",") === "f","An input read orphaned its need: "+joined(inputs.plan.needs)+" omitted "+inputs.omitted.join(","));
+  insist(inputs.plan.needs.length === 5 && omittedIds(inputs.omitted) === "f","An input read orphaned its need: "+joined(inputs.plan.needs)+" omitted "+omittedIds(inputs.omitted));
   // The closure keeps every read of a retained need, so a projected set never reads a dropped
   // behavior. The source list is each plan's own inputs and constants, so a read naming a behavior
   // must still be in the retained set: a closure that dropped a feeder fails here.
@@ -80,6 +134,7 @@ export async function chatProjection(): Promise<null> {
   closedReads(inputPlan,inputs.plan.needs);
   closedReads(triggerPlan,triggerProjected.plan.needs);
   closedReads(buttonPlan,buttonProjected.plan.needs);
+  closedReads(orphanPlan,orphanProjected.plan.needs);
   // A whole custom chat is compact, headerless and at most two sections, decided on the parsed view:
   // an element name inside a comment or a text literal is not an element, and structure decides the
   // section count rather than the spelling of a call.

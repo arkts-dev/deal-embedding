@@ -71,6 +71,13 @@ export function judge(plan: plans.Plan, screen: screens.Screen, answers: selecti
   }
   return result;
 }
+// The coverage row of a need the chat projection omitted: status missing with the projection's located
+// reason. The projected plan no longer names the need, so the judged rows above never reach it; the
+// omission keeps its row anyway and can never be reported as covered
+// (generation-recovery-and-source-editing "Chat construction").
+export function omitted(ledger: Ledger, id: string, reason: string): void {
+  ledger.needs[ledger.needs.length] = {id:id,status:"missing",reason:reason,instances:[]};
+}
 // Trace issued needs to actual owners/resources and view source. These are navigation facts, not
 // assertions of coverage: the judge must still inspect the complete source and original constraints.
 export function evidence(composition: screens.Composition): string {

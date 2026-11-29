@@ -19,7 +19,7 @@ import * as admission from "./admission";
 import * as chat from "./chat";
 import * as scenePolicy from "./scene";
 
-export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: string[]; evidence?: Evidence[]; }
+export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: chat.Omission[]; evidence?: Evidence[]; }
 export class Result { candidateId: string; attempts: number; diagnostics: string; }
 // One verdict of the one request-quote pass over the plan a route writes in full: a need whose quote the
 // frozen request never contains is missing and a need with no exact quote is unchecked. This route has no
@@ -177,9 +177,10 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   instance.definition = screens.issueDefinition(fragment);
   // The chat projection is decided once, before construction, and construction owns the omission
   // disclosure on the route that carries a composition; the whole-draft route below is the only one
-  // that needs to add it here because no construction ran for it.
+  // that needs to add it here because no construction ran for it. The omission carries its own located
+  // reason, so this route never restates it.
   let disclosedInstances: screens.Instance[] = [];
-  if (!Object.hasOwn(input,"base") && Object.hasOwn(input,"omitted")) { for (let id of input.omitted as string[]) { disclosedInstances[disclosedInstances.length] = screens.notice("notice_chat_"+s.identifier(id),chat.omission(id)); } }
+  if (!Object.hasOwn(input,"base") && Object.hasOwn(input,"omitted")) { for (let entry of input.omitted as chat.Omission[]) { disclosedInstances[disclosedInstances.length] = screens.notice("notice_chat_"+s.identifier(entry.id),chat.omission(entry)); } }
   // A request-quote verdict travels with the plan this route writes: the refused need is disclosed missing
   // and the need with no exact quote unchecked, under the identities and reasons the same pass records on
   // the ordinary route's ledger, so no shipped pair leaves the verdict behind (docs/spec-v0.8.md:283).
