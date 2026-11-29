@@ -270,6 +270,42 @@ async function call(name,args,handler){
  await call('close',[retried.id],()=>null);await call('forget',['retry'],()=>null);
  await call('forget',['e'],request=>{assert.equal(request.function,'forget');return null;});
  await assert.rejects(call('source',['e']),error=>error.code==='INVALID_HANDLE');
+ // Lifecycle: a delete that arrives while the first run is outstanding is refused before it reaches
+ // the mechanism, so the start is not abandoned half-way and the delete is never reported as done.
+ await call('load',['Victim',source.deal,source.dealui],()=>({experience:{id:'victim',title:'Victim',origin:'supplied',attempts:0},source}));
+ const victimStart=startInvocation('run',['victim']);
+ await settleTurn();
+ const preparing=take();
+ assert.deepEqual(preparing.map(request=>request.function),['prepareStart'],'the first run prepares its own store');
+ const victimSession=preparing[0].args[1];
+ const refusedForget=startInvocation('forget',['victim']);
+ await settleTurn();
+ assert.deepEqual(take(),[],'a delete refused during the start issues no native forget');
+ assert.equal(outcome(refusedForget).error.code,'INVALID_ARGUMENT','the start owns the Experience until it settles');
+ context.reply={id:preparing[0].id,ok:true,value:{id:'victim-prepared',session:victimSession,trace:'victim-trace'}};
+ vm.runInContext('dealCapabilities.deliver([reply])',context);
+ await settleTurn();
+ const persisting=take();
+ assert.deepEqual(persisting.map(request=>request.function),['persistStart'],'the refused delete leaves the start to persist');
+ context.reply={id:persisting[0].id,ok:true,value:null};
+ vm.runInContext('dealCapabilities.deliver([reply])',context);
+ await settleTurn();
+ const activating=take();
+ assert.deepEqual(activating.map(request=>request.function),['activateStart'],'the start activates after it persisted');
+ context.reply={id:activating[0].id,ok:true,value:null};
+ vm.runInContext('dealCapabilities.deliver([reply])',context);
+ await settleTurn();
+ assert.deepEqual(take(),[],'the activated start issues nothing else');
+ assert.equal(outcome(victimStart).value.id,victimSession,'the refused delete leaves one Session for the completed run');
+ assert.equal((await call('saved',[])).filter(experience=>experience.id==='victim').length,1,'the run persists the record it registered, once');
+ await call('next',[victimSession,''],request=>{assert.equal(request.function,'next');return {snapshot:{tree,version:1,fault:''},cursor:'victim-cursor'};});
+ await call('close',[victimSession],request=>{assert.equal(request.function,'close');return null;});
+ await assert.rejects(call('next',[victimSession,'']),error=>error.code==='INVALID_HANDLE','no Session remains after the close');
+ await assert.rejects(call('sessionTrace',[victimSession]),error=>error.code==='INVALID_HANDLE','a closed Session identity is rejected');
+ await call('forget',['victim'],request=>{assert.equal(request.function,'forget');return null;});
+ assert.equal((await call('saved',[])).some(experience=>experience.id==='victim'),false,'the delete removes the record the run persisted');
+ const repeated=await call('forget',['victim'],()=>{throw Error('a repeated delete reaches no mechanism');}).then(()=>null,error=>error.code);
+ assert.equal(repeated,'INVALID_HANDLE','a repeated delete reports an idempotent verdict');
  // A wait that settles after shutdown must release its slot only: the settle path may not re-enter
  // controller policy (that would replace the transport code with STOPPED). The no-resurrection
  // invariant is asserted structurally in tests/tools/test-admission-policy.py.

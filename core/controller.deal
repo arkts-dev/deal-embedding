@@ -44,6 +44,7 @@ export class Controller {
   closed: (id: string) => null;
   saved: () => embedding.Experience[];
   experience: (id: string) => embedding.Experience;
+  forgettable: (id: string) => embedding.Experience;
   forgotten: (id: string) => null;
   liveSessions: (ids: string[]) => null;
   check: () => null;
@@ -234,9 +235,10 @@ export function create(seed: string, initialContracts: embedding.CapabilityContr
     },
     sessionTrace:function(id: string): string { active(); return session(id).trace; },
     closed:function(id: string): null {
+      // Removing the Session is independent of the owner Experience: a close still ends the Session
+      // whose Experience was already deleted, instead of leaking it for the life of the controller.
       let entry: SessionEntry = session(id);
-      let owner: ExperienceEntry = experience(entry.experience);
-      if (owner.session === id) { owner.session = ""; }
+      for (let owner of experiences) { if (owner.metadata.id === entry.experience && owner.session === id) { owner.session = ""; } }
       removeSession(id); return null;
     },
     saved:function(): embedding.Experience[] {
@@ -245,9 +247,21 @@ export function create(seed: string, initialContracts: embedding.CapabilityContr
       return result;
     },
     experience:function(id: string): embedding.Experience { active(); return experience(id).metadata; },
-    forgotten:function(id: string): null {
+    // Forget admission mirrors release: an outstanding start owns its prepared store until it settles,
+    // so a delete here would be reported as done while the start re-created the record and registered
+    // a Session no close could reach.
+    forgettable:function(id: string): embedding.Experience {
+      active();
       let entry: ExperienceEntry = experience(id);
-      if (entry.session !== "") { removeSession(entry.session); }
+      require(!entry.starting,"INVALID_ARGUMENT","Experience is starting");
+      return entry.metadata;
+    },
+    forgotten:function(id: string): null {
+      experience(id);
+      // Every Session bound to this Experience goes, not only the one its entry last recorded.
+      let owned: string[] = [];
+      for (let held of sessions) { if (held.experience === id) { owned[owned.length] = held.id; } }
+      for (let held of owned) { removeSession(held); }
       let retained: ExperienceEntry[] = [];
       for (let other of experiences) { if (other.metadata.id !== id) { retained[retained.length] = other; } }
       experiences = retained; return null;
