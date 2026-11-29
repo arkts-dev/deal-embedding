@@ -134,7 +134,12 @@ async function call(name,args,handler){
  }),error=>error.code==='MOUNT_FAILED');
  assert.deepEqual(mountSteps,['prepareStart','persistStart','activateStart','abortStart'],'a failed mount aborts its own unactivated store');
  assert.deepEqual(await call('source',['generated']),{deal:'source',dealui:'view'},'a mount failure retains the prepared Experience');
- assert.equal((await call('saved',[])).some(experience=>experience.id==='generated'),false,'a failed mount issues no live Session and saves nothing');
+ // A start that already persisted its record owns a saved Experience, not merely an unrun preparation:
+ // release may not invalidate an identity a close or forget owns, and saved() keeps the record so a
+ // retry starts the same Experience instead of leaving an unreachable saved record behind
+ // (docs/spec-v0.8.md:80-84).
+ assert.equal((await call('saved',[])).some(experience=>experience.id==='generated'),true,'a failed activation saves the record the start persisted');
+ await assert.rejects(call('release',['generated']),error=>error.code==='INVALID_ARGUMENT','a saved Experience requires close/forget, not release');
  const mounted=await call('run',['generated'],request=>{if(request.function!=='prepareStart')return null;mountedSession=request.args[1];return {id:'generated-store-2',session:mountedSession,trace:'generated-trace-2'};});
  assert.equal(mounted.id,mountedSession,'the retry after a mount failure starts a Session');
  await call('close',[mounted.id],()=>null);
@@ -293,6 +298,14 @@ async function call(name,args,handler){
  assert.deepEqual(await call('source',['retry']),source);
  const retried=await call('run',['retry'],request=>request.function==='prepareStart'?{id:'retry-store',session:request.args[1],trace:'retry-trace'}:null);
  await call('close',[retried.id],()=>null);await call('forget',['retry'],()=>null);
+ // A preparation the host never ran stays the one release may free: it reports its own reclamation to
+ // the mechanism and its identity never resolves again (docs/spec-v0.8.md:80).
+ await call('load',['Spare',source.deal,source.dealui],()=>({experience:{id:'spare',title:'Spare',origin:'supplied',attempts:0},source}));
+ const spareRelease=startInvocation('release',['spare']);
+ await settleTurn();
+ assert.deepEqual(take().map(request=>request.function),['release'],'a released preparation reports its own reclamation');
+ assert.equal(outcome(spareRelease).done,true,'an unrun preparation is released by the host');
+ await assert.rejects(call('source',['spare']),error=>error.code==='INVALID_HANDLE','a released preparation identity never revives');
  await call('forget',['e'],request=>{assert.equal(request.function,'forget');return null;});
  await assert.rejects(call('source',['e']),error=>error.code==='INVALID_HANDLE');
  // Lifecycle: a delete that arrives while the first run is outstanding is refused before it reaches
