@@ -17,7 +17,16 @@ internal class RestoredSource(val source: ExperienceSource, val request: FrozenR
 
 /** Issued metadata only; suppressed preparation isolates are discarded before retention. */
 internal class PreparedWorkspace(val token:String, val id:String, val title:String, val session:String, val candidate:CheckedCandidate, val trace:String, var persisted:Boolean=false)
-internal class LiveWorkspace internal constructor(val id: String, val title: String, internal val session: UiSession, internal val output: File, internal val source: ExperienceSource, val origin: WorkspaceOrigin, val attempts: Int)
+internal class LiveWorkspace internal constructor(val id: String, val title: String, internal val session: UiSession, internal val output: File, internal val source: ExperienceSource, val origin: WorkspaceOrigin, var attempts: Int, val frozen: FrozenRequest? = null)
+
+/** One prepared accepted-source replacement for a live Session: the checked replacement pair, the
+ * authoritative record copied from the replaced store, and the artifact the compiled refinement checked.
+ * Only a commit mounts it and disposes the replaced store; an abort reclaims its staging only. */
+internal class PreparedRefinement(val token:String, val id:String, val session:String, val source:ExperienceSource, val output:File, val record:String, val metadata:String, val checks:Int, var committed:Boolean=false)
+
+/** The compiled refinement's own verdict: a prepared replacement to commit, or the refusal's located
+ * diagnostics with the candidate checks the route performed, which the caller counts as attempts. */
+internal class RefinementPreparation(val prepared:PreparedRefinement?, val verdict:JSONObject)
 
 /**
  * Serialized by embedding mechanisms. Owns compilation, atomic mounting, live workspaces and the shared engine.
@@ -99,7 +108,7 @@ internal class ExperienceRuntime(private val context: Context, private val capab
         check(store.persisted){"Prepared store has not been persisted"}
         check(!workspaces.containsKey(store.id)){"Workspace already active"}
         val candidate=store.candidate
-        val live=LiveWorkspace(store.id,store.title,UiSession(context,capabilities,sandbox(),config,candidate.log.bind(store.id,store.session),candidate.identity,store.id,originName(candidate.origin),candidate.frozen),candidate.output,candidate.source,candidate.origin,candidate.attempts)
+        val live=LiveWorkspace(store.id,store.title,UiSession(context,capabilities,sandbox(),config,candidate.log.bind(store.id,store.session),candidate.identity,store.id,originName(candidate.origin),candidate.frozen),candidate.output,candidate.source,candidate.origin,candidate.attempts,candidate.frozen)
         val snapshot=try {
             val restored=if(config.retainState)storage.state(store.id,candidate.source)else null
             live.session.mount(candidate.output,restored)
@@ -111,6 +120,141 @@ internal class ExperienceRuntime(private val context: Context, private val capab
     }
     internal fun abortPrepared(token:String) {
         prepared.remove(token)
+    }
+    private val refinements = mutableMapOf<String,PreparedRefinement>()
+    /** The compiled state roles of a live pair: its declaring class and per-field resolved types. */
+    private fun stateRoles(live:LiveWorkspace):String = DealSessionBindings.stateRoles(context,config,sandbox(),live.output)
+    /**
+     * Prepare an accepted-source replacement for a live Session (spec v0.8 "Source edits" / "Live
+     * refinement"), without mounting it. The replaced store's latest authoritative record and both pairs'
+     * compiled state roles are the compiled refinement's inputs, so the copy, the compatibility rejection,
+     * the revision-bound atomic edit and the check of the replacement view all run in compiled DEAL over a
+     * suppressed store. A refusal returns its diagnostics and leaves the live store, its source and its
+     * data exactly as they were; nothing is mounted or disposed, and only the refused attempt's count is
+     * recorded against the Experience.
+     */
+    internal fun refinePrepare(id:String,session:String,source:ExperienceSource):RefinementPreparation = guarded(live = false) {
+        val live=workspaces[id] ?: throw ProtocolFailure("INVALID_HANDLE","No live Session to refine")
+        // The Session trace is issued once for the Session identity and survives a refinement, so the
+        // replacement's events correlate with the evidence of the Session they replace the store of.
+        val log=EmbeddingLog.traced(context,live.session.logTrace(),config.execution).bind(id,session)
+        // A store that issues no authoritative record has nothing to copy, so the refinement is refused
+        // instead of mounting a replacement over invented state.
+        val record=live.session.authoritativeRecord() ?: throw ProtocolFailure("PERSISTENCE_ROLES","The live store issues no authoritative state roles")
+        val before=stateRoles(live)
+        // The replacement source is staged once to read the roles the copy compares. A source the
+        // compiler refuses is the candidate check the compiled route would have performed first: the
+        // route would have counted that one check and refused, so the refusal carries the compiler's own
+        // located diagnostics and that check instead of escaping as a compiler failure the mechanism
+        // never answered.
+        val staging=try {
+            log.operation("refine",operation="refine",target=config.target){child->
+                ExperienceCompiler(context,config,child).compile(source.deal,source.ui,config.target,"",true)
+            }
+        } catch (rejected: CandidateRejected) {
+            return@guarded refusedRefinement(live,log,rejected.diagnostics,1)
+        }
+        try {
+            // The replacement's own compiled roles are read from a suppressed staging compile: they are
+            // the types the copy compares, never a field table a caller supplies.
+            val after=DealSessionBindings.stateRoles(context,config,sandbox(),staging)
+            val outcome=ExperienceGenerator(context,config,sandbox(),capabilities).refine(config.target,live.source,source,"",before,after,record,log)
+            // A refused check is still a check, and the mechanism's reply is the declared Refinement in
+            // full: a refusal names the pair the Experience still runs, never the replacement it refused,
+            // so the compiled controller counts the check and raises the located reason without a
+            // transport failure.
+            if(!outcome.accepted) return@guarded refusedRefinement(live,log,outcome.diagnostics,outcome.checks)
+            val checkedSource=outcome.source ?: throw ProtocolFailure("REFINEMENT_REFUSED","The compiled refinement issued no replacement source")
+            val checkedOutput=outcome.output ?: throw ProtocolFailure("REFINEMENT_REFUSED","The compiled refinement issued no checked artifact")
+            // The compiled copy is what mounts: the replaced store's record is only the policy's input.
+            val prepared=PreparedRefinement(UUID.randomUUID().toString(),id,session,checkedSource,checkedOutput,outcome.record,"",outcome.checks)
+            refinements[prepared.token]=prepared
+            return@guarded RefinementPreparation(prepared,JSONObject().put("accepted",true).put("diagnostics","").put("checks",outcome.checks).put("deal",checkedSource.deal).put("dealui",checkedSource.ui))
+        } finally {
+            // The staging compile is evidence of the replacement's state roles only: the checked artifact
+            // is a different candidate, so the tree is reclaimed on every exit, accepted or refused.
+            runCatching{StagingReclamation.remove(context,staging.parentFile)}.onFailure{error->
+                log.event("session","failed",candidate=id,workspace=id,code="CLEANUP_FAILED",detail=error.message ?: error.javaClass.simpleName)
+            }
+        }
+    }
+    /**
+     * The compiled refinement's refusal as the mechanism's declaration expects it: the located reason and
+     * the candidate checks the route performed, naming the pair the Experience still runs. A refused check
+     * is still a check, so it counts against this Experience's attempts - the count the caller keeps and
+     * the count this workspace reports never diverge - while the live store, its source and its data stay
+     * exactly as they were.
+     */
+    private fun refusedRefinement(live:LiveWorkspace,log:EmbeddingLog,diagnostics:String,checks:Int):RefinementPreparation {
+        live.attempts = live.attempts + checks
+        // The count is Experience metadata, not store data: the saved record keeps the same source, request
+        // and compiled identity and takes the new count in one commit. The record beside the pair is written
+        // at first run for every host, so the refused check is counted for every host too - retention
+        // decides the state blob, never whether the Experience's own attempt count is recorded. A failed
+        // write is reported and never turns the refusal into a different verdict.
+        val saved=storage.record(live.id)
+        if(saved!=null) runCatching{storage.saveWorkspace(live.id,live.title,live.source,live.origin,live.attempts,config.target,saved)}.onFailure{error->
+            log.event("storage","failed",candidate=live.id,workspace=live.id,code="ATTEMPTS_FAILED",detail=error.message ?: error.javaClass.simpleName)
+        }
+        return RefinementPreparation(null,JSONObject().put("accepted",false).put("diagnostics",diagnostics).put("checks",checks).put("deal",live.source.deal).put("dealui",live.source.ui))
+    }
+    /**
+     * The replacement becomes this Session's store, source and display together. The replacement is
+     * mounted with the copied authoritative record the compiled refinement checked, the live workspace
+     * takes its place, and only then is the replaced store disposed - its calls and completions are
+     * invalidated by the close and no external work is replayed. Physical cleanup that still fails is
+     * recorded, never a reason to keep the replaced store displayed.
+     */
+    internal fun refineCommit(token:String):JSONObject {
+        val prepared=refinements.remove(token) ?: throw ProtocolFailure("INVALID_HANDLE","Unknown prepared refinement")
+        val live=workspaces[prepared.id] ?: throw ProtocolFailure("INVALID_HANDLE","No live Session to refine")
+        check(!prepared.committed){"Prepared refinement already committed"}
+        val log=EmbeddingLog.traced(context,live.session.logTrace(),config.execution).bind(prepared.id,prepared.session)
+        val replacement=UiSession(context,capabilities,sandbox(),config,log,prepared.id,prepared.id,originName(live.origin),live.frozen)
+        val snapshot=try {
+            replacement.mount(prepared.output,null,prepared.record)
+        }catch(error:Throwable){
+            // The replacement never became a store, so the live Session, its source and its data stay; the
+            // unactivated staging is reclaimed and the failure is the refinement's own.
+            runCatching{replacement.close()}.onFailure(error::addSuppressed)
+            runCatching{StagingReclamation.remove(context,prepared.output.parentFile)}.onFailure(error::addSuppressed)
+            throw error
+        }
+        // The Experience's attempts counts this candidate check, accepted or not, and the accepted pair and
+        // the state it names are committed together before the live workspace is replaced. The saved record
+        // is the Experience's accepted pair for every host - it is written at first run whatever the host
+        // retains - so the replacement is committed for every host too and stays the pair a close plus run or
+        // a cold reopen starts; retention decides only the state blob beside it. A failed write leaves the
+        // Session, its source and its saved data exactly as they were.
+        val attempts=live.attempts+prepared.checks
+        try {
+            // The saved record keeps the request the Experience consumed and the identity of the pair this
+            // build just compiled: a refinement replaces the source, never the original request bytes.
+            val previous=storage.record(prepared.id)
+            val state=if(config.retainState) replacement.persistedState() else null
+            storage.saveWorkspace(prepared.id,live.title,prepared.source,live.origin,attempts,config.target,SavedRecord(previous?.request,shippedIdentity()),state)
+            if(state===null)retainedStates.remove(prepared.id) else retainedStates[prepared.id]=state
+        }catch(error:Throwable){
+            // The replacement never became this Session: the live Session, its source and its data stay
+            // and the unactivated replacement is reclaimed.
+            runCatching{replacement.close()}.onFailure(error::addSuppressed)
+            runCatching{StagingReclamation.remove(context,prepared.output.parentFile)}.onFailure(error::addSuppressed)
+            throw error
+        }
+        val refined=LiveWorkspace(prepared.id,live.title,replacement,prepared.output,prepared.source,live.origin,attempts,live.frozen)
+        prepared.committed=true
+        workspaces[prepared.id]=refined
+        var cleanup:Throwable?=null
+        try{live.session.close()}catch(error:Throwable){cleanup=error}
+        try{StagingReclamation.remove(context,live.output.parentFile)}catch(error:Throwable){if(cleanup==null)cleanup=error else cleanup!!.addSuppressed(error)}
+        cleanup?.let{error->log.event("session","failed",candidate=prepared.id,workspace=prepared.id,code="CLEANUP_FAILED",detail=error.message ?: error.javaClass.simpleName)}
+        log.event("session","refined",candidate=prepared.id,workspace=prepared.id)
+        return snapshot
+    }
+    /** Discard an uncommitted replacement store: the live Session, its source and its data stay. */
+    internal fun refineAbort(token:String) {
+        val prepared=refinements.remove(token) ?: return
+        if(!prepared.committed)runCatching{StagingReclamation.remove(context,prepared.output.parentFile)}
     }
     /** Native host acknowledges publication separately from runtime snapshot production. */
     internal fun frameVisibility(id:String,visible:Boolean){workspaces[id]?.session?.frameVisibility(visible)}

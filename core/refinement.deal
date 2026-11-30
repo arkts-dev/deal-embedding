@@ -20,12 +20,15 @@ export class Copied { accepted: boolean; record: string; fields: string[]; intro
 export class Refined { accepted: boolean; revision: revisions.Revision; candidateId: string; record: string; dispose: boolean; diagnostics: string; checks: number; }
 function identity(field: Field): string { return field.owner+"."+field.name; }
 // The issued schema is decoded before any copy decision, so a malformed declaration is a located
-// rejection rather than a silently dropped field.
+// rejection rather than a silently dropped field. `owner` is the compiler's own owner identity - the
+// nominal state class descriptor its persistence role declares (`@src/<module>.deal/AppState`) - so it
+// is carried verbatim as the stable identity the copy matches on, never narrowed to a source identifier
+// the compiler does not emit.
 export function decode(values: Record<string, unknown>[]): Field[] {
   let result: Field[] = [];
   for (let value of values) {
     s.closed(value,["owner","name","type","role","key"],[]);
-    result[result.length] = {owner:s.identifier(value.owner),name:s.identifier(value.name),type:s.nonblank(value.type),role:s.oneOf(value.role,["authoritative","derived","runtime"]),key:s.nonblank(value.key)};
+    result[result.length] = {owner:s.nonblank(value.owner),name:s.identifier(value.name),type:s.nonblank(value.type),role:s.oneOf(value.role,["authoritative","derived","runtime"]),key:s.nonblank(value.key)};
   }
   return result;
 }

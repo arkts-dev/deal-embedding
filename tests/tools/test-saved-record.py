@@ -89,8 +89,10 @@ class SavedRecordTest(unittest.TestCase):
         for expected, message in [
             ('fun saveWorkspace(id: String, title: String, source: ExperienceSource, origin: WorkspaceOrigin, attempts: Int, target: String, record: SavedRecord)',
              'the saved record takes the original request and compiled identity beside the source pair'),
-            ('.putString("workspace.$id.record", record.encode()).commit()',
+            ('.putString("workspace.$id.record", record.encode())',
              'the record is persisted with every save of the saved Experience'),
+            ('check(editor.commit()) { "Cannot persist workspace" }',
+             'the record is committed atomically with the saved pair and state'),
             ('fun record(id: String): SavedRecord? = prefs.getString("workspace.$id.record", null)?.let { SavedRecord.decode(it) }',
              'the record is read back through the one decoder'),
             ('.remove("workspace.$id.record")',

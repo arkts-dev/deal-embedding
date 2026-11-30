@@ -134,6 +134,29 @@ class Embedding internal constructor(private val context: Context, internal val 
         candidates.remove(experience);preparedStarts.remove(token)
     }
     @Synchronized internal fun abortStart(token:String) { runtime.abortPrepared(token);preparedStarts.remove(token) }
+    /**
+     * The accepted-source replacement of a live Session (spec v0.8 "Source edits" / "Live refinement").
+     * The compiled controller admits it on the serialized Session lane; this mechanism supplies the live
+     * store's authoritative record and both pairs' compiled state roles, runs the compiled refinement and
+     * mounts only what it accepted. On success the replacement's source, store and display replace the
+     * replaced ones together and the replaced store is disposed; a refusal leaves the Session, its source
+     * and its data exactly as they were.
+     */
+    @Synchronized internal fun refine(experience:Experience,deal:String,dealui:String):JSONObject {
+        check(!stopped);val e=trusted(experience)
+        val session=sessions.entries.firstOrNull{it.value==e.id}?.key ?: throw ProtocolFailure("INVALID_HANDLE","Experience has no live Session")
+        val preparation=runtime.refinePrepare(e.id,session,ExperienceSource(deal,dealui))
+        // A refused check returns its count with its located reason: the compiled controller counts it as
+        // an attempt and then raises the refusal, so the host never sees a source the refinement refused.
+        val prepared=preparation.prepared ?: return preparation.verdict
+        val snapshot=try { runtime.refineCommit(prepared.token) } catch(error:Throwable){ runtime.refineAbort(prepared.token);throw error }
+        // Display: the replacement's first tree is published to this same Session identity, so subscribers
+        // swap to the refined store without a new Session, a new Experience or a replayed effect.
+        deliveries[session]?.let{delivery->delivery.snapshot=UiSnapshot.parse(snapshot);delivery.revision++;deliver(delivery)}
+        // Both verdicts are the declared Refinement in full: the accepted branch names the checked
+        // replacement pair the Session now runs, and a refusal returned above names the pair it retained.
+        return preparation.verdict
+    }
     @Synchronized fun experience(session:Session):Experience=experiences[sessions[session.id] ?: error("Invalid session")] ?: error("Invalid experience")
     @Synchronized fun dispatch(session:Session,actionSlot:Int,payload:String?){runtime.dispatch(experience(session).id,actionSlot,payload)}
     @Synchronized internal fun frameVisibility(session:Session,visible:Boolean){runtime.frameVisibility(experience(session).id,visible)}

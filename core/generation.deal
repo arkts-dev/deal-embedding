@@ -103,3 +103,16 @@ export async function refine(issued: editing.Issued, deal: string, dealui: strin
 }
 // The resolved field schema of an assembled pair, in the form the refinement copy reads.
 export function editSchema(assembled: composer.Field[]): string { return editing.schema(assembled); }
+// The accepted-source-replacement route for a live Session (spec v0.8 "Source edits" / "Live
+// refinement"). The host supplies the replacement pair for an Experience that owns a live Session; the
+// live store supplies its latest authoritative record and both pairs supply their compiled state roles.
+// The source the Session already runs is the accepted revision this route binds, so the copy, the
+// compatibility rejection, the revision-bound atomic edit and the candidate check with the copied record
+// all run in the one compiled refinement route - and only its acceptance disposes the replaced store.
+export async function refineSource(target: string, acceptedDeal: string, acceptedDealui: string, deal: string, dealui: string, metadata: string, before: string, after: string, record: string): Promise<editing.Edited> {
+  let accepted: revisions.Source = {deal:acceptedDeal,dealui:acceptedDealui};
+  let held: revisions.Revision = await revisions.issue(accepted);
+  let contracts: embedding.CapabilityContract[] = [];
+  let issued: editing.Issued = {revision:held.revision,digest:held.digest,target:target,needs:[],record:"",metadata:"",fields:"",registry:bindings.create(contracts),computations:[],plan:null,projection:accepted,canonical:accepted};
+  return await refine(issued,deal,dealui,metadata,before,after,record);
+}

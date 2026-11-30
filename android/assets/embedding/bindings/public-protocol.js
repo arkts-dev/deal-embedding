@@ -59,6 +59,15 @@ globalThis.publicProtocol = (() => {
       if(['generate','load','run','dispatch','next','close','forget','refresh','events','artifact','clearObservation','shutdown'].includes(name))return Promise.resolve(result).then(convert);
       return convert(result);
     },
+    // The accepted-source replacement of a live Session (spec v0.8 "Source edits"): a host mechanism, not a
+    // public export. The compiled controller admits it on the serialized Session lane, so a refusal, a dead
+    // Session or a changed grant is decided there and never by this adapter.
+    refine(key,id,deal,dealui){
+      active();
+      globalThis.publicResults.set(key,{done:false});
+      Promise.resolve().then(()=>policy('refine',id,deal,dealui)).then(value=>{if(globalThis.publicResults.has(key))globalThis.publicResults.set(key,{done:true,value:value});},error=>{if(globalThis.publicResults.has(key))globalThis.publicResults.set(key,{done:true,error:{code:error.code||'EMBEDDING_FAILED',message:error.message||'Refinement failed',suppressed:error.suppressed||[]}});});
+      return '';
+    },
     permitted(module){return policy('permitted',module);},
     permissionIdentity(){return policy('permissionIdentity');},
     liveSessions(ids){policy('liveSessions',publicRuntime.admitHostArray('[string]',ids));},

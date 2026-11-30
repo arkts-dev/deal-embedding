@@ -9,7 +9,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('node:assert/strict');
 const rendererContract = require('./fixtures/renderer-contract.js');
 
-const BINDINGS = ['text-pattern.js', 'renderer-admission.js', 'ui-session.js', 'checking-session.js'];
+const BINDINGS = ['persisted-copy.js', 'text-pattern.js', 'renderer-admission.js', 'ui-session.js', 'checking-session.js'];
 
 const FIXTURE = `
   const issued = globalThis.rendererContract;
@@ -649,12 +649,12 @@ for (const [what, admission, renderer] of [
 const issue = (file, pattern, what) =>
   assert.match(fs.readFileSync(file, 'utf8'), pattern, what + ' must issue the renderer contract');
 assert.match(fs.readFileSync('android/src/bindings/DealSessionBindings.kt', 'utf8'),
-             /listOf\(\s*"dealui-session\.js",\s*"text-pattern\.js",\s*"renderer-admission\.js",\s*"ui-session\.js"\s*\)/,
+             /listOf\(\s*"dealui-session\.js",\s*"persisted-copy\.js",\s*"text-pattern\.js",\s*"renderer-admission\.js",\s*"ui-session\.js"\s*\)/,
              'the live Session does not load the shared validator');
 issue('android/src/bindings/DealSessionBindings.kt',
       /CapabilityBindings\.script\(config\.contracts\)\s*\+\s*RendererContract\.script\(context,\s*config\.target\)/, 'the live Session');
 assert.match(fs.readFileSync('android/src/bindings/CandidateChecks.kt', 'utf8'),
-             /listOf\(\s*"text-pattern\.js",\s*"renderer-admission\.js",\s*"checking-session\.js"\s*\)/,
+             /listOf\(\s*"persisted-copy\.js",\s*"text-pattern\.js",\s*"renderer-admission\.js",\s*"checking-session\.js"\s*\)/,
              'the isolated checker does not load the shared validator');
 issue('android/src/bindings/CandidateChecks.kt',
       /CapabilityBindings\.script\(config\.contracts\)\s*\+\s*RendererContract\.script\(context,\s*config\.target\)/, 'the isolated checker');

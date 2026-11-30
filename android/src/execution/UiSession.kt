@@ -46,9 +46,12 @@ internal class UiSession(private val context: Context, private val broker: Capab
     }
     /** The compiled authoritative projection; the codec envelope is the only persisted state form. */
     fun persistedState(): String? = evaluate(DealSessionBindings.checkpoint).takeUnless { it == "null" }
-    fun mount(output: File, restored: String? = null): JSONObject {
+    /** The latest authoritative record of this store, as the plain field/value record a refinement copies. */
+    fun authoritativeRecord(): String? = program.evaluateString(DealSessionBindings.authoritativeRecord).takeUnless { it == "null" }
+    /** Mount the compiled pair; a refinement mounts its replacement with the authoritative record it copied. */
+    fun mount(output: File, restored: String? = null, copied: String? = null): JSONObject {
         check(!closed && capabilitySession == null) { "UI session is closed or already mounted" }
-        val bundle = DealSessionBindings.bundle(context, config, output, restored)
+        val bundle = DealSessionBindings.bundle(context, config, output, restored, copied)
         clockIntervalMs = DealSessionBindings.clockInterval(output)
         driven = DealSessionBindings.driven(output)
         nextClockPump = 0

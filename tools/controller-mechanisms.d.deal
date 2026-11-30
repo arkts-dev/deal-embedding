@@ -10,3 +10,14 @@ export function persistStart(prepared: PreparedStart): Promise<null>;
 export function activateStart(prepared: PreparedStart): Promise<null>;
 // Abort releases only the unactivated store; it retains preparation and saved source.
 export function abortStart(prepared: PreparedStart, code: string, message: string): Promise<null>;
+
+// One accepted-source replacement of a live Session (spec v0.8 "Source edits"). The mechanism supplies the
+// live store's latest authoritative record and both pairs' compiled state roles, runs the compiled
+// refinement over an effect-suppressed replacement store and mounts only what it accepted; the compiled
+// controller admits the operation and keeps the Experience's source. A refusal names its diagnostics and
+// changes no source, store or display. `deal`/`dealui` are always the pair the Experience runs: the checked
+// replacement on acceptance, and the pair the refusal retained - never the replacement it refused. `checks`
+// is the number of candidate checks the route performed, which the caller counts as attempts whether the
+// replacement was accepted or refused.
+export class Refinement { accepted: boolean; diagnostics: string; checks: number; deal: string; dealui: string; }
+export function refine(experience: embedding.Experience, deal: string, dealui: string): Promise<Refinement>;

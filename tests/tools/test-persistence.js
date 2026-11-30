@@ -34,7 +34,7 @@ const snapshot=context=>JSON.parse(vm.runInContext('__snapshot',context));
 /** The isolated checking lane restores through the same compiled roles before it renders. */
 function checked(saved,appModule='experience.js'){
   const context=vm.createContext({sources,rendererContract:rendererContract(target)});
-  for(const file of ['android/assets/embedding/bindings/sandbox.js',path.join(dealUi,'runtime-js/checkpoint.js'),'android/assets/embedding/bindings/text-pattern.js','android/assets/embedding/bindings/renderer-admission.js','android/assets/embedding/bindings/checking-session.js'])
+  for(const file of ['android/assets/embedding/bindings/sandbox.js',path.join(dealUi,'runtime-js/checkpoint.js'),'android/assets/embedding/bindings/persisted-copy.js','android/assets/embedding/bindings/text-pattern.js','android/assets/embedding/bindings/renderer-admission.js','android/assets/embedding/bindings/checking-session.js'])
     vm.runInContext(fs.readFileSync(file,'utf8'),context);
   context.__saved=saved;
   vm.runInContext('const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function(\'require\',\'module\',\'exports\',\'process\',\'console\',source)]));'
@@ -50,12 +50,49 @@ function copiedLane(fields,directory=base){
   const pair={};
   (function walk(root){for(const name of fs.readdirSync(root)){const file=path.join(root,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))pair[path.relative(directory,file)]=fs.readFileSync(file,'utf8');}})(directory);
   const context=vm.createContext({sources:pair,rendererContract:rendererContract(JSON.parse(fs.readFileSync(path.join(directory,'admission.json'),'utf8')).target)});
-  for(const file of ['android/assets/embedding/bindings/sandbox.js',path.join(dealUi,'runtime-js/checkpoint.js'),'android/assets/embedding/bindings/text-pattern.js','android/assets/embedding/bindings/renderer-admission.js','android/assets/embedding/bindings/checking-session.js'])
+  for(const file of ['android/assets/embedding/bindings/sandbox.js',path.join(dealUi,'runtime-js/checkpoint.js'),'android/assets/embedding/bindings/persisted-copy.js','android/assets/embedding/bindings/text-pattern.js','android/assets/embedding/bindings/renderer-admission.js','android/assets/embedding/bindings/checking-session.js'])
     vm.runInContext(fs.readFileSync(file,'utf8'),context);
   vm.runInContext('const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function(\'require\',\'module\',\'exports\',\'process\',\'console\',source)]));'
     +'openChecking(factories,\'experience_entry.js\',null,\'experience.js\','+JSON.stringify(JSON.stringify(fields))+');',context);
   return JSON.parse(vm.runInContext('checkingStep("start",0,null)',context));
 }
+/** The shipped bindings of a live store and of the isolate that reads one pair's state roles. */
+const STORE_BINDINGS=['android/assets/embedding/bindings/sandbox.js',path.join(dealUi,'runtime-js/checkpoint.js'),path.join(dealUi,'runtime-js/session.js'),'android/assets/embedding/bindings/persisted-copy.js','android/assets/embedding/bindings/text-pattern.js','android/assets/embedding/bindings/renderer-admission.js','android/assets/embedding/bindings/ui-session.js'];
+const ROLE_BINDINGS=['android/assets/embedding/bindings/sandbox.js',path.join(dealUi,'runtime-js/checkpoint.js'),'android/assets/embedding/bindings/persisted-copy.js','android/assets/embedding/bindings/state-roles.js'];
+/** One composed pair's compiled modules, as an isolate loads them. */
+function pairSources(directory){
+  const pair={};
+  (function walk(root){for(const name of fs.readdirSync(root)){const file=path.join(root,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))pair[path.relative(directory,file)]=fs.readFileSync(file,'utf8');}})(directory);
+  return pair;
+}
+function pairContext(directory,bindings){
+  const pair=pairSources(directory);
+  const context=vm.createContext({sources:pair,rendererContract:rendererContract(JSON.parse(fs.readFileSync(path.join(directory,'admission.json'),'utf8')).target)});
+  for(const file of bindings)vm.runInContext(fs.readFileSync(file,'utf8'),context);
+  vm.runInContext('const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function(\'require\',\'module\',\'exports\',\'process\',\'console\',source)]));',context);
+  return context;
+}
+/** A live store of one pair: the shipped bindings and the compiled modules, no copied record. */
+function openStore(directory,appModule='experience.js'){
+  const context=pairContext(directory,STORE_BINDINGS);
+  vm.runInContext('globalThis.__mounted=mountDealUi(factories,\'experience_entry.js\',null,'+JSON.stringify(appModule)+');',context);
+  return context;
+}
+/** The replacement store an accepted refinement mounts: the same shipped bindings, the compiled pair
+ * and the copied authoritative record the live store handed over. No saved envelope is involved, so the
+ * only state the replacement can start from is the copy. */
+function refined(copied,directory=base,appModule='experience.js'){
+  const context=pairContext(directory,STORE_BINDINGS);
+  context.__copied=JSON.stringify(copied);
+  vm.runInContext('globalThis.__mounted=mountDealUi(factories,\'experience_entry.js\',null,'+JSON.stringify(appModule)+',null,null,null,null,null,null,__copied);',context);
+  return context;
+}
+/** The compiled state roles of one pair: the compiler's own owner/field identity and resolved types. */
+function stateRoles(directory=base){
+  const context=pairContext(directory,ROLE_BINDINGS);
+  return JSON.parse(vm.runInContext("dealStateRoles(factories,'experience_entry.js','experience.js')",context));
+}
+const treeText=context=>JSON.stringify(tree(context));
 const tree=context=>JSON.parse(vm.runInContext('dealUi.snapshot()',context)).tree;
 const projected=context=>vm.runInContext('persistDealUi()',context);
 const readState=context=>vm.runInContext(`if(!globalThis.__state){const loaded=dealLoad(factories,'experience_entry.js','experience.js');
@@ -273,4 +310,51 @@ rejects(()=>open(missing),/Missing/);
 const wrongType=JSON.parse(saved);
 wrongType.value[3]=wrongType.value[3].map(pair=>pair[0]==='f_calculation_value'?['f_calculation_value',['string','4']]:pair);
 rejects(()=>open(wrongType),undefined,'an incompatible authoritative type rejects the record');
+// A live refinement's copy runs between the live store and the replacement's own store, through the one
+// shipped binding. Both sides of the copy are the compiler's facts: the compiled state roles name the
+// owner/field identity and the resolved type, and the live store projects its latest authoritative record
+// under those emitted names. The composed entries pair is acyclic, so it carries a positional copy.
+const entriesPair=path.resolve(base,'../../../entries/composed-executable/js');
+const entryRoles=stateRoles(entriesPair);
+assert.ok(entryRoles.length>0,'the pair issues no compiled state roles');
+const entryLive=openStore(entriesPair);
+const entryRecord=JSON.parse(vm.runInContext('dealAuthoritativeRecord()',entryLive));
+assert.deepEqual(Object.keys(entryRecord).sort(),entryRoles.map(field=>field.key).sort(),'the copied record is the compiled authoritative projection');
+for(const field of entryRoles)assert.notEqual(entryRecord[field.key],undefined,'an authoritative field the live store held was not copied');
+// A composed pair whose compiled view iterates an authoritative list of issued records: the replacement's
+// first tree is the state the user already sees, copied through its own restore before it publishes.
+const entryCopy=refined(entryRecord,entriesPair);
+assert.ok(treeText(entryCopy).includes(entryRecord.f_parts_rows_spend[0].text),'the copied authoritative rows did not reach the replacement first tree');
+// An introduced field keeps the initializer the issued fragment declares: a copy that names nothing is the
+// replacement's own initial state, not the replaced store's.
+assert.equal(treeText(refined({},entriesPair)),treeText(openStore(entriesPair)),'a copy that names no authoritative field replaced the replacement initial state');
+// A copy the replacement does not declare, or a value that does not fit its resolved type, is a located
+// incompatibility of the replacement, never a silently dropped or coerced value.
+rejects(()=>refined({f_parts_absent:1},entriesPair),/PERSISTENCE_SCHEMA: copied state names a field the replacement does not persist: f_parts_absent/,'a copied field the replacement does not persist was admitted');
+rejects(()=>refined({f_parts_rows_spend:'not a list'},entriesPair),/PERSISTENCE_SCHEMA: copied state does not fit the replacement declaration of f_parts_rows_spend/,'a copied value the declaration does not admit was applied');
+// A live store that issues no state roles has nothing a refinement may copy.
+rejects(()=>refined({f_parts_rows_spend:[]},entriesPair,null),/PERSISTENCE_ROLES/,'a replacement without issued roles mounted a copy');
+// A declared `number | undefined` field is absence, not null. The numeric pair issues `!number` for
+// `f_calculation_blank` - `undefined`-admitting and null-rejecting - so its live record is the copy the
+// compiled refinement checks and the accepted candidate mounts. Substituting null would be refused by
+// the replacement's own declaration, which is exactly the false incompatibility this copy must avoid.
+const blankRole=stateRoles(base).find(field=>field.key==='f_calculation_blank');
+assert.ok(blankRole,'the pair issues no role for its undefined-valued field');
+assert.equal(blankRole.type,'!number','the undefined-valued field is not declared !number');
+const numericLive=openStore(base);
+const numericRecord=JSON.parse(vm.runInContext('dealAuthoritativeRecord()',numericLive));
+const numericView=copiedLane(numericRecord);
+assert.equal(numericView.ok,true,'the checking isolate refused an authoritative undefined value: '+numericView.diagnostics);
+const numericCopy=refined(numericRecord);
+readState(numericCopy);
+assert.equal(vm.runInContext('JSON.stringify({own:Object.hasOwn(__state,"f_calculation_blank"),type:typeof __state.f_calculation_blank})',numericCopy),'{"own":true,"type":"undefined"}','a copied authoritative absence was substituted');
+// A declaration that does not admit absence is refused instead of given the other nil: `?T` admits null
+// only, so a copied undefined there is a located incompatibility, never a silently different value.
+const absentUnderNullable=copiedLane({f_calculation_head:{$deal:'undefined'}});
+assert.equal(absentUnderNullable.ok,false,'absence under a null-only declaration was admitted');
+assert.ok(absentUnderNullable.diagnostics.includes('PERSISTENCE_SCHEMA: copied state does not fit the replacement declaration of f_calculation_head'),absentUnderNullable.diagnostics);
+assert.ok(absentUnderNullable.diagnostics.includes('undefined is not a ?'),absentUnderNullable.diagnostics);
+// An aliased or cyclic authoritative value has no positional copy. It is a located refusal, and the live
+// Session and its data stay exactly as they were.
+rejects(()=>vm.runInContext('dealAuthoritativeRecord()',live),/AUTHORITATIVE_RECORD: an authoritative value is an aliased or cyclic graph/,'a cyclic authoritative value was flattened into a copy');
 console.log('persistence: authoritative projection, cold restore before mount, recomputed derived values, graph identity, the copied refinement record in the candidate view and fail-closed records passed');
