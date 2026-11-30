@@ -22,7 +22,7 @@ internal object DealSessionBindings {
         if ((parts.optJSONObject("expiry")?.optJSONArray("deadlines")?.length() ?: 0) > 0) names.add("expiry")
         return names
     }
-    fun bundle(context: Context, config: RuntimeConfig, output: File, restored: String?): String {
+    fun bundle(context: Context, config: RuntimeConfig, output: File, restored: String?, copied: String? = null): String {
         val manifest = JSONObject(File(output,"admission.json").readText())
         require(CompileInput.target(config.target) != null && manifest.optString("target") == config.target) {
             "ADMISSION_TARGET: compiled target differs from host configuration"
@@ -47,16 +47,39 @@ internal object DealSessionBindings {
         val probeLimits = JSONObject().put("bytes", config.execution.probeBytes).put("depth", config.execution.probeDepth)
             .put("characters", config.execution.probeCharacters).put("paths", config.execution.probePaths)
             .put("timeoutMs", config.execution.probeTimeoutMs)
+        // The compiled app module owns the pair's issued roles, so a mount always names it: the store
+        // issues its own authoritative record and restores its own copy whatever the host decides about
+        // saved state. `retainState` is that decision - whether saved bytes are read, written and
+        // reclaimed - never whether the pair's state roles exist.
         return "globalThis.dealProbeLimits = $probeLimits;" + SandboxBundle.build(
-            context, listOf("dealui-session.js", "text-pattern.js", "renderer-admission.js", "ui-session.js"),
+            context, listOf("dealui-session.js", "persisted-copy.js", "text-pattern.js", "renderer-admission.js", "ui-session.js"),
             CapabilityBindings.script(config.contracts) + RendererContract.script(context, config.target),
-            "mountDealUi(factories,\"$ENTRY_NAME.js\",${record(restored)},${appModule(config)?.let { JSONObject.quote(it) } ?: "null"},null,$drivers,$readings,$triggerRoutes,$activationRoutes,$expiryRoute)", output = output)
+            "mountDealUi(factories,\"$ENTRY_NAME.js\",${record(restored)},${JSONObject.quote(appModule(config))},null,$drivers,$readings,$triggerRoutes,$activationRoutes,$expiryRoute,${copied?.let { JSONObject.quote(it) } ?: "null"})", output = output)
     }
-    /** The compiled app module owns the issued persistence roles; only retaining hosts name it. */
-    fun appModule(config: RuntimeConfig): String? = if (config.retainState) "${config.sourceName}.js" else null
+    /**
+     * The compiled state roles of one accepted pair: the class its persistence role declares and that
+     * class's per-field resolved types, in the form the refinement copy reads. Both sides of a live
+     * refinement are read from the compiler's own facts, never from a field table a caller supplies.
+     */
+    fun stateRoles(context: Context, config: RuntimeConfig, engine: androidx.javascriptengine.JavaScriptSandbox, output: File): String {
+        val program = SandboxProgram(engine, 256 * 1024, config.execution)
+        return try {
+            program.evaluateString(SandboxBundle.build(context, listOf("dealui-session.js", "persisted-copy.js", "state-roles.js"), "",
+                "dealStateRoles(factories,\"$ENTRY_NAME.js\",${JSONObject.quote(appModule(config))})", output = output))
+        } finally { program.close() }
+    }
+    /**
+     * The compiled app module of this pair: it owns the issued persistence roles - the authoritative
+     * projection, its restore and the state class they declare. A live Session always names it, because
+     * a refinement copies the store's own latest authoritative record and both pairs' compiled roles
+     * for an Experience of any host; the retention decision is a separate host configuration.
+     */
+    fun appModule(config: RuntimeConfig): String = "${config.sourceName}.js"
     /** Saved bytes stay data: pass them as a quoted literal parsed inside the isolate. */
     fun record(saved: String?): String = saved?.let { "dealPersisted(${JSONObject.quote(it)})" } ?: "null"
     const val checkpoint = "persistDealUi()"
+    /** The compiled authoritative projection as the plain record a live refinement copies. */
+    const val authoritativeRecord = "dealAuthoritativeRecord()"
     const val snapshot = "dealUi.snapshot()"
     const val requests = "dealCapabilities.take()"
     /** The probe lane of the same isolate: the public-probe mechanism, not a provider call. */

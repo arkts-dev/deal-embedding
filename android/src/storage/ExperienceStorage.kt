@@ -7,9 +7,16 @@ internal class ExperienceStorage(private val context: Context, name: String) {
     private val prefs = context.getSharedPreferences(name, 0)
     fun distribution(): File = File(context.filesDir.canonicalFile, "distribution").also { copyAsset("distribution", it) }
     fun saveWorkspace(id: String, title: String, source: ExperienceSource, origin: WorkspaceOrigin, attempts: Int, target: String, record: SavedRecord) {
-        check(prefs.edit().putString("workspace.$id.title", title).putString("workspace.$id.deal", encode(source.deal)).putString("workspace.$id.dealui", encode(source.ui))
+        saveWorkspace(id, title, source, origin, attempts, target, record, null)
+    }
+    /** One commit replaces the saved pair and the state it persisted, so a refinement's source and the
+     *  authoritative state that mounted with it become visible together or not at all. */
+    fun saveWorkspace(id: String, title: String, source: ExperienceSource, origin: WorkspaceOrigin, attempts: Int, target: String, record: SavedRecord, state: String?) {
+        val editor = prefs.edit().putString("workspace.$id.title", title).putString("workspace.$id.deal", encode(source.deal)).putString("workspace.$id.dealui", encode(source.ui))
             .putString("workspace.$id.sourceEncoding", "base64").putString("workspace.$id.origin", origin.name).putInt("workspace.$id.attempts", attempts).putString("workspace.$id.target", target)
-            .putString("workspace.$id.record", record.encode()).commit()) { "Cannot persist workspace" }
+            .putString("workspace.$id.record", record.encode())
+        if (state != null) editor.putString("workspace.$id.state", state).putString("workspace.$id.stateSource", digest(source))
+        check(editor.commit()) { "Cannot persist workspace" }
     }
     /** The original request and the compiled identity beside the saved pair; absent for a record an
      *  earlier build wrote, which therefore states no compatibility instead of being assumed compatible. */

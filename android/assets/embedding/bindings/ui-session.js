@@ -3,7 +3,7 @@
 // the persisted record is the compiled authoritative projection only. Restore runs the codec's
 // digest/tag checks, the compiled nominal allocation and the compiled recompute before Deal UI
 // publishes the first tree. No inference, provider call or effect runs for restore.
-globalThis.mountDealUi = function(factories, entryId, persistedState = null, appModule = null, prepare = null, clockDrivers = null, readingCarriers = null, triggerRoutesIn = null, activationRoutesIn = null, expiryRouteIn = null) {
+globalThis.mountDealUi = function(factories, entryId, persistedState = null, appModule = null, prepare = null, clockDrivers = null, readingCarriers = null, triggerRoutesIn = null, activationRoutesIn = null, expiryRouteIn = null, copiedState = null) {
   const {entry, rt, checkpointSchema, app} = dealLoad(factories, entryId, appModule);
   const scheduleEffect = (invoke, complete, fail, exited) => {
     // Start immediately after commit; synchronous throws follow the same exit accounting. The host
@@ -19,13 +19,24 @@ globalThis.mountDealUi = function(factories, entryId, persistedState = null, app
     return exported.$f;
   };
   const codec = createDealUiCheckpoint(rt, checkpointSchema, entry.bridgeSchemaDigest.$f());
-  // A retaining host declares that this Experience's state must survive. The compiled app module
-  // then owns the issued role facts: without them no authoritative record can be written or read,
-  // so admission fails closed instead of faulting after a committed action.
+  // The compiled app module owns the issued role facts, and every Session names it: a live refinement
+  // copies this store's latest authoritative record and both pairs' compiled state roles whatever the
+  // host decides about saved state. A pair that issues none fails admission closed instead of faulting
+  // after a committed action.
   if (appModule !== null) { role('bridgeRestoredState'); role('bridgePersistedState'); }
   let state = null;
   // A saved record without issued roles is an incompatibility: reject it, keep the saved bytes.
   if (persistedState !== null) state = role('bridgeRestoredState')(codec.decode(persistedState, 'record'));
+  else if (copiedState !== null) {
+    // An accepted refinement mounts the replacement store with the authoritative record it copied from
+    // the replaced store, overlaid on the replacement's own initial projection: an introduced field
+    // keeps its compiled initializer and the first tree is the state the user already sees. The copy is
+    // the same one the checking isolate validated the candidate with, so the tree that passed is the
+    // tree that mounts.
+    const declaredName = globalThis.dealDeclaredState(app, checkpointSchema);
+    state = globalThis.dealCopiedProjection(rt, app, entry.bridgeInitialState.$f(), copiedState, codec,
+      checkpointSchema.classes, entry.bridgeSchemaDigest.$f(), declaredName === null ? null : checkpointSchema.classes[declaredName]);
+  }
   else if (prepare !== null) state = prepare(entry.bridgeInitialState.$f(), rt, entry);
   // Mount input only: Deal UI decodes this typed state before it publishes any tree.
   // Private clock driver. The host supplies paired adapter readings; this mechanism resolves the
@@ -93,6 +104,54 @@ globalThis.mountDealUi = function(factories, entryId, persistedState = null, app
     if (readingIds.length > 0 && pressEvents.includes(actionEvents()[slot])) publishReading();
     return session.dispatch(slot, payload);
   }});
+  // The latest authoritative state of this live store as the record the refinement copy reads: the
+  // compiled projection's own emitted field names and values, with no derived value, no envelope and no
+  // runtime resource. A host that issues no state roles has no authoritative record to copy, so the
+  // refinement fails closed instead of inventing one.
+  // Absence, a nonfinite number and a signed zero are tagged because JSON cannot carry them, and a stored
+  // object that owns the tag key is escaped, so a value is never read as an encoding. Every other value
+  // is its own encoding; the replacement rebuilds each value under its own compiled declaration.
+  // A JSON record cannot carry a graph: an aliased or cyclic authoritative value has no positional copy,
+  // and silently dropping or unrolling it would copy something the user never held. It is a located
+  // refusal instead, and the live Session and its data are retained.
+  const plainValue = (value, seen) => {
+    if (value === undefined) return {$deal: 'undefined'};
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+    if (typeof value === 'number') {
+      if (Number.isNaN(value)) return {$deal: 'nan'};
+      if (value === Infinity) return {$deal: 'positiveInfinity'};
+      if (value === -Infinity) return {$deal: 'negativeInfinity'};
+      if (Object.is(value, -0)) return {$deal: 'negativeZero'};
+      return value;
+    }
+    if (seen.has(value)) throw Error('AUTHORITATIVE_RECORD: an authoritative value is an aliased or cyclic graph, not a record');
+    seen.add(value);
+    if (Array.isArray(value)) { const items = []; for (const item of value) items[items.length] = plainValue(item, seen); return items; }
+    const members = [];
+    if (value instanceof Map) {
+      for (const key of rt.objectKeys(value)) members[members.length] = [String(key), plainValue(value.get(key), seen)];
+    } else {
+      const plan = Object.hasOwn(checkpointSchema.classes, value.$classname) ? checkpointSchema.classes[value.$classname] : null;
+      if (plan === null) throw Error('AUTHORITATIVE_RECORD: unsupported authoritative value');
+      for (const field of plan) if (Object.hasOwn(value, field.name)) members[members.length] = [field.name, plainValue(value[field.name], seen)];
+    }
+    // A stored object that owns the tag key is escaped so the tag namespace never collides with it.
+    for (const pair of members) if (pair[0] === '$deal') return {$deal: 'record', fields: members};
+    const record = Object.create(null);
+    for (const pair of members) record[pair[0]] = pair[1];
+    return record;
+  };
+  globalThis.dealAuthoritativeRecord = function() {
+    if (app === null || app === undefined) return null;
+    const envelope = globalThis.persistDealUi();
+    if (envelope === null) return null;
+    const projection = codec.decode(JSON.parse(envelope), 'record');
+    // One identity set for the whole record: a value shared by two fields is an alias the positional copy
+    // cannot carry, so it is the same located refusal as a cycle.
+    const seen = new Set(), record = Object.create(null);
+    for (const key of rt.objectKeys(projection)) record[String(key)] = plainValue(projection.get(key), seen);
+    return JSON.stringify(record);
+  };
   let projectedFrom = null, projectedValue = null;
   globalThis.persistDealUi = function() {
     // Deal UI refuses a checkpoint while an effect is in flight: a pending invocation is never saved.

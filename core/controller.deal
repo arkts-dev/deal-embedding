@@ -34,6 +34,7 @@ export class Controller {
   release: (id: string) => embedding.Experience;
   beginRun: (id: string) => RunAdmission;
   run: (id: string) => Promise<embedding.Session>;
+  refine: (id: string, deal: string, dealui: string) => Promise<embedding.Experience>;
   session: (id: string) => null;
   beginWait: (id: string) => null;
   endWait: (id: string) => null;
@@ -212,6 +213,25 @@ export function create(seed: string, initialContracts: embedding.CapabilityContr
         if (store !== null) { await mechanism.abortStart(store,error.name,error.message); }
         throw error;
       }
+    },
+    // The accepted-source replacement of an existing live Experience (spec v0.8 "Source edits" / "Live
+    // refinement"): admitted here, on the serialized Session lane, for the Session this Experience owns.
+    // The mechanism prepares and swaps the replacement; this admission owns the Experience's accepted
+    // source, so a refusal changes no source and an acceptance records the pair the Session now runs.
+    refine:async function(id: string, deal: string, dealui: string): Promise<embedding.Experience> {
+      active();
+      let entry: ExperienceEntry = experience(id);
+      require(entry.session !== "","INVALID_ARGUMENT","Experience has no live Session");
+      let held: SessionEntry = session(entry.session);
+      require(held.live,"INVALID_ARGUMENT","Experience has no live Session");
+      let refined: mechanism.Refinement = await mechanism.refine(entry.metadata,deal,dealui);
+      active();
+      // Experience.attempts counts candidate checks including failures: a refinement that checked a
+      // candidate counts whether it accepted or refused, so the count is taken before the refusal.
+      entry.metadata.attempts = entry.metadata.attempts + refined.checks;
+      require(refined.accepted,"REFINEMENT_REFUSED",refined.diagnostics);
+      entry.source = {deal:refined.deal,dealui:refined.dealui};
+      return entry.metadata;
     },
     session:function(id: string): null { active(); session(id); return null; },
     beginWait:function(id: string): null {

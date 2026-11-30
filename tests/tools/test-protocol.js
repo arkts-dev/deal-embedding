@@ -36,6 +36,26 @@ async function call(name,args,handler){
  }
  throw Error('Protocol did not settle');
 }
+// The refinement bridge entry is a host mechanism, not a public export, so it is driven the way the
+// adapter drives every other controller call: start it on the pump, serve its native mechanisms, and read
+// the settled result the compiled admission produced.
+async function refineCall(id,deal,dealui,handler){
+ const key=String(++sequence);context.key=key;context.refinement=[id,deal,dealui];
+ vm.runInContext('publicProtocol.refine(key,...refinement)',context);
+ for(let turn=0;turn<1000;turn++){
+  await new Promise(resolve=>setImmediate(resolve));
+  const requests=JSON.parse(vm.runInContext('dealCapabilities.take()',context));
+  for(const request of requests){
+   assert(handler,'Unexpected native invocation: '+request.function);
+   try{context.reply={id:request.id,ok:true,value:handler(request)};}
+   catch(error){context.reply={id:request.id,ok:false,error:{code:error.code||'HOST_FAILED',message:error.message}};}
+   vm.runInContext('dealCapabilities.deliver([reply])',context);
+  }
+  const result=JSON.parse(vm.runInContext(`JSON.stringify(protocolPlain(publicResults.get(${JSON.stringify(key)})))`,context));
+  if(result.done){if(result.error)throw result.error;return result.value;}
+ }
+ throw Error('Refinement did not settle');
+}
 (async()=>{
  const scalar={kind:'number',fields:[],element:null,maximum:128,minimumNumber:-Number.MAX_VALUE,maximumNumber:Number.MAX_VALUE};
  const contract={module:'host/probe',description:'Probe',version:1,functions:[{name:'read',description:'Read on demand',parameters:[],result:scalar}]};
@@ -347,6 +367,47 @@ async function call(name,args,handler){
  // A wait that settles after shutdown must release its slot only: the settle path may not re-enter
  // controller policy (that would replace the transport code with STOPPED). The no-resurrection
  // invariant is asserted structurally in tests/tools/test-admission-policy.py.
+ // The accepted-source replacement of a live Session (spec v0.8 "Source edits" / "Live refinement"). The
+ // compiled controller admits it on the serialized Session lane: the Experience's accepted source moves
+ // only when the compiled refinement accepted, and the Experience and Session identities are retained so
+ // no new store, lost authorization or replayed effect follows from a refined source.
+ const refinableSource={deal:'deal-source',dealui:'view-source'};
+ await call('load',['Refinable',refinableSource.deal,refinableSource.dealui],()=>({experience:{id:'refinable',title:'Refinable',origin:'supplied',attempts:0},source:refinableSource}));
+ await assert.rejects(refineCall('refinable','deal-2','view-2',()=>{throw Error('a refinement without a live Session reaches no mechanism');}),error=>error.code==='INVALID_ARGUMENT','only a live Session is refined');
+ const refinableSession=await call('run',['refinable'],request=>request.function==='prepareStart'?{id:'refinable-store',session:request.args[1],trace:'refinable-trace'}:null);
+ const refinementSteps=[];const replacement={deal:'deal-next',dealui:'view-next'};
+ const refined=await refineCall('refinable',replacement.deal,replacement.dealui,request=>{
+  assert.equal(request.function,'refine','the admission reaches the refinement mechanism');
+  assert.equal(request.args[0].id,'refinable','the replacement names the Experience whose Session it refines');
+  assert.deepEqual(request.args.slice(1),[replacement.deal,replacement.dealui]);
+  refinementSteps.push(request.function);
+  return {accepted:true,diagnostics:'',checks:1,deal:replacement.deal,dealui:replacement.dealui};
+ });
+ assert.equal(refined.id,'refinable','an accepted refinement retains the Experience identity');
+ assert.equal(refined.attempts,1,'the accepted refinement did not count its candidate check');
+ assert.deepEqual(await call('source',['refinable']),replacement,'the accepted refinement records the pair the Session now runs');
+ assert.equal((await call('run',['refinable'],()=>{throw Error('a refined Session is reused without a new store');})).id,refinableSession.id,'the Session identity is retained');
+ // A refusal — an incompatible retained field or a replacement view the check refused — retains the old
+ // Session, its data and the accepted source, and reports the located reason.
+ await assert.rejects(refineCall('refinable','deal-refused','view-refused',()=>{throw Object.assign(Error('Incompatible retained field ledger.total: number -> string'),{code:'REFINEMENT_REFUSED'});}),error=>error.code==='REFINEMENT_REFUSED'&&error.message.includes('Incompatible retained field'),'a refused refinement reports its located reason');
+ // A mechanism that answers with a refusal instead of raising one is still a refusal: the admission never
+ // records a source the refinement did not accept. The answered verdict is the declared Refinement in full,
+ // as the mechanism returns it - a refusal names the pair the Experience still runs, never the replacement
+ // it refused, and carries the candidate check it performed.
+ await assert.rejects(refineCall('refinable','deal-refused','view-refused',()=>({accepted:false,diagnostics:'CHECK_EXECUTION: the replacement view traps',checks:1,deal:replacement.deal,dealui:replacement.dealui})),error=>error.code==='REFINEMENT_REFUSED'&&error.message.includes('CHECK_EXECUTION'),'an answered refusal is still a refusal');
+ assert.deepEqual(await call('source',['refinable']),replacement,'a refused refinement changes no accepted source');
+ assert.equal((await call('run',['refinable'],()=>{throw Error('a refused refinement leaves the Session live');})).id,refinableSession.id,'a refused refinement retains the old Session');
+ // A refused check is still a candidate check: the Experience's attempts keeps counting it, so the next
+ // accepted refinement reports the acceptance plus the count the refusal added.
+ const recounted=await refineCall('refinable','deal-final','view-final',request=>{
+  assert.equal(request.function,'refine');
+  refinementSteps.push(request.function);
+  return {accepted:true,diagnostics:'',checks:1,deal:'deal-final',dealui:'view-final'};
+ });
+ assert.equal(recounted.attempts,3,'a refused candidate check was not counted as an attempt');
+ assert.deepEqual(await call('source',['refinable']),{deal:'deal-final',dealui:'view-final'},'the final accepted refinement records its pair');
+ assert.deepEqual(refinementSteps,['refine','refine'],'each accepted replacement prepares exactly one store');
+ await call('close',[refinableSession.id],request=>{assert.equal(request.function,'close');return null;});
  await call('load',['Final',source.deal,source.dealui],()=>({experience:{id:'final',title:'Final',origin:'supplied',attempts:0},source}));
  const finalSession=await call('run',['final'],request=>request.function==='prepareStart'?{id:'final-prepared',session:request.args[1],trace:'final-trace'}:null);
  await call('next',[finalSession.id,''],request=>{assert.equal(request.function,'next');return {snapshot:{tree,version:1,fault:''},cursor:'final-cursor'};});

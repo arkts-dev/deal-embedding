@@ -132,4 +132,76 @@ internal class ExperienceGenerator(private val context: Context, private val con
             cleanup?.let{error->accepted?.let{clean{it.close()}};if(failure!=null)failure!!.addSuppressed(error)else throw error}
         }
     }
+
+    /**
+     * Run the compiled accepted-source-replacement route for one live Session: the accepted pair the
+     * Session runs, the replacement pair the host supplied, the latest authoritative record of the live
+     * store and both pairs' compiled state roles. Only the compiled route's acceptance yields the checked
+     * replacement's own staged artifact, which the caller mounts and then disposes the replaced store
+     * for; every refusal returns no artifact and the live store stays untouched. Inference, questions,
+     * lookup and fragment syntax are absent: a refinement replays no external work.
+     */
+    fun refine(target:String,accepted:ExperienceSource,replacement:ExperienceSource,metadata:String,before:String,after:String,record:String,log:EmbeddingLog):RefinementOutcome {
+        val checked=CandidateChecks(context,config,engine,log)
+        val program=SandboxProgram(engine,512*1024,config.execution)
+        var failure:Throwable?=null;var acceptedOutcome:RefinementOutcome?=null
+        fun deliver(request:JSONObject,value:Any)=program.evaluate("dealCapabilities.deliver(${JSONArray().put(JSONObject().put("id",request.getInt("id")).put("ok",true).put("value",value))})")
+        fun reject(request:JSONObject,code:String,message:String)=program.evaluate("dealCapabilities.deliver(${JSONArray().put(JSONObject().put("id",request.getInt("id")).put("ok",false).put("error",JSONObject().put("code",code).put("message",message)))})")
+        val input=JSONObject().put("target",target).put("accepted",accepted.deal).put("acceptedUi",accepted.ui)
+            .put("deal",replacement.deal).put("dealui",replacement.ui).put("metadata",metadata)
+            .put("before",before).put("after",after).put("record",record)
+        try {
+            val bundle=log.stage("refinement-bundle"){SandboxBundle.build(context,listOf("generation-contracts.js","protocol-contracts.js","protocol-host.js","generation-session.js"),"","runRefinement(factories, $input)",assetRoot=config.generationAssets)}
+            log.stage("refinement-initialize"){program.evaluate(bundle)}
+            while(true) {
+                val snapshot=JSONObject(program.evaluateString("refinementSnapshot()"))
+                if(snapshot.getBoolean("done")) {
+                    snapshot.optJSONObject("error")?.let{throw ProtocolFailure(it.getString("code"),it.getString("message"))}
+                    val result=snapshot.getJSONObject("result")
+                    val checks=result.getInt("checks")
+                    val identity=result.getString("candidateId")
+                    // The compiled edit result declares its located reason in `reason`; `diagnostics` is the
+                    // mechanism's own name for it, so the refusal carries the route's own reason.
+                    if(!result.getBoolean("accepted"))return RefinementOutcome(false,result.getString("reason"),checks,"",null,null)
+                    val taken=checked.take(identity)
+                    // The compiled copy, not the replaced store's raw record: a removed field is gone and an
+                    // introduced one keeps its initializer, so the mounted replacement holds exactly the
+                    // state the compiled refinement decided and the checked candidate was validated with.
+                    return RefinementOutcome(true,"",checks,result.getString("record"),taken.first,taken.second).also{acceptedOutcome=it}
+                }
+                val requests=JSONArray(program.evaluateString("dealCapabilities.take()"))
+                for(i in 0 until requests.length()) {
+                    val request=requests.getJSONObject(i);val args=request.getJSONArray("args");val function=request.getString("function")
+                    val value:Any=when(request.getString("module")) {
+                        "embedding/construction-identity"->{check(function=="issue");UUID.randomUUID().toString()}
+                        "embedding/policy-data"->when(function) {
+                            "sha256"->MessageDigest.getInstance("SHA-256").digest(args.getString(0).toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
+                            else->error("Unissued refinement data mechanism: $function")
+                        }
+                        "embedding/checker"->when(function) {
+                            "discard"->{checked.discard(args.getString(0));JSONObject.NULL}
+                            "finish"->{checked.finish(args.getString(0));JSONObject.NULL}
+                            "step"->checked.step(args.getString(0),args.getString(1),args.getInt(2),args.getString(3))
+                            "compile"->checked.compile(ExperienceSource(args.getString(0),args.getString(1)),args.getString(2),args.getBoolean(3),if(args.length()>4)args.getString(4) else "")
+                            else->error("Unissued checking mechanism")
+                        }
+                        else->error("Unissued refinement mechanism: ${request.getString("module")}/$function")
+                    }
+                    deliver(request,value)
+                }
+                if(requests.length()==0)Thread.sleep(10)
+            }
+        }catch(error:Throwable){failure=error;throw error}
+        finally{
+            var cleanup:Throwable?=null
+            fun clean(block:()->Unit){try{block()}catch(error:Throwable){if(cleanup==null)cleanup=error else cleanup!!.addSuppressed(error)}}
+            clean{program.close()}
+            clean{checked.close()}
+            cleanup?.let{error->if(failure!=null)failure!!.addSuppressed(error)else throw error}
+        }
+    }
 }
+
+/** One accepted-source-replacement verdict: the checked replacement's staged pair and artifact when the
+ * compiled refinement accepted, and its diagnostics with the candidate checks it performed otherwise. */
+internal class RefinementOutcome(val accepted:Boolean,val diagnostics:String,val checks:Int,val record:String,val source:ExperienceSource?,val output:File?)

@@ -83,6 +83,10 @@ gate_sequence_composed() {
     # The persistence replay reads the last numeric pair the composer emitted, from the pair's own tree,
     # plus the entries pair whose compiled view iterates an authoritative list the copy can observe.
     node tests/tools/test-persistence.js build/v08-cutover/composer-pairs/numeric/composed-executable/js
+    # The accepted-source replacement over one real composed pair: the live store's own compiled state
+    # roles (the compiler's nominal owner identity) and its latest authoritative record are the packaged
+    # entry's inputs, so the pair is accepted and the copied record is the authoritative state it held.
+    node tests/tools/test-refinement-live.js build/v08-cutover/composer-pairs/numeric/composed-executable/js
     node tests/tools/test-assistance.js
     node tests/tools/test-assistance-lifecycle.js
     python3 tests/tools/test-generation-gateway.py
@@ -91,6 +95,10 @@ gate_sequence_generation() {
     # The generation cutover owns `composed-executable` and `emitted`, and emits the pairs the
     # emitted-runtime and provider items drive, so those follow it in this sequence alone.
     node tests/tools/test-generation-cutover.js
+    # The packaged accepted-source-replacement entry over the real generation bundle: a refusing compiled
+    # route reports its located reason and the candidate checks it performed, which is the verdict the
+    # native refinement mechanism reads.
+    node tests/tools/test-refinement-entry.js
     node tests/tools/test-persistence-provider.js build/v08-cutover/emitted/scalar-read/js
     # Runtime text generation through the packaged Session: the live Session authority, the reuse edge, one
     # call per press, the rolling cap, an authoritative-only record and the owner-scope cache and counter

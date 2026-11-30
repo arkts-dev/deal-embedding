@@ -127,6 +127,21 @@ class ProtocolController(private val context:Context, private val embedding:Embe
         return result.opt("value") ?: JSONObject.NULL
     }
     @Synchronized internal fun frameVisibility(session:Session,visible:Boolean) { embedding.frameVisibility(session,visible) }
+    /**
+     * The accepted-source replacement of a live Session: a host mechanism, never a public export. The
+     * compiled controller admits it on the serialized Session lane; this adapter only starts it on the
+     * protocol pump and hands the Experience back once the compiled admission settled.
+     */
+    fun refine(experience:Experience,source:Source):Experience {
+        val key=startRefinement(experience.id,source.deal,source.dealui)
+        val value=await(key) as JSONObject
+        return Experience(value.getString("id"),value.getString("title"),value.getString("origin"),value.getInt("attempts"))
+    }
+    @Synchronized private fun startRefinement(id:String,deal:String,dealui:String):String {
+        check(!ended);val key=(++sequence).toString()
+        program.evaluate("publicProtocol.refine(${JSONObject.quote(key)},${JSONObject.quote(id)},${JSONObject.quote(deal)},${JSONObject.quote(dealui)})")
+        futures[key]=CompletableFuture();return key
+    }
     @Synchronized fun capturing():Boolean=embedding.capturesContent()
     fun update(session:Session,cursor:String=""):SessionUpdate=(call("next",JSONArray().put(session.id).put(cursor),Long.MAX_VALUE) as JSONObject).let{SessionUpdate(UiSnapshot.parse(it.getJSONObject("snapshot")),it.getString("cursor"))}
     private fun control(name:String,args:JSONArray){when(name){
@@ -141,6 +156,7 @@ class ProtocolController(private val context:Context, private val embedding:Embe
         "prepareStart"->embedding.prepareStart(ref(args.getJSONObject(0)),args.getString(1))
         "persistStart"->{embedding.persistStart(args.getJSONObject(0).getString("id"));JSONObject.NULL}
         "activateStart"->{embedding.activateStart(args.getJSONObject(0).getString("id"));JSONObject.NULL}
+        "refine"->embedding.refine(ref(args.getJSONObject(0)),args.getString(1),args.getString(2))
         "abortStart"->{
             val primary=ProtocolFailure(args.getString(1),args.getString(2))
             try{embedding.abortStart(args.getJSONObject(0).getString("id"))}catch(cleanup:Throwable){primary.addSuppressed(cleanup);throw primary}

@@ -425,5 +425,173 @@ class HostTargetConfigurationTest(unittest.TestCase):
         self.assertEqual(unnamed, [], 'every in-repo host call site must name its presentation target')
 
 
+class LiveRefinementTest(unittest.TestCase):
+    """A live refinement is admitted and executed in the shipped product, not only in a fixture.
+
+    The compiled refinement route decides the copy, the compatibility rejection and the candidate check;
+    what this seam guarantees is that a production caller reaches it. The operation is the owning
+    controller's serialized Session lane - the bridge entry drives compiled `controller.deal`, which calls
+    the one mechanism - and it is a host mechanism rather than a public export, so the published
+    declaration surface is unchanged. The replaced store is disposed only after the replacement mounted,
+    and a refusal reclaims its staging and keeps the live Session, its source and its data.
+    """
+
+    def test_the_controller_lane_admits_a_source_replacement_for_a_live_session(self):
+        controller = CONTROLLER.read_text()
+        start = controller.index('    refine:async function')
+        refine = body(controller, start, 'refine:async function')
+        self.assertIn('require(entry.session !== ""', refine, "a refinement needs the Experience's live Session")
+        self.assertIn('require(held.live', refine)
+        self.assertIn('mechanism.refine(entry.metadata,deal,dealui)', refine,
+                      'the compiled controller invokes the refinement mechanism')
+        self.assertIn('require(refined.accepted,"REFINEMENT_REFUSED",refined.diagnostics)', refine)
+        self.assertIn('entry.source = {deal:refined.deal,dealui:refined.dealui}', refine,
+                      'the accepted pair replaces the Experience source')
+        # Experience.attempts counts candidate checks including failures: the check a refinement performed
+        # is counted before either verdict, so a refused candidate is not silently uncounted.
+        self.assertIn('entry.metadata.attempts = entry.metadata.attempts + refined.checks', refine, 'a refused candidate check is counted as an attempt')
+        self.assertLess(refine.index('entry.metadata.attempts = entry.metadata.attempts + refined.checks'),
+                        refine.index('require(refined.accepted,'),
+                        'the attempt is counted before the refusal is raised')
+
+    def test_the_bridge_entry_is_a_host_mechanism_not_a_public_export(self):
+        for declaration in ('api/embedding.d.deal', 'core/host/embedding.d.deal'):
+            text = (ROOT / declaration).read_text()
+            self.assertNotIn('refine', text, declaration + ' must keep the published surface unchanged')
+        bridge = (ROOT / 'android/assets/embedding/bindings/public-protocol.js').read_text()
+        self.assertIn("policy('refine',id,deal,dealui)", bridge)
+        self.assertIn('globalThis.publicResults.set(key,{done:true,value:value})', bridge)
+        protocol = (ROOT / 'android/src/bindings/ProtocolController.kt').read_text()
+        self.assertIn('publicProtocol.refine(', protocol)
+        adapter = (ROOT / 'android/src/bindings/ApplicationProtocol.kt').read_text()
+        self.assertIn('fun refine(experience:Experience,source:Source)=controller.refine(experience,source)', adapter)
+
+    def test_the_replacement_store_swaps_atomically_and_the_replaced_one_is_disposed(self):
+        runtime = (ROOT / 'android/src/ExperienceRuntime.kt').read_text()
+        commit = runtime[runtime.index('internal fun refineCommit'):]
+        commit = commit[:commit.index('internal fun refineAbort')]
+        mounted = commit.index('replacement.mount(prepared.output,null,prepared.record)')
+        saved = commit.index('storage.saveWorkspace(prepared.id')
+        swapped = commit.index('workspaces[prepared.id]=refined')
+        disposed = commit.index('live.session.close()')
+        self.assertLess(mounted, saved, 'the replacement mounts before its saved record is written')
+        self.assertLess(saved, swapped, 'the saved record is committed before the store swap')
+        self.assertLess(swapped, disposed, 'the replaced store is disposed only after the swap')
+        self.assertIn('AUTHORITATIVE_RECORD',
+                      (ROOT / 'android/assets/embedding/bindings/ui-session.js').read_text())
+        # A refusal never reaches a mount: it returns its located verdict with the check it performed and
+        # leaves the live store untouched, so the compiled controller can count the attempt and raise it.
+        prepare = runtime[runtime.index('internal fun refinePrepare'):]
+        prepare = prepare[:prepare.index('internal fun refineCommit')]
+        refusal = runtime[runtime.index('private fun refusedRefinement'):]
+        refusal = refusal[:refusal.index('internal fun refineCommit')]
+        self.assertIn('RefinementPreparation(null', refusal, 'a refused replacement returns its verdict')
+        self.assertIn('.put("checks",checks)', refusal, 'a refusal carries the check it performed')
+        # The answered verdict is the declared Refinement in full, so the compiled controller reads a
+        # refusal instead of failing its transport: a refusal names the pair the Experience still runs and
+        # never the replacement it refused, and an acceptance names the checked replacement pair.
+        self.assertIn('.put("deal",live.source.deal).put("dealui",live.source.ui)', refusal, 'a refusal must name the pair the Experience still runs')
+        self.assertIn('.put("deal",checkedSource.deal).put("dealui",checkedSource.ui)', prepare,
+                      'an accepted verdict must name the checked replacement pair')
+        self.assertIn('return preparation.verdict', EMBEDDING.read_text(),
+                      'the adapter answers the mechanism verdict unchanged')
+        # The compiled edit result declares its located reason in `reason`; the generator maps it to the
+        # mechanism's `diagnostics` field instead of reading a key the compiled record never sets.
+        generator = GENERATOR.read_text()
+        refine = generator[generator.index('fun refine(target:String'):]
+        self.assertIn('result.getString("reason")', refine, 'the refusal diagnostics must come from the compiled reason')
+        self.assertNotIn('result.getString("diagnostics")', refine,
+                         'the compiled edit result declares no diagnostics field')
+        self.assertNotIn('workspaces[prepared.id]=', prepare, 'a prepared replacement never becomes the store')
+        # The state-roles staging compile is reclaimed on every exit, not only on refusal.
+        self.assertIn('try {', prepare)
+        self.assertIn('finally {', prepare)
+        self.assertIn('staging.parentFile', prepare, 'a refinement reclaims its staging compile on every exit')
+
+    def test_the_refined_pair_is_the_saved_pair_whatever_the_host_retains(self):
+        """A refinement's accepted pair and its attempts are recorded for every host (spec v0.8:75,79,687).
+
+        The saved record is the Experience's accepted pair and the first `run` persists it for every host,
+        while `prepareStart` re-reads it whenever the Experience is not live. So an accepted replacement
+        must commit the record for every host too: retention decides the state blob beside the pair, never
+        whether the swap is durable. Gated on retention, a refinement of the default configuration would
+        regain the pre-refinement pair on `close` plus `run` or a cold reopen and report a `source` bytes
+        its Session does not run. `retainState` decides the state blob: with no state retained the commit
+        passes `state=null`, which writes no state bytes.
+        """
+        def flat(text):
+            return ''.join(text.split())
+
+        runtime = flat((ROOT / 'android/src/ExperienceRuntime.kt').read_text())
+        commit = runtime[runtime.index('internalfunrefineCommit'):]
+        commit = commit[:commit.index('internalfunrefineAbort')]
+        # Retention appears once, as the state argument. A retention branch around the commit would
+        # silently undo the accepted swap for a host that leaves the option at its default.
+        saved = commit.index('storage.saveWorkspace(prepared.id')
+        self.assertNotIn('if(config.retainState){', commit[:saved],
+                         'no retention branch may gate the accepted pair; only its state blob is conditional')
+        self.assertEqual(commit.count('retainState'), 1,
+                         'the accepted replacement is persisted for every host, not only a retaining one')
+        self.assertIn('if(config.retainState)replacement.persistedState()elsenull', commit,
+                      'only the state blob depends on saved-state retention')
+        self.assertIn('storage.saveWorkspace(prepared.id,live.title,prepared.source,live.origin,attempts,'
+                      'config.target,SavedRecord(previous?.request,shippedIdentity()),state)', commit,
+                      'the accepted pair, its origin, its counted attempts and the record are committed unconditionally')
+        refusal = runtime[runtime.index('privatefunrefusedRefinement'):]
+        refusal = refusal[:refusal.index('internalfunrefineCommit')]
+        self.assertNotIn('retainState', refusal, 'a refused check counts against the saved Experience for every host')
+        self.assertIn('storage.saveWorkspace(live.id,live.title,live.source,live.origin,live.attempts,config.target,saved)',
+                      refusal, 'the refused attempt is recorded against the Experience that keeps the pair')
+        # The refusal writes the record-only overload, so counting the attempt never rewrites state bytes,
+        # and a null state writes none at all.
+        storage = flat((ROOT / 'android/src/storage/ExperienceStorage.kt').read_text())
+        self.assertIn('record:SavedRecord){saveWorkspace(id,title,source,origin,attempts,target,record,null)}', storage,
+                      'the refusal commit takes the record-only overload that passes no state')
+        self.assertIn('if(state!=null)editor.putString("workspace.$id.state",state)', storage,
+                      'a null state writes no state bytes')
+        # The pair committed here is the pair `close` plus `run` and a cold reopen start: an Experience
+        # that is not live is restored from the record before its saved bytes are compiled or mounted.
+        embedding = flat(EMBEDDING.read_text())
+        self.assertIn('valrestored=runtime.restoreSaved(e.id)', embedding,
+                      'a repeated run restores the committed pair instead of trusting a prepared candidate')
+
+    def test_the_pair_issues_its_state_roles_whatever_the_host_retains(self):
+        """A live refinement copies this Session's latest authoritative record (spec v0.8:687).
+
+        The compiled app module issues that record and the state roles both sides of the copy compare, so
+        every Session names it; `retainState` decides whether saved bytes are read, written and reclaimed,
+        never whether a live Session can be refined at all.
+        """
+        bindings = (ROOT / 'android/src/bindings/DealSessionBindings.kt').read_text()
+        self.assertIn('fun appModule(config: RuntimeConfig): String', bindings,
+                      'the compiled app module is named for every Session, not only a retaining host')
+        # The mount and both role readers name it, and neither carries a retention condition.
+        self.assertEqual(bindings.count('appModule(config)'), 2, 'a mount and both role reads name the app module')
+        self.assertNotIn('retainState', bindings[bindings.index('fun appModule('):], 'a refinement read must not depend on saved-state retention')
+        # The checking isolate of a refined candidate names it too: the copy is overlaid through the
+        # replacement's own compiled roles, which a non-retaining host's check needs just as much.
+        checks = (ROOT / 'android/src/bindings/CandidateChecks.kt').read_text()
+        self.assertIn('JSONObject.quote(DealSessionBindings.appModule(config))', checks)
+
+    def test_an_uncompilable_replacement_is_refused_with_its_check(self):
+        """A replacement the compiler refuses is the route's first candidate check (spec v0.8:84).
+
+        The staging compile reads the replacement's own state roles, so it runs before the compiled route.
+        Its refusal is that route's first check and a located rejection, not a compiler failure: the
+        verdict carries the compiler's diagnostics with the one check, and Experience.attempts counts it.
+        """
+        runtime = (ROOT / 'android/src/ExperienceRuntime.kt').read_text()
+        prepare = runtime[runtime.index('internal fun refinePrepare'):]
+        prepare = prepare[:prepare.index('internal fun refineCommit')]
+        self.assertIn('} catch (rejected: CandidateRejected) {', prepare)
+        self.assertIn('refusedRefinement(live,log,rejected.diagnostics,1)', prepare, 'an uncompilable replacement is a refusal carrying the check it performed')        # Every refusal - the staging compile and the compiled route's own verdict - is the one verdict
+        # builder, so no exit of the preparation can skip the attempt or the retained pair.
+        self.assertIn('if(!outcome.accepted) return@guarded refusedRefinement(live,log,outcome.diagnostics,outcome.checks)', prepare)
+        refusal = runtime[runtime.index('private fun refusedRefinement'):]
+        refusal = refusal[:refusal.index('internal fun refineCommit')]
+        self.assertIn('live.attempts = live.attempts + checks', refusal, 'a refused candidate check was not counted as an attempt')
+        self.assertIn('.put("accepted",false)', refusal)
+
+
 if __name__ == '__main__':
     unittest.main()
