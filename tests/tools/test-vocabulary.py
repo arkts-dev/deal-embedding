@@ -423,7 +423,7 @@ def main():
         readers.extend((ROOT / base).rglob("*"))
     for file in readers:
         if not file.is_file() or file.name in ("pack-conformance.py", "test-vocabulary.py", "build-demos.sh",
-                                               "test-matrix.py", "test-build-stages.py"):
+                                               "test-build-stages.py"):
             continue
         if file.suffix not in (".sh", ".kt", ".py", ".java", ".json", ".deal", ".js"):
             continue

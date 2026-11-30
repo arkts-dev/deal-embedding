@@ -128,8 +128,10 @@ python3 tests/check.py build:java_base    # then mechanisms, kotlin, generation,
 python3 tests/check.py boundary-plan
 python3 tests/check.py isolation:java_base  # same stage sequence, isolated sentinel tree
 python3 tests/check.py boundary:calendar    # selected proof only, not all seven demos
+# Optional mutation audit, separate from the default gate:
 python3 tests/tools/test-verification-seams.py --list
 python3 tests/tools/test-verification-seams.py --seam attempts
+python3 tests/tools/test-verification-seams.py  # all mutation controls
 ```
 
 Selected build stages require validated predecessors, not merely existing directories. Boundary
@@ -156,12 +158,13 @@ are adapted to the real pack ABI; upstream assertions remain intact and the depe
 From the framework root:
 
 ```sh
-# During host/discovery/assistance development: packaged library + seven focused checks.
+# During host/discovery/assistance development: packaged library + six focused checks.
 # Does not dex, build an APK, install anything or contact an inference backend.
 bash tests/host.sh
 
-# Final deterministic gate: build the test APK once, then all existing regression,
-# standalone-boundary and negative-control checks, sequentially.
+# Final deterministic gate: build the test APK once, then behavioral regressions
+# and standalone-boundary checks (including their negative controls).
+# Production-seam mutation audits are separate opt-in runs.
 bash tests/host.sh gate
 ```
 
@@ -193,10 +196,12 @@ lanes owns a staging tree nothing else names. A sequence reads what the item bef
 exclusive items run on an idle host, in order: the vocabulary item (it compiles through the composer's
 staging tree and writes `composed-executable`, so it observes both of the sequences that own those
 trees), the two fake-build harnesses (whose inner caps observe a hang at 4-8 seconds), the standalone
-proof, the seam controls and the matrix audit. A sequence stops at its
+proof. Production-seam mutation audits run only when explicitly requested, not in this gate.
+A sequence stops at its
 first failing item, and no exclusive item starts behind a failed sequence, so a failing gate reports
-only items it observed. Measured on this toolchain the concurrent phase takes 330 s over the six
-sequences it declared then and the exclusive tail 350 s while the demo and fixture caches are warm;
+only items it observed. Historical timings below predate removal of the matrix and default mutation
+audit; they are not measurements of the current gate. The concurrent phase took 330 s over the six
+sequences it declared then and the exclusive tail 350 s while the demo and fixture caches were warm;
 the constructive sequence is a seventh, measured at 39 s warm, still shorter than the longest declared
 sequence, so it adds no wall time to the phase that sequence already bounds. One run whose demo
 and fixture caches were all cold took 914 s of tail, 595 s of it the standalone proof repackaging every
@@ -307,8 +312,8 @@ a changed input, AAR or package byte invalidates the recorded proof exactly as b
 The renderer rule lane also caches compilation by exact source, classpath and toolchain content, with
 separate outputs for each negative-control mutation. It always runs all three assertion executables;
 assertion failures are never cached as successes. A first-seen mutation still requires compilation.
-`tests/run.sh` prints start, exit status and elapsed seconds for every item; seam controls report each
-mutation's elapsed time, and boundary proofs report isolated-library and demo-packaging time. The cheap cache-control lane is `python3 tests/tools/test-build-cache.py` (fake compiler
+`tests/run.sh` prints start, exit status and elapsed seconds for every item; optional seam audits report
+each mutation's elapsed time, and boundary proofs report isolated-library and demo-packaging time. The cheap cache-control lane is `python3 tests/tools/test-build-cache.py` (fake compiler
 mechanisms only); it checks reuse, source/classpath invalidation and damaged/deleted outputs without a JVM.
 
 `DEAL_ROOT` and `DEAL_UI_ROOT` accept absolute override paths and default to the framework's `dependencies/deal` and `dependencies/deal-ui` independent ignored checkouts. Run `python3 tools/dependencies.py setup` first; the test runner verifies exact lock pins and rejects tracked dependency edits. Tests use the compiler classes built by the framework library build; upstream compiler build outputs are not required. `tests/run.sh` changes to the framework root and works from any caller directory. Individual test tools assume that root as working directory.
@@ -352,23 +357,16 @@ Do not overlap rebuilds with tests. The generation cutover writes `build/v08-cut
   event. The sink's own admission is pinned from production source: the event default and the
   dropped-record event are version 0, no -1 survives, the refusal is read from that normalizer and
   appends nothing, and the sink rewrites no field the normalizer decides.
-- `test-verification-seams.py`: a production seam per family that has a controllable seam is
-  broken, the owning deterministic test must fail, and the bytes are restored byte-identically (an
-  interrupted run is journalled with its mutated bytes and restoring commit, and recovered at lane
-  start only while that mutation is still in place). A replayed journal that outlived a commit or an
-  edit to its path is refused with a blocker instead of overwriting the delivered source. A control
-  whose owning item runs a long
-  matrix names the mode or half that asserts the broken rule, so the control does not spend its
-  budget re-proving rules that the break does not touch. Each owning test supplies only its declared
-  external boundary; the control does not re-assert that design. A family whose production seam is
-  absent cannot keep a covered row: the matrix fails that gap instead of naming it partial, and a
-  genuinely absent seam is closed by a control or the row is not reported as covered.
-- `test-matrix.py`: every owning page's requirement families and all 36 catalogue kinds are rows in
-  `tests/matrix.json`. A covered row must name a test this lane executed and the distinct assertion
-  tokens that prove it; a `partial` or `missing` row is a deterministic coverage gap and fails the
-  lane, while only a `device`, `live`, `human` or `explicit` row may name a located prerequisite and
-  is never counted as a pass. Absence, fabricated-claim and deterministic-gap mutations are observed
-  failing.
+
+`test-verification-seams.py` is a separate opt-in mutation audit. It breaks selected production
+seams, requires the owning deterministic test to fail, and restores the bytes exactly. The default
+gate retains only its interrupted-mutation recovery at startup: a journal is recovered only while
+the recorded mutation is still in place and its backup still matches HEAD. A journal made stale by
+a later commit or edit is refused rather than replayed over delivered work. The audit establishes
+test sensitivity to its selected mutations, not completeness of product coverage.
+
+There is no requirement-coverage matrix or numeric completion score. Read the behavioral tests and
+the separate acceptance criteria for the evidence each run actually supplies.
 
 Evidence stays classified: deterministic results prove wiring, contracts, budgets, admission and
 persistence logic; device, live-provider/inference and human visual gates are separate opt-in runs.

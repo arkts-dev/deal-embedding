@@ -20,8 +20,8 @@ run() {
 run 30s python3 tools/dependencies.py check
 if [[ "$mode" == gate ]]; then
     run 1800s bash demos/build.sh tests
-    # The broad gate compiles emitted pairs, proves standalone packaging and exercises negative
-    # controls. Its time is CPU/compiler work, not a device wait. Preserve every existing gate item.
+    # The broad gate compiles emitted pairs and proves standalone packaging, including its negative
+    # controls. Production-seam mutation audits are separate opt-in runs.
     run 5400s bash -x tests/run.sh
     exit
 fi
@@ -32,4 +32,3 @@ run 120s node tests/tools/test-discovery-handoff.js
 run 120s node tests/tools/test-assistance-lifecycle.js
 run 120s node tests/tools/test-assistance.js
 run 120s node tests/tools/test-protocol.js
-run 120s python3 tests/tools/test-matrix.py

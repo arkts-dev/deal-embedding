@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verification-of-verification: break a production seam and observe the owning deterministic
-test fail, then restore the exact bytes.
+test fail, then restore the exact bytes. This is an opt-in audit, not part of the default gate.
 
 A control names the command that observes the rule it breaks: the whole owning item where that is
 cheap, or the subset of it the broken rule is asserted by (a named generation mode, a source-level
@@ -12,8 +12,8 @@ digest, so it can never stand in for the lane's full pass or replace another run
 Each control mutates a real produced or compiled artifact, not a fixture: a prop-constraint
 projection, the generated card profile, a compiled policy bundle, a shipped run-time rule.
 A mutation that the owning test tolerates means that family is not actually covered, so the
-control fails loudly instead of claiming coverage. A family whose production seam is absent is not
-faked here; the matrix keeps its rows non-covered with a located reason.
+control fails loudly instead of claiming coverage. These controls establish test sensitivity only
+for the mutations they exercise, not completeness of product coverage.
 
 A crash cannot be caught by `finally` alone, so the bytes about to be replaced are journalled
 under build/ first - with their mutated spelling and the commit they came from - and restored by the
@@ -757,8 +757,7 @@ def main():
         return 1
     if not [seam['path'] for seam in SEAMS if not tracked_clean(seam['path'])]:
         print(f'verification seams: {len(selected)} selected production seams observed failing over {len(families)} families and '
-              f'restored byte-identically; families with no controllable production seam are named by the matrix '
-              f'and never claimed as seam-proven')
+              f'restored byte-identically; no claim is made for unprobed behavior')
         return 0
     print('verification seams: a tracked file was not restored', file=sys.stderr)
     return 1

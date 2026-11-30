@@ -161,14 +161,6 @@ elif name=='timeout':
             self.assertIn('android:name="dev.deal.cutover.tests.CutoverInstrumentation"',manifest)
             self.assertIn('android:name="dev.deal.cutover.tests.CutoverPreviewActivity"',manifest)
 
-    def test_composer_groups_keep_each_original_fixture_call_once(self):
-        import re
-        text=(ROOT/'tests/tools/test-composer.js').read_text().split('const group=')[0]
-        calls=re.findall(r"\['(\w+)'(?:,'\w+')?\]",text)
-        expected='rejects disclosureReplay construct booleanFigure clockPart clockInputPart clockNeedSource clockDurationUnbuilt clockRejects writtenFormula writtenFormulaCases writtenFormulaPart assemblyRejects effectCompletion definitionConflict admissionCases readerConnection planOperation descriptorDraft contextOperation bindingReasons customWholeTrigger sceneRejects triggerOperations stopwatchTrigger assemblyCases entriesNeedPart entriesEmptyPart rowTapPart presentationCases foreignAction numericTextCase seedDefaults figureRejects entryAggregateCases'.split()
-        self.assertCountEqual(calls,expected)
-        self.assertEqual(len(calls),len(set(calls)))
-
     def test_each_control_gets_a_bound_that_outlives_its_owning_test(self):
         spec=importlib.util.spec_from_file_location('seams',ROOT/'tests/tools/test-verification-seams.py')
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)

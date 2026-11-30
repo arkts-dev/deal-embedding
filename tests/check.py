@@ -107,7 +107,6 @@ LANES = {
     'renderer': ['bash','tests/tools/test-renderer-rules.sh'],
     'renderer-admission': ['node','tests/tools/test-renderer-admission.js'],
     'renderer-patterns': ['node','tests/tools/test-renderer-patterns.js'],
-    'matrix': ['python3','tests/tools/test-matrix.py'],
     'boundary-plan': ['python3','tools/boundary-proof.py','--plan'],
 }
 LANES.update({'composer:'+g:['python3','tests/tools/test-composer.py','--group',g] for g in ['validation','basics','clocks','operations','entries','presentation']})

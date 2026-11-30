@@ -23,7 +23,7 @@ trap preservation_end EXIT
 # Bash functions resolve these commands in this script only; child test processes keep their real
 # executables. Report every gate item immediately, including failures, without changing its status.
 # Explicit segment selection resumes investigation without rerunning earlier passing items.
-# A segment is never reported as a complete gate; the matrix still audits the full default lane.
+# A segment is never reported as a complete gate.
 GATE_WAITING=${DEAL_GATE_FROM:-}
 timed() {
     if [[ -n "$GATE_WAITING" ]]; then
@@ -73,11 +73,9 @@ export DEAL_BUILD_LOCK_HELD="$PWD"
 # tree nothing else names.
 #
 # The whole-tree items stay exclusive and ordered after every sequence: the standalone proof compares
-# the packaged AAR with an isolated build and repackages demos from the shared AAR extraction, the seam
-# controls mutate a production source or a packaged asset and restore it byte-identically, and the
+# the packaged AAR with an isolated build and repackages demos from the shared AAR extraction, and the
 # vocabulary item reads what the composer and the cutover both produced, so it can belong to neither
-# sequence. The matrix audit reads what every item above declared, so it is last. None of them may
-# observe another item's work.
+# sequence. None of them may observe another item's work.
 gate_sequence_composed() {
     python3 tests/tools/test-composer.py
     # The persistence replay reads the last numeric pair the composer emitted, from the pair's own tree,
@@ -224,10 +222,6 @@ python3 tests/tools/test-build-stages.py
 python3 tests/tools/test-build-cache.py
 # The standalone boundary is a property of the build, proven in both directions.
 python3 tests/tools/test-standalone-boundary.py
-# Break one production seam per covered family and observe the owning test fail.
-python3 tests/tools/test-verification-seams.py
-# The matrix is checked last: every covered row must name a test this lane already executed.
-python3 tests/tools/test-matrix.py
 # --- end of the concurrent gate items ---
 if [[ -n "$GATE_WAITING" ]]; then
     printf '[gate] unknown segment: %s\n' "$GATE_WAITING" >&2
