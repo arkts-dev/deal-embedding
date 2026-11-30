@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fast tests of actual stage orchestration, with fake compilers; no SDK/JVM builds."""
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,39 @@ def tearDownModule():
             if count > lane_bounds.INFRA_CAPS[stage][1]}
     if over:
         raise AssertionError(f'this item drives more stages than it declares (observed, declared): {over}')
+
+
+def scratch_seam_repository(directory, original=b'view.elements = [];\n'):
+    """A scratch repository whose one tracked path is committed, so recovery reads real HEAD bytes."""
+    root = Path(directory)
+    identities = ['-c', 'user.name=verification-seams', '-c', 'user.email=seams@example.invalid',
+                  '-c', 'commit.gpgsign=false']
+
+    def git(*arguments):
+        result = subprocess.run(['git', *identities, *arguments], cwd=root, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise AssertionError(f'git {" ".join(arguments)} failed in a scratch repository: {result.stderr}')
+        return result.stdout
+
+    git('init', '-q')
+    source = root / 'core/chat.deal'
+    source.parent.mkdir(parents=True)
+    source.write_bytes(original)
+    git('add', 'core/chat.deal')
+    git('commit', '-q', '-m', 'initial')
+    return root, source, git
+
+
+def load_recovery_module(root):
+    """The seam tool with its journal, backup and repository root moved into a scratch repository."""
+    from unittest.mock import patch
+    spec = importlib.util.spec_from_file_location('recovery_seams', ROOT / 'tests/tools/test-verification-seams.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    backup = root / 'build/verification/seam-backup'
+    patchers = [patch.object(module, 'ROOT', root), patch.object(module, 'BACKUP', backup),
+                patch.object(module, 'JOURNAL', backup / 'journal.json')]
+    return module, patchers, backup
 
 
 class BuildStages(unittest.TestCase):
@@ -175,6 +209,84 @@ elif name=='timeout':
                 with self.assertRaisesRegex(AssertionError,'nested timeout'):
                     module.observe(seam)
                 self.assertEqual(path.read_text(),'enabled')
+
+    def test_recovery_refuses_a_journal_whose_backup_predates_a_commit(self):
+        # The defect: a journal left by an interrupted seam survives a later commit to the same tracked
+        # path, and recovery replayed it, replacing the committed source with its pre-commit snapshot.
+        original = b'view.elements = [];\n'
+        mutated = b'view.elements = []; // seam\n'
+        delivered = b'view.elements = []; view.sectionHeader();\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, git = scratch_seam_repository(directory, original)
+            module, patchers, backup = load_recovery_module(root)
+            with patchers[0], patchers[1], patchers[2]:
+                module.track('core/chat.deal', original, mutated)
+                source.write_bytes(mutated)          # the seam ran and the run was interrupted
+                source.write_bytes(delivered)        # later work committed new content to that path
+                git('add', 'core/chat.deal')
+                git('commit', '-q', '-m', 'deliver the section header rule')
+                with self.assertRaises(SystemExit) as blocked:
+                    module.recover()
+                self.assertIn('refusing to restore core/chat.deal', str(blocked.exception))
+                self.assertIn('commit moved it', str(blocked.exception))
+                self.assertEqual(source.read_bytes(), delivered,
+                                 'recovery overwrote committed work with its pre-commit snapshot')
+                self.assertEqual((backup / 'original.bin').read_bytes(), original)
+                self.assertTrue((backup / 'journal.json').is_file(),
+                                'the stale journal must be retained as evidence instead of being dropped')
+
+    def test_recovery_refuses_work_that_no_longer_carries_the_seam_mutation(self):
+        original = b'view.elements = [];\n'
+        mutated = b'view.elements = []; // seam\n'
+        edited = b'view.elements = []; // author\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _git = scratch_seam_repository(directory, original)
+            module, patchers, backup = load_recovery_module(root)
+            with patchers[0], patchers[1], patchers[2]:
+                module.track('core/chat.deal', original, mutated)
+                source.write_bytes(edited)           # uncommitted work that is not the seam's mutation
+                with self.assertRaises(SystemExit) as blocked:
+                    module.recover()
+                self.assertIn('no longer carries the bytes the seam wrote', str(blocked.exception))
+                self.assertEqual(source.read_bytes(), edited, 'recovery overwrote work the seam never wrote')
+                # A journal written before the mutated bytes were journalled cannot prove the mutation
+                # either, so it is refused rather than trusted.
+                (backup / 'journal.json').write_text(json.dumps({
+                    'path': 'core/chat.deal', 'sha256': hashlib.sha256(original).hexdigest()}))
+                source.write_bytes(mutated)
+                with self.assertRaises(SystemExit) as blocked:
+                    module.recover()
+                self.assertIn('records no mutated bytes', str(blocked.exception))
+                self.assertEqual(source.read_bytes(), mutated)
+
+    def test_recovery_restores_only_a_seam_that_is_still_in_progress(self):
+        from unittest.mock import patch
+        original = b'view.elements = [];\n'
+        mutated = b'view.elements = []; // seam\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root, source, _git = scratch_seam_repository(directory, original)
+            module, patchers, backup = load_recovery_module(root)
+            with patchers[0], patchers[1], patchers[2]:
+                # A tracked path whose backup is still HEAD's bytes and whose working file still carries
+                # the seam's mutation is the one state recovery completes.
+                module.track('core/chat.deal', original, mutated)
+                source.write_bytes(mutated)
+                with patch('sys.stdout'):
+                    module.recover()
+                self.assertEqual(source.read_bytes(), original)
+                self.assertFalse((backup / 'journal.json').exists())
+                self.assertFalse(backup.exists())
+                # A generated build artifact is untracked, so its HEAD comparison does not apply and the
+                # in-progress seam still heals byte-identically.
+                artifact = root / 'build/embedding-library/generated/PackProjections.kt'
+                artifact.parent.mkdir(parents=True)
+                artifact.write_bytes(original)
+                module.track('build/embedding-library/generated/PackProjections.kt', original, mutated)
+                artifact.write_bytes(mutated)
+                with patch('sys.stdout'):
+                    module.recover()
+                self.assertEqual(artifact.read_bytes(), original)
+                self.assertFalse(backup.exists())
 
     def test_boundary_preparation_bound_does_not_relax_proof(self):
         from unittest.mock import patch

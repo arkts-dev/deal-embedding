@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEAL_ROOT=$(cd "${DEAL_ROOT:-dependencies/deal}" && pwd)
 export DEAL_UI_ROOT=$(cd "${DEAL_UI_ROOT:-dependencies/deal-ui}" && pwd)
-# Heal a source left mutated by an interrupted seam control before any source is trusted.
+# Heal a source left mutated by an interrupted seam control before any source is trusted. Recovery
+# completes only a seam that is still in progress; a journal that outlived a commit or an edit refuses
+# instead of reverting it.
 python3 tests/tools/test-verification-seams.py --recover
 # Preservation is proven before and after every deterministic item, never reconstructed afterwards.
 # The end check runs even when an earlier item fails, so a destroyed retained item still fails the lane.

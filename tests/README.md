@@ -140,7 +140,9 @@ Seams are selectable, hold the common lock and default to the widest owning lane
 (currently 690 seconds), because a mutated source makes the owning test recompile cold; a seam may name a
 smaller bound and `--seconds` raises the ceiling for one run, so no control outlives the bound the run
 allows; infrastructure exit/timeout never counts as an observed broken rule. Interrupted mutation journals
-remain recoverable.
+are recovered only while the seam is still in progress: the working file must still carry the mutation the
+journal recorded and the backup must still be the bytes HEAD records for that path. A journal that a later
+commit or edit made stale is refused as a blocker and kept as evidence, never replayed over the tree.
 `DEAL_BUILD_PLAN=1` previews library stages without compiling; `DEAL_BUILD_COLD=1` refuses artifact reuse.
 These are preparation/diagnostic controls, not substitutes for the complete gate.
 
@@ -352,7 +354,10 @@ Do not overlap rebuilds with tests. The generation cutover writes `build/v08-cut
   appends nothing, and the sink rewrites no field the normalizer decides.
 - `test-verification-seams.py`: a production seam per family that has a controllable seam is
   broken, the owning deterministic test must fail, and the bytes are restored byte-identically (an
-  interrupted run is journalled and recovered at lane start). A control whose owning item runs a long
+  interrupted run is journalled with its mutated bytes and restoring commit, and recovered at lane
+  start only while that mutation is still in place). A replayed journal that outlived a commit or an
+  edit to its path is refused with a blocker instead of overwriting the delivered source. A control
+  whose owning item runs a long
   matrix names the mode or half that asserts the broken rule, so the control does not spend its
   budget re-proving rules that the break does not touch. Each owning test supplies only its declared
   external boundary; the control does not re-assert that design. A family whose production seam is
