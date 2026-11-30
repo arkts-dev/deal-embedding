@@ -755,7 +755,7 @@ export async function assembleWith(composition: screens.Composition, computation
         calls = calls+separator+local; snapshot = snapshot+separator+value; separator = ", ";
         position = position+1;
       }
-      operationTypes = operationTypes+"export class Settled_"+binding.id+" { accepted: boolean; code: string; message: string; sequence: number; phase: string; revision: number; at: number; inner: "+result+" | null; }\n";
+      operationTypes = operationTypes+"export class Settled_"+binding.id+" { accepted: boolean; code: string; message: string; sequence: number; phase: string; revision: number; at: number; inner: "+result+" | null; refusedReply: boolean; }\n";
       routes[routes.length] = {id:binding.id,kind:triggerKind,queue:queue,eventClass:eventClass,action:dispatch,carrier:carrier,condition:condition,moduleName:binding.module,functionName:binding.function,alias:alias,resource:resource,ready:"("+condition+")",arguments:"JSON.stringify(["+snapshot+"])",invocation:invocation,calls:calls,result:result};
       triggers[triggers.length] = {slot:binding.id,need:binding.id,operation:binding.id,event:triggerKind,trigger:triggerTarget,queue:queue,action:dispatch,carrier:carrier,resource:resource,sequence:"sequence_"+binding.id,status:"status_"+binding.id};
     }
@@ -1142,7 +1142,10 @@ export async function assembleWith(composition: screens.Composition, computation
       } else if (settles.length > 0) {
         // The settlement of the reply: the live expiry reading is revalidated before the owner reducer
         // answers, and only the sequence that answers this invocation changes the operation's status, so
-        // an obsolete completion publishes no business result and retires no other attempt.
+        // an obsolete completion publishes no business result and retires no other attempt. The status is
+        // the completion's own outcome: a definite `failure` is the error it is, `success` is ready, and an
+        // `unknown` outcome - an invalidated reply or the refusal of a call that already left the lane - is
+        // stale, never an error an explicit retry would replay.
         let instant: string = "action."+s.identifier((settles[0] as screens.Dispatch).instant);
         body = "  let live: AppState = expireOperations(state, "+instant+", session.period());\n  let updated: AppState = recompute("+reducer+"(live, action));\n  let next: AppState = bump(updated, live);\n";
         for (let record of settles) {
@@ -1260,7 +1263,7 @@ export async function assembleWith(composition: screens.Composition, computation
           +execution.emittedEffectSend(part)
           +"  let inner: "+result+" = await "+qualified(item.id,effect.function)+"(state, action);\n"
           +execution.emittedEffectReply(part)
-          +"  return {accepted: true, code: \"\", message: \"\", sequence: sequence, phase: phase, revision: revision, at: liveNow, inner: inner};\n}\n"
+          +"  return {accepted: true, code: \"\", message: \"\", sequence: sequence, phase: phase, revision: revision, at: liveNow, inner: inner, refusedReply: false};\n}\n"
           +"// @ui-update\nexport function update_"+name+"(state: AppState, action: "+name+"): AppState {\n"
           +execution.emittedEffectCurrent(part)
           +"}\n";
@@ -1864,9 +1867,9 @@ function triggerRoute(route: RouteRecord, fields: Field[]): string {
     +"}\n";
   // The dispatched provider call: the same send admission a pressed control runs (Session facts, identity,
   // authority, confirmation, window and the composed currentness hook), the frozen function's own typed
-  // arguments in contract order and the same reply admission afterwards. A refused send or reply settles
-  // the operation with its located reason instead of publishing a successful invocation that called
-  // nothing, and a provider exception is reported through the declared failure mapper beside it.
+  // arguments in contract order and the same reply admission afterwards. A refused send settles the
+  // operation as the error it is, a refused reply settles it stale because the call already left the lane,
+  // and a provider exception is reported through the declared failure mapper beside them.
   let part: execution.EmittedEffect = {id:"trigger_"+id,operation:id,moduleName:route.moduleName,functionName:route.functionName,phase:kind,ready:route.ready,arguments:route.arguments,attempt:attempt,action:dispatch,completion:"Settled_"+id,inner:route.result,refused:"",stale:"",reducer:"triggerReply_"+id};
   return body
     +"// @ui-effect\nexport async function effect_"+dispatch+"(state: AppState, action: "+dispatch+"): Promise<Settled_"+id+"> {\n"
@@ -1874,24 +1877,26 @@ function triggerRoute(route: RouteRecord, fields: Field[]): string {
     +route.invocation
     +"  let inner: "+route.result+" = await "+route.alias+"."+route.functionName+"("+route.calls+");\n"
     +execution.emittedEffectReply(part)
-    +"  return {accepted: true, code: \"\", message: \"\", sequence: sequence, phase: phase, revision: revision, at: liveNow, inner: inner};\n"
+    +"  return {accepted: true, code: \"\", message: \"\", sequence: sequence, phase: phase, revision: revision, at: liveNow, inner: inner, refusedReply: false};\n"
     +"}\n"
     // A provider exception is a typed failure of this invocation, not a Session fault: the mapper answers
     // the same completion shape with the correlation the live record holds, so the operation settles as an
-    // error and publishes the located reason the host reported.
+    // error and publishes the located reason the host reported. It is a definite classification and never a
+    // refused reply of an invocation whose external outcome the Session cannot decide.
     +"// @ui-effect-failure\nexport function effectFailure_"+dispatch+"(state: AppState, action: "+dispatch+", message: string): Settled_"+id+" {\n"
-    +"  return {accepted: false, code: \"PROVIDER_FAILURE\", message: message, sequence: state.sequence_"+id+", phase: "+literals.quote(kind)+", revision: state.revision_"+id+", at: session.now(), inner: null};\n"
+    +"  return {accepted: false, code: \"PROVIDER_FAILURE\", message: message, sequence: state.sequence_"+id+", phase: "+literals.quote(kind)+", revision: state.revision_"+id+", at: session.now(), inner: null, refusedReply: false};\n"
     +"}\n"
     // The settlement of one dispatched invocation: only the invocation in flight answers, an obsolete or
-    // duplicate completion changes no bookkeeping, and an invocation whose evidence expired settles stale
-    // instead of publishing a result. The located reason of the last reply is authoritative state the view
-    // and the host read.
+    // duplicate completion changes no bookkeeping, an invocation whose evidence expired settles stale, and a
+    // reply the reply admission refused settles stale too because the call left the lane and its external
+    // result is unknown. A refusal decided before the send is the only error. The located reason of the last
+    // reply is authoritative state the view and the host read.
     +"// @ui-update\nexport function update_Settled_"+id+"(state: AppState, action: Settled_"+id+"): AppState {\n"
     +"  let live: AppState = expireOperations(state, action.at, session.period());\n"
     +"  if (!(live.status_"+id+" === \"pending\" && live.sequence_"+id+" === action.sequence)) { return state; }\n"
     +"  let still: boolean = invocationCurrent(live, "+literals.quote(id)+", action.sequence, "+literals.quote(kind)+", action.revision);\n"
     +"  let status: string = \"error\";\n"
-    +"  if (!still) { status = \"stale\"; }\n"
+    +"  if (!still || action.refusedReply) { status = \"stale\"; }\n"
     +"  else if (action.accepted && action.inner !== null) { status = \"ready\"; }\n"
     +"  let settled: AppState = settleOperation(live, "+literals.quote(id)+", action.sequence, status, action.at);\n"
     +"  return bump(recompute("+copyExpression(fields,reasons,"settled")+"), state);\n"

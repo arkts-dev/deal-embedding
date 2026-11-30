@@ -556,19 +556,35 @@ function refuse(template: string, code: string, message: string): string {
   let rest: string[] = (parts[1] as string).split("$message");
   return (parts[0] as string)+code+(rest[0] as string)+message+(rest[1] as string);
 }
-// The refusal constructor a catalogue exchange emits beside its admission. It answers the attempt the
-// effect was started for, so a refusal changes no bookkeeping of an invocation already in flight, and it
-// carries the invocation's own phase beside the sequence, the captured revision and the reply instant the
-// reducer revalidates expiry with. Every refusal it constructs is a definite pre-send denial, expired
-// window, invalid argument or revoked reply: that is a classified failure with its code and message, never
-// the idle classification an untapped control keeps and never the unknown outcome reserved for an external
-// mutation whose result cannot be decided. The completion reducer therefore settles the operation as an
-// error, and the view renders the located reason instead of the control's untouched state.
+// One refusal shape serves both refusal constructors a catalogue exchange emits beside its admission. Each
+// answers the attempt the effect was started for, so a refusal changes no bookkeeping of an invocation
+// already in flight, and each carries the invocation's own phase beside the sequence, the captured revision
+// and the instant the reducer revalidates expiry with. The outcome is the only difference: it is the
+// classification of what the refusal saw, never a per-caller preference.
+function refusalSource(name: string, completion: string, text: boolean, phase: string, outcome: string): string {
+  let tail: string = text ? ", text: \"\"" : "";
+  return "export function "+name+"(id: string, sequence: number, revision: number, at: number, code: string, message: string): "+completion+" { return {id: id, sequence: sequence, revision: revision, phase: "+literals.quote(phase)+", at: at, ok: false, outcome: \""+outcome+"\", code: code, message: message"+tail+"}; }";
+}
+// The pre-send refusal constructor: every refusal it constructs is a denial, an undisclosed or invalid
+// argument, a window that already passed or an invocation that is no longer current, decided before the
+// call leaves the lane. That is a definite failure with its code and message, never the idle classification
+// an untapped control keeps, so the completion settles the operation as the error it is and the view
+// renders the located reason instead of the control's untouched state.
 export function emittedRefusal(id: string, completion: string, text: boolean, phase: string): string {
   s.identifier(id); s.nonblank(completion); s.nonblank(phase);
   if (text !== true && text !== false) { s.reject("Refusal text flag"); }
-  let tail: string = text ? ", text: \"\"" : "";
-  return "export function refused_"+id+"(id: string, sequence: number, revision: number, at: number, code: string, message: string): "+completion+" { return {id: id, sequence: sequence, revision: revision, phase: "+literals.quote(phase)+", at: at, ok: false, outcome: \"failure\", code: code, message: message"+tail+"}; }";
+  return refusalSource("refused_"+id,completion,text,phase,"failure");
+}
+// The reply refusal constructor: the call already left the lane, so a grant, an epoch, a Session lifetime, a
+// clock period or a window that moved while it was out refuses the result of an invocation whose external
+// outcome this Session cannot decide. Rule 6 of "Dependency revision and invalidation" records exactly that
+// as an unknown outcome, so the completion settles the operation stale with the prior accepted result
+// retained and no continuation, instead of the definite failure an explicit retry would replay as a second
+// external mutation.
+export function emittedReplyRefusal(id: string, completion: string, text: boolean, phase: string): string {
+  s.identifier(id); s.nonblank(completion); s.nonblank(phase);
+  if (text !== true && text !== false) { s.reject("Refusal text flag"); }
+  return refusalSource("refusedReply_"+id,completion,text,phase,"unknown");
 }
 // The invocation facts of the attempt: the issued operation's own status, sequence, phase and revision
 // beside its recorded deadline. The emitted admission reads them and the composed hook decides, so a
@@ -642,6 +658,9 @@ function currentnessChecks(part: EmittedExchange, template: string): string {
 // The catalogue exchange's refusals answer its own declared completion, so the attempt they retire is the
 // one the effect was started for.
 function exchangeRefusal(part: EmittedExchange): string { return "return refused_"+part.id+"(action.id, sequence, revision, now, $code, $message);"; }
+// A reply refusal answers the same attempt with the same correlation, at the instant the reply arrived; only
+// its classification differs, because by then the call has already left the lane.
+function exchangeReplyRefusal(part: EmittedExchange): string { return "return refusedReply_"+part.id+"(action.id, sequence, revision, liveNow, $code, $message);"; }
 // The declared completion of an exchange carries the attempt identity, the captured revision and the reply
 // instant the reducer revalidates expiry with. The epoch, Session lifetime and admission instant stay in
 // the effect's own scope: permission and lifetime tokens never enter a declared action, a field or saved state.
@@ -656,7 +675,8 @@ export function emittedSend(part: EmittedExchange): string {
 // resume each start a new period, so a relative window captured under another one is undecidable and
 // admits nothing; an absolute instant is an instant and a pause does not reopen it. The completion's own
 // revision and phase are compared by the emitted attempt and publish gates below, against the live store
-// and the composed hook.
+// and the composed hook. The template the caller supplies is the classification of that refusal: a reply
+// that arrived after the call left the lane is an unknown external outcome, never a definite failure.
 export function emittedReply(part: EmittedExchange, template: string): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.moduleName); s.identifier(part.functionName);
   let moduleName: string = literals.quote(part.moduleName);
@@ -671,7 +691,7 @@ export function emittedReply(part: EmittedExchange, template: string): string {
     +"  let unexpired:boolean = !windowed || (liveNow >= now && liveNow < expiresAt && liveTrusted && sameWindow);\n"
     +"  if(!unexpired){"+refuse(template,"\"EXPIRED\"","\"Invocation expired\"")+"}\n";
 }
-export function exchangeReply(part: EmittedExchange): string { return emittedReply(part,exchangeRefusal(part)); }
+export function exchangeReply(part: EmittedExchange): string { return emittedReply(part,exchangeReplyRefusal(part)); }
 // The emitted attempt correlation: a completion answers only the invocation it was issued for. The guard
 // precedes the reply classification, so a duplicate or older completion changes no bookkeeping of the
 // attempt in flight.
@@ -702,9 +722,15 @@ export class EmittedEffect {
 // The effect completion class composition declares for a linked written effect.
 export function effectCompletion(part: EmittedEffect): string {
   s.identifier(part.id); s.nonblank(part.completion); s.identifier(part.action); s.identifier(part.attempt); s.identifier(part.reducer);
-  return "export class "+part.completion+" { accepted: boolean; code: string; message: string; sequence: number; phase: string; revision: number; at: number; inner: "+part.inner+" | null; }\n";
+  return "export class "+part.completion+" { accepted: boolean; code: string; message: string; sequence: number; phase: string; revision: number; at: number; inner: "+part.inner+" | null; refusedReply: boolean; }\n";
 }
-function effectRefusal(part: EmittedEffect): string { return "return {accepted: false, code: $code, message: $message, sequence: sequence, phase: phase, revision: revision, at: now, inner: null};"; }
+// A refusal decided before the call leaves the lane: a definite classification of the invocation. A chosen
+// provider failure is the same definite classification and not a refused reply either.
+function effectRefusal(part: EmittedEffect): string { return "return {accepted: false, code: $code, message: $message, sequence: sequence, phase: phase, revision: revision, at: now, inner: null, refusedReply: false};"; }
+// A refused reply is the other decision: the call left the lane, so the completion marks itself as that
+// refusal and the settle below records the unknown outcome of an invocation whose external result this
+// Session can no longer decide.
+function effectReplyRefusal(part: EmittedEffect): string { return "return {accepted: false, code: $code, message: $message, sequence: sequence, phase: phase, revision: revision, at: liveNow, inner: null, refusedReply: true};"; }
 // The written effect's send admission: the same Session facts, identity, authority, window and currentness
 // checks a catalogue exchange runs, then the identity of the admitted attempt, so a duplicate tap of that
 // action dispatches nothing while the call it duplicated is still in flight.
@@ -720,17 +746,18 @@ export function emittedEffectSend(part: EmittedEffect): string {
 export function emittedEffectReply(part: EmittedEffect): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.moduleName); s.identifier(part.functionName);
   let exchange: EmittedExchange = {id:part.id,operation:part.operation,moduleName:part.moduleName,functionName:part.functionName,phase:part.phase,pending:part.attempt,sequence:part.attempt,ready:"true",arguments:part.arguments};
-  return emittedReply(exchange,effectRefusal(part));
+  return emittedReply(exchange,effectReplyRefusal(part));
 }
 // The publish gate and settle of a written effect: only a current invocation reaches the writer's own
 // reducer with a result; a refused or obsolete one reaches it with the failure flag set, so the writer
 // retires its own attempt, publishes no business result and renders the located reason instead.
-// A refusal of an invocation the lane admitted is a definite classification of that invocation and never
-// the unknown outcome reserved for an external mutation whose result cannot be decided: the identity,
-// authority and argument checks refuse before the call leaves the lane and the reply checks refuse a
-// result the Session no longer authorizes or no longer trusts. Every one of them settles the operation as
-// the failure `error`, with the code and message the writer records; only an obsolete invocation, which
-// the currentness hook below reports, settles `stale`.
+// The settle separates the three decisions by when they were taken. A refusal decided before the call left
+// the lane - identity, authority, argument, a window that already passed or an invocation that is no longer
+// current - is a definite classification of that invocation and settles the failure `error`. A refused reply
+// is not: the call was sent, so the Session cannot decide its external outcome and the operation settles
+// `stale` under the unknown outcome rule, which is what keeps an explicit retry from replaying a mutation
+// that may have run. An obsolete invocation, which the currentness hook below reports, is stale as well,
+// and every stale path retires only its own attempt with no continuation.
 export function emittedEffectCurrent(part: EmittedEffect): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.phase); s.nonblank(part.completion); s.identifier(part.inner); s.nonblank(part.refused); s.nonblank(part.stale); s.identifier(part.reducer);
   let operation: string = literals.quote(part.operation); let refused: string = part.refused; let stale: string = part.stale; let inner: string = "(action.inner as "+part.inner+")";
@@ -738,6 +765,9 @@ export function emittedEffectCurrent(part: EmittedEffect): string {
     // A refusal of a dispatch that was never admitted changes nothing: the attempt it names is not the one
     // the operation record holds, so it retires neither that record nor the attempt in flight.
     +"  if(!action.accepted && action.code === \"NOT_ADMITTED\") { return state; }\n"
+    // A refused reply is settled stale, not error: the call left the lane, so its external result is
+    // unknown and the writer records the located reason without publishing a result.
+    +"  if(!action.accepted && action.refusedReply) { let refusedLater: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"stale\", action.at), "+refused+"); return bump(recompute(refusedLater), state); }\n"
     +"  if(!action.accepted || action.inner === null) { let retired: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"error\", action.at), "+refused+"); return bump(recompute(retired), state); }\n"
     +"  if(!invocationCurrent(live,"+operation+",action.sequence,"+literals.quote(part.phase)+",action.revision)) { let obsolete: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"stale\", action.at), "+stale+"); return bump(recompute(obsolete), state); }\n"
     +"  let published: AppState = "+part.reducer+"(settleOperation(live, "+operation+", action.sequence, \"ready\", action.at), "+inner+");\n"

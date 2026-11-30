@@ -6,11 +6,12 @@
 // issued carrier alone, the row-tap and scheduled-time routes raised from the identity their source
 // recorded, and the independently scheduled expiry transition. Above all of it: every triggered operation
 // dispatches its bound provider call through the emitted send/reply admission as an effect, so a clock end,
-// an entry addition, a row tap and a scheduled time each invoke the provider once and settle ready or error
-// from the reply, including several actions raised by one entries list, a repeated tap of the row a list
-// already captured and the midnight reading of a scheduled time. A direct route consumes its reading only
-// when its operation record shows the admission, so a tap or a scheduled reading that arrived while an
-// argument was unready is retried instead of dropped. The object under test is the pair the composer
+// an entry addition, a row tap and a scheduled time each invoke the provider once and settle ready, error for
+// a refusal decided before the call left or a provider's own failure, or stale for a reply the admission
+// refused after the call had left - including several actions raised by one entries list, a repeated tap of
+// the row a list already captured and the midnight reading of a scheduled time. A direct route consumes its
+// reading only when its operation record shows the admission, so a tap or a scheduled reading that arrived
+// while an argument was unready is retried instead of dropped. The object under test is the pair the composer
 // emitted and the production compiler admitted, driven through the production binding
 // android/src/execution/UiSession.kt runs (`mountDealUi`), so nothing here asserts a parallel test-only
 // driver.
@@ -484,5 +485,33 @@ expire(490000);
 const resumed=checkpointState();
 assert.strictEqual(resumed.expired_done,true,'a recorded relative window from another Session period stayed operational');
 assert.notStrictEqual(version(),beforeResume,'the resume expiry committed no business revision');
-console.log('trigger driver: issued carriers reachable, ordered clock-end and entry-added queues with captured data, head-first admission, retention of an unadmitted event and of an unadmitted direct reading, row-tap and scheduled-time routes including two row taps over one list, a repeated tap of the captured row and the midnight reading, the dispatched provider call settling ready and error, on-work driver dispatch, detached progress and the recorded, independently scheduled expiry transition passed');
+
+// A reply the reply admission refuses is not the provider's own failure. The call already left the lane, so
+// a permission epoch that moved while it was in flight leaves its external result undecided: the operation
+// settles stale with the located reason and publishes no result, never the definite error an explicit retry
+// would replay as a second external mutation.
+sessionFacts(530000,null);
+press('Reset',531000);
+press('Start',532000);
+pump(593000);
+vm.runInContext('dealTriggers()',context);
+let inFlight=[];
+for(let turn=0;turn<40&&inFlight.length===0;turn++){
+  await new Promise(resolve=>setImmediate(resolve));
+  inFlight=JSON.parse(vm.runInContext('dealCapabilities.take()',context));
+}
+assert.strictEqual(inFlight.length,groupSize('countdown_end'),'the admitted clock-end invocations issued no call each: '+JSON.stringify(inFlight));
+vm.runInContext("configureDealSession({lifetime:'session-a',epochs:{'demo/facts':2},granted:['demo/facts'],classification:{'demo/facts/write':'read'},confirmation:{},origin:'supplied',requestAuthorizes:false,requestTarget:'',requestArguments:'',clockTrusted:true,period:0,now:593000,expiry:{}})",context);
+context.replies=inFlight.map(answer);
+vm.runInContext('dealCapabilities.deliver(replies)',context);
+await settle();
+current=checkpointState();
+for(const operation of routes.filter(entry=>entry.event==='countdown_end')){
+  assert.strictEqual(current['status_'+operation.operation],'stale','a refused reply settled outside the stale classification: '+operation.operation+' '+JSON.stringify({status:current['status_'+operation.operation],code:current['resultCode_'+operation.operation]}));
+  assert.strictEqual(current['resultCode_'+operation.operation],'REVOKED','a refused reply lost its located reason: '+operation.operation+' '+String(current['resultCode_'+operation.operation]));
+}
+assert.strictEqual(provider.calls.length>0,true,'a refused reply never reached the provider');
+vm.runInContext(hostFacts(593100,null),context);
+
+console.log('trigger driver: issued carriers reachable, ordered clock-end and entry-added queues with captured data, head-first admission, retention of an unadmitted event and of an unadmitted direct reading, row-tap and scheduled-time routes including two row taps over one list, a repeated tap of the captured row and the midnight reading, the dispatched provider call settling ready, error for a definite refusal and stale for a refused reply, on-work driver dispatch, detached progress and the recorded, independently scheduled expiry transition passed');
 })().catch(error=>{console.error(error);process.exit(1);});
