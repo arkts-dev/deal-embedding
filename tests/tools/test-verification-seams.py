@@ -16,7 +16,11 @@ control fails loudly instead of claiming coverage. A family whose production sea
 faked here; the matrix keeps its rows non-covered with a located reason.
 
 A crash cannot be caught by `finally` alone, so the bytes about to be replaced are journalled
-under build/ first and restored by the next run before any control executes. A control may also name
+under build/ first - with their mutated spelling and the commit they came from - and restored by the
+next run before any control executes. Recovery completes only a seam that is still in progress: the
+journal's backup must still be the bytes HEAD records for the path and the working file must still
+carry exactly the seam's mutated bytes. A journal that outlived a commit to the same path is stale,
+and recovery refuses it with a blocker instead of reverting the committed work. A control may also name
 `expect`, a fragment of the owning test's failure output: an unrelated failure then does not count as
 observed. A control does not undo the files its owning test wrote while the artifact was broken, so an
 owning test records the digest of its emitted pairs only after every mode passed: a pair the broken run
@@ -500,16 +504,35 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def tracked(relative):
+    """Whether git tracks the path, so a seam may only mutate committed bytes."""
+    listed = subprocess.run(['git', 'ls-files', '--error-unmatch', '--', relative], cwd=ROOT,
+                            capture_output=True, text=True)
+    return listed.returncode == 0
+
+
 def tracked_clean(relative):
     """A seam may only mutate a tracked file that has no uncommitted change, so it can restore
     the exact committed bytes and never overwrite unrelated work. Build artifacts are ignored."""
-    listed = subprocess.run(['git', 'ls-files', '--error-unmatch', '--', relative], cwd=ROOT,
-                            capture_output=True, text=True)
-    if listed.returncode != 0:
+    if not tracked(relative):
         return True
     status = subprocess.run(['git', 'status', '--porcelain', '--', relative], cwd=ROOT,
                             capture_output=True, text=True)
     return status.returncode == 0 and not status.stdout.strip()
+
+
+def commit_identity():
+    """The commit the journal is taken under, recorded as evidence; None outside a repository."""
+    result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def committed_bytes(relative):
+    """The bytes HEAD records for the path, or None when HEAD records no such path."""
+    result = subprocess.run(['git', 'show', 'HEAD:' + relative], cwd=ROOT, capture_output=True)
+    return result.stdout if result.returncode == 0 else None
 
 
 def tail(result):
@@ -517,12 +540,19 @@ def tail(result):
     return text[-1][:160] if text else f'exit {result.returncode}'
 
 
-def track(relative, original):
+def track(relative, original, mutated):
     BACKUP.mkdir(parents=True, exist_ok=True)
     temporary = BACKUP / 'original.bin.tmp'
     temporary.write_bytes(original)
     os.replace(temporary, BACKUP / 'original.bin')
-    JOURNAL.write_text(json.dumps({'path': relative, 'sha256': hashlib.sha256(original).hexdigest()}))
+    JOURNAL.write_text(json.dumps({
+        'path': relative,
+        'sha256': hashlib.sha256(original).hexdigest(),
+        # The exact bytes the seam is about to write, so recovery can prove the working file still
+        # carries this mutation instead of some later committed or uncommitted content.
+        'mutated': hashlib.sha256(mutated).hexdigest(),
+        'commit': commit_identity(),
+    }))
 
 
 def release():
@@ -535,23 +565,55 @@ def release():
         pass
 
 
+def stale(relative, reason):
+    """Report a journal that no longer describes an in-progress seam and write nothing.
+
+    Restoring such a journal would replace the working file with bytes that are not this seam's
+    origin, so the recovery step reports a blocker and keeps the journal and its backup as evidence.
+    """
+    raise SystemExit(f'verification seams: refusing to restore {relative}: {reason}; '
+                     f'that journal is stale and is retained at {BACKUP}, and no file was written')
+
+
 def recover():
-    """Restore a seam an interrupted previous run left mutated, before any source is trusted."""
+    """Restore a seam an interrupted previous run left mutated, before any source is trusted.
+
+    Recovery completes only a seam that is still in progress. The journal's backup must still be the
+    bytes HEAD records for the path, and the working file must still carry exactly the bytes the seam
+    wrote; restoring anything else would revert committed or uncommitted work that arrived after the
+    journal was written. A journal that fails either check is stale, and recovery refuses it with a
+    blocker instead of overwriting the tracked file with its pre-commit snapshot.
+    """
     if not JOURNAL.is_file():
         return
     entry = json.loads(JOURNAL.read_text())
     backup = BACKUP / 'original.bin'
-    path = ROOT / entry['path']
+    relative = entry['path']
+    path = ROOT / relative
     if not backup.is_file():
-        raise SystemExit(f'verification seams: an interrupted run left {entry["path"]} mutated without a backup')
+        raise SystemExit(f'verification seams: an interrupted run left {relative} mutated without a backup')
     original = backup.read_bytes()
     if hashlib.sha256(original).hexdigest() != entry['sha256']:
-        raise SystemExit(f'verification seams: the journal backup for {entry["path"]} is corrupt; refusing to overwrite it')
+        raise SystemExit(f'verification seams: the journal backup for {relative} is corrupt; refusing to overwrite it')
+    committed = committed_bytes(relative)
+    if committed is None:
+        if tracked(relative):
+            stale(relative, 'the path is tracked but HEAD records no bytes its backup could come from')
+    elif hashlib.sha256(committed).hexdigest() != entry['sha256']:
+        stale(relative, f'its backup was journalled under commit {entry.get("commit") or "unknown"} and no longer '
+                        f'equals the committed bytes at HEAD {commit_identity() or "unknown"}, so a commit moved it')
+    if not path.is_file():
+        stale(relative, 'the working file is absent, so its seam mutation cannot be proven')
+    mutated = entry.get('mutated')
+    if not isinstance(mutated, str):
+        stale(relative, 'the journal records no mutated bytes, so the working file cannot be proven still mutated')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != mutated:
+        stale(relative, 'the working file no longer carries the bytes the seam wrote')
     path.write_bytes(original)
     if hashlib.sha256(path.read_bytes()).hexdigest() != entry['sha256']:
-        raise SystemExit(f'verification seams: could not restore {entry["path"]} from the journal')
+        raise SystemExit(f'verification seams: could not restore {relative} from the journal')
     release()
-    print(f'verification seams: restored {entry["path"]} left mutated by an interrupted run')
+    print(f'verification seams: restored {relative} left mutated by an interrupted run')
 
 
 def anchor(seam, original):
@@ -608,8 +670,9 @@ def observe(seam):
     old, new = anchor(seam, original)
     if original.count(old) != 1:
         raise AssertionError(f'{seam["id"]}: seam text must occur exactly once in {seam["path"]}')
-    track(seam['path'], original)
-    path.write_bytes(original.replace(old, new, 1))
+    mutated = original.replace(old, new, 1)
+    track(seam['path'], original, mutated)
+    path.write_bytes(mutated)
     try:
         if hashlib.sha256(path.read_bytes()).hexdigest() == before:
             raise AssertionError(f'{seam["id"]}: mutation changed nothing in {seam["path"]}')
