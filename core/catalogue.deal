@@ -1071,6 +1071,7 @@ function exchangeWith(id: string, prefix: string, start: string, completion: str
   // this exchange declares and the argument snapshot the host confirmation binds.
   let part: execution.EmittedExchange = {id:prefix,operation:issued.id,moduleName:issued.module,functionName:issued.function,phase:start,pending:prefix+"_pending",sequence:prefix+"_sequence",ready:ready,arguments:"JSON.stringify(["+snapshot+"])"};
   result.helpers = result.helpers+execution.emittedRefusal(prefix,completion,false,start);
+  result.helpers = result.helpers+execution.emittedReplyRefusal(prefix,completion,false,start);
   result.helpers = result.helpers+"export function start_"+prefix+"(state: AppState, action: "+start+"): AppState { if (action.sequence !== state."+prefix+"_sequence || state."+prefix+"_pending || state."+prefix+"_sequence >= 9007199254740991"+guard+") { return state; } return {"+prefix+"_sequence: state."+prefix+"_sequence+1, "+prefix+"_action: action, "+prefix+"_target: action.id, "+prefix+"_pending: true, "+prefix+"_code: \"\", "+prefix+"_outcome: \"none\", "+prefix+"_message: \"\"}; }";
   // The call is the emitted send and reply policy of core/execution.deal: the Session facts, the host
   // classification and confirmation, the issued operation's recorded window and its currentness hook admit
@@ -1083,8 +1084,8 @@ function exchangeWith(id: string, prefix: string, start: string, completion: str
     +"  try { await "+alias+"."+issued.function+"("+call+"); }\n"
     // The completion records the outcome the transport decided for this call: a mutating exchange whose
     // provider died or timed out after the call left the lane is `unknown` and settles stale, never a
-    // definite failure a retry would replay, while a refusal before the send and a provider's own answer
-    // stay classified failures.
+    // definite failure a retry would replay, and a reply the reply admission above refuses is the same
+    // unknown outcome. Only a refusal before the send and a provider's own answer stay classified failures.
     +"  catch (unknownError) { let error: Error = unknownError as Error; ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message; }\n"
     +execution.exchangeReply(part)
     +"  return {id: action.id, sequence: sequence, revision: revision, phase: phase, at: liveNow, ok: ok, code: code, outcome: outcome, message: message};\n}";
@@ -1981,6 +1982,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
       // two descriptors that reach one operation still name their own attempt.
       let part: execution.EmittedExchange = {id:key,operation:issued.id,moduleName:issued.module,functionName:issued.function,phase:key,pending:"tap_pending_"+key,sequence:"tap_attempt_"+key,ready:ready,arguments:"JSON.stringify(["+snapshot+"])"};
       helpers = helpers+execution.emittedRefusal(key,"DescriptorReply",true,key);
+      helpers = helpers+execution.emittedReplyRefusal(key,"DescriptorReply",true,key);
       fields[fields.length] = authoredField(id,"tap_attempt_"+key,"number","0");
       // The pending marker is a live attempt like the exchange's: a restored panel starts idle, so the
       // descriptor's explicit tap retries instead of waiting for an effect that no longer exists.
@@ -1997,9 +1999,11 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
       dispatch = dispatch+"if (action.id === "+await literal(descriptor.id,"string")+") { if (action.sequence !== state.tap_attempt_"+key+" || state.tap_pending_"+key+" || state.tap_attempt_"+key+" >= 9007199254740991"+guard+") { return state; } return {tap_attempt_"+key+": state.tap_attempt_"+key+"+1, tap_pending_"+key+": true, tap_outcome_"+key+": \"none\", tap_code_"+key+": \"\", tap_message_"+key+": \"\"}; } ";
       calls = calls+"if (action.id === "+await literal(descriptor.id,"string")+") { if (state.status_"+issued.id+" !== \"pending\" || state.sequence_"+issued.id+" !== action.sequence+1 || state.phase_"+issued.id+" !== "+s.encode(key)+") { return refused_"+key+"(action.id, -1, -1, 0, \"NOT_ADMITTED\", \"Not admitted\"); } "+execution.emittedSend(part)+" let ok: boolean = true; let outcome: string = \"success\"; let code: string = \"\"; let message: string = \"\"; let text: string = \"\"; try { let value: unknown = await "+alias+"."+issued.function+"("+call+"); text = replyText(value); } catch (unknownError) { let error: Error = unknownError as Error; ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message; } "+execution.exchangeReply(part)+" return {id: action.id, sequence: sequence, revision: revision, phase: phase, at: liveNow, ok: ok, outcome: outcome, code: code, message: message, text: text}; } ";
       let retire: string = "tap_pending_"+key+": false, tap_outcome_"+key+": \"unknown\", tap_code_"+key+": \"STALE\", tap_message_"+key+": \"Invocation no longer current\"";
-      // A refused reply records its own classification and located message and keeps the prior accepted
-      // result unchanged: `failure` is a terminal failure the view explains, not an idle control and not an
-      // erasure of the answer already displayed. Only a published reply replaces the stored result.
+      // A refusal records its own classification and located message and keeps the prior accepted result
+      // unchanged: a pre-send denial or a provider's own answer is the terminal failure the view explains,
+      // while a refused reply after the call left the lane records the unknown outcome of an invocation
+      // this Session can no longer decide, and settles the operation stale. Either way the control leaves
+      // its waiting state, nothing is erased, and only a published reply replaces the stored result.
       recorded = recorded+"if (action.id === "+await literal(descriptor.id,"string")+") { "+execution.emittedAttempt(part)+" if (!action.ok) { return {tap_pending_"+key+": false, tap_outcome_"+key+": action.outcome, tap_code_"+key+": action.code, tap_message_"+key+": action.message}; } "+execution.emittedCurrent(part,retire)+" return {tap_pending_"+key+": false, tap_outcome_"+key+": action.outcome, tap_code_"+key+": action.code, tap_message_"+key+": action.message, tap_result_"+key+": action.text}; } ";
       controls = controls+"ui.Text(text: "+await literal(descriptor.label,"string")+")";
       if (Object.hasOwn(descriptor,"input")) { let draft: bindings.Draft = descriptor.input as bindings.Draft;

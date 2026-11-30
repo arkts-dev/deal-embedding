@@ -1437,13 +1437,16 @@ if(group==='all'||group==='descriptor') {
   assert.deepEqual(sent,[],'a host-denied mutation dispatched');
   app.configure();
   // The invocation window decides the reply, not only the send: a window that elapsed while the call was
-  // in flight refuses the result and changes no business value.
+  // in flight refuses the result and changes no business value. The call left the lane, so the refusal is
+  // the unknown outcome of an external result this Session cannot decide: the operation settles stale with
+  // its located code, never the definite failure an explicit retry would replay as a second send.
   app.configure({expiry:{'host/notes/send':{relativeMs:0}}});
   app.press('Button','Send note');
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'a zero relative window refused the send instead of the reply');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'EXPIRED','a reply past its window was not refused with EXPIRED');
-  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'failure','an expired reply was not recorded as a classified failure');
+  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'unknown','an expired reply published a definite classification');
+  assert.strictEqual(s().status_note_op,'stale','an expired reply settled the operation outside the stale classification');
   assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','an expired reply discarded the prior accepted result');
   assert.strictEqual(s().f_section_panel_tap_pending_send_note,false,'an expired reply left the attempt in flight');
   // An instant that has already passed authorizes no dispatch at all.
@@ -1452,19 +1455,27 @@ if(group==='all'||group==='descriptor') {
   sent=await app.pump();
   assert.deepEqual(sent,[],'a passed window dispatched anyway');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'EXPIRED','a passed window was not refused with EXPIRED');
+  // That refusal was decided before the call left the lane, so it stays the definite failure an explicit
+  // retry may legitimately re-issue north of the same window check.
+  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'failure','a refused send was recorded as an undecidable reply');
+  assert.strictEqual(s().status_note_op,'error','a refused send settled the operation outside the error classification');
   app.configure();
-  // A grant, an epoch or a Session lifetime that moved while the call was in flight decides the reply.
+  // A grant, an epoch or a Session lifetime that moved while the call was in flight decides the reply: the
+  // call already left the lane, so each of these refusals is the same unknown outcome and settles stale.
   app.press('Button','Send note');
   app.configure({epochs:{'host/notes':2}});
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'the revoked reply dispatched instead of answering its call');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'REVOKED','a reply under a moved epoch was not refused with REVOKED');
+  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'unknown','a reply under a moved epoch published a definite classification');
+  assert.strictEqual(s().status_note_op,'stale','a reply under a moved epoch settled the operation outside the stale classification');
   assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','a reply under a moved epoch discarded the prior accepted result');
   app.configure();
   app.press('Button','Send note');
   app.configure({lifetime:'session-2'});
   sent=await app.pump();
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'REVOKED','a reply under a replaced Session lifetime was not refused');
+  assert.strictEqual(s().status_note_op,'stale','a reply under a replaced Session lifetime settled the operation outside the stale classification');
   app.configure();
   // A relative window captured in another Session period admits nothing: a suspend and a resume each
   // start a new period, so the reply of the call in flight is EXPIRED and publishes no business result
@@ -1475,6 +1486,8 @@ if(group==='all'||group==='descriptor') {
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'the period change refused the send instead of the reply');
   assert.strictEqual(s().f_section_panel_tap_code_send_note,'EXPIRED','a reply from another Session period was not refused with EXPIRED');
+  assert.strictEqual(s().f_section_panel_tap_outcome_send_note,'unknown','a reply from another Session period published a definite classification');
+  assert.strictEqual(s().status_note_op,'stale','a reply from another Session period settled the operation outside the stale classification');
   assert.strictEqual(s().f_section_panel_tap_result_send_note,'Sent','a reply from another Session period discarded the prior accepted result');
   assert.strictEqual(s().f_section_panel_tap_pending_send_note,false,'a reply from another Session period left the attempt in flight');
   app.configure();
@@ -1660,6 +1673,20 @@ if(group==='all'||group==='custom') {
   assert.strictEqual(refusalState().f_keep_reason,'STALE','an obsolete written invocation lost its located reason');
   assert.strictEqual(refusalState().f_keep_sent,'ok','an obsolete written invocation discarded the prior accepted result');
   assert.strictEqual(refusalState().f_keep_pending,false,'an obsolete written invocation left its attempt in flight');
+  // A reply the reply admission refuses is the other stale classification: the call already left the lane,
+  // so its external outcome is unknown, the operation settles stale with the located reason and the result
+  // the writer already published stays authoritative. Nothing is replayed automatically.
+  refusalApp.configure({expiry:{'host/notes/send':{relativeMs:5000}},period:1});
+  refusalApp.press('Button','Send');
+  refusalApp.configure({expiry:{'host/notes/send':{relativeMs:5000}},period:2});
+  refusedSent=await refusalApp.pump();
+  assert.deepEqual(refusedSent,['host/notes.send(["Later"])'],'the period change refused the written send instead of the reply: '+JSON.stringify(refusedSent));
+  assert.strictEqual(refusalState().status_keep_op,'stale','a refused written reply settled outside the stale classification: '+JSON.stringify({status:refusalState().status_keep_op,reason:refusalState().f_keep_reason}));
+  assert.strictEqual(refusalState().f_keep_reason,'EXPIRED','a refused written reply lost its located reason: '+String(refusalState().f_keep_reason));
+  assert.ok(String(refusalState().f_keep_detail).includes('Invocation expired'),'a refused written reply lost its located message: '+String(refusalState().f_keep_detail));
+  assert.strictEqual(refusalState().f_keep_sent,'ok','a refused written reply discarded the prior accepted result');
+  assert.strictEqual(refusalState().f_keep_pending,false,'a refused written reply left its attempt in flight');
+  refusalApp.configure();
   // A written effect's mutation runs the same authority: without a host confirmation it dispatches
   // nothing, the approved argument snapshot dispatches once, and a host denial is final.
   app.configure({classification:{'host/notes/send':'mutating','host/notes/archive':'read'}});
@@ -1679,13 +1706,16 @@ if(group==='all'||group==='custom') {
   assert.deepEqual(sent,[],'a host-denied written mutation dispatched');
   app.configure();
   // A relative window captured in another Session period admits nothing: the reply of the call in flight
-  // is EXPIRED and publishes no business result, exactly as the catalogue exchange refuses it.
+  // is EXPIRED and publishes no business result, exactly as the catalogue exchange refuses it. The call
+  // already left the lane, so the writer's own reducer records the located refusal and the operation
+  // settles stale under the unknown outcome, never the definite failure an explicit retry would replay.
   app.configure({expiry:{'host/notes/send':{relativeMs:5000}},period:1});
   app.press('Button','Send');
   app.configure({expiry:{'host/notes/send':{relativeMs:5000}},period:2});
   sent=await app.pump();
   assert.deepEqual(sent,['host/notes.send(["Buy milk"])'],'the period change refused the written send instead of the reply');
-  assert.strictEqual(s().f_note_sent,'EXPIRED','a written reply from another Session period was published');
+  assert.strictEqual(s().f_note_sent,'EXPIRED','a written reply from another Session period published its result');
+  assert.strictEqual(s().status_note_op,'stale','a written reply from another Session period settled the operation outside the stale classification');
   assert.strictEqual(s().f_note_pending,false,'a written reply from another Session period left the attempt in flight');
   app.configure();
   // The second written section is admitted through its own issued operation and its own composed record:
