@@ -2,6 +2,7 @@ import * as embedding from "embedding";
 import * as tables from "std/table";
 import * as s from "./construction-schema";
 import * as data from "embedding/policy-data";
+import * as plans from "./plan";
 
 // Issued after compiler resolution. Model strings cannot create sources or type identities.
 export class Source {
@@ -47,6 +48,23 @@ export function domain(type: string): embedding.WireType {
   if (type === "Record<string, unknown>") { return {kind:"record",fields:fields,element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
   if (type.endsWith("[]")) { return {kind:"array",fields:fields,element:domain(type.substring(0,type.length-2)),maximum:8192,minimumNumber:0,maximumNumber:0}; }
   s.reject("Unknown declared source type: "+type);
+}
+// The declared wire domain of a plan input source, where the plan fixes one: numeric bounds when
+// supplied, a choice's issued index range and the shared temporal domains. A host domain is used only
+// where the plan leaves the value unbounded, so a frozen parameter narrower than what the control can
+// produce keeps that binding open instead of exempting the state-backed argument from the wire check.
+// The whole-writing route reserves the sources its own written state implements, so the same declared
+// domain decides its bindings.
+export function inputDomain(input: plans.Input): embedding.WireType {
+  let fields: embedding.WireField[] = [];
+  if (input.kind === "toggle") { return {kind:"boolean",fields:fields,element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
+  if (input.kind === "text") { return {kind:"string",fields:fields,element:null,maximum:8192,minimumNumber:0,maximumNumber:0}; }
+  let minimum: number = -1.7976931348623157e308; let maximum: number = 1.7976931348623157e308;
+  if (Object.hasOwn(input,"min")) { minimum = input.min as number; }
+  if (Object.hasOwn(input,"max")) { maximum = input.max as number; }
+  if (input.kind === "choice") { minimum = 0; maximum = input.options.length-1; }
+  if (input.kind === "time") { if (minimum < 0) { minimum = 0; } if (maximum > 1439) { maximum = 1439; } }
+  return {kind:"number",fields:fields,element:null,maximum:0,minimumNumber:minimum,maximumNumber:maximum};
 }
 export function reserve(registry: Registry, issued: Source): void {
   s.identifier(issued.id); s.nonblank(issued.type); s.nonblank(issued.getter); s.nonblank(issued.ready);

@@ -21,8 +21,9 @@ function open(mode,options={}){
   const context=vm.createContext({sources});
   vm.runInContext(fs.readFileSync('android/assets/embedding/bindings/sandbox.js','utf8'),context);
   if(options.contracts)vm.runInContext('configureDealCapabilities('+JSON.stringify(options.contracts)+')',context);
-  // Host Session facts for the provider-bearing pair: a granted, read-classified probe.
-  vm.runInContext("configureDealSession({lifetime:'session-1',epochs:{'host/probe':4},granted:['host/probe'],classification:{'host/probe/read':'read'},confirmation:{},clockTrusted:true,now:1000,expiry:{}});",context);
+  // Host Session facts for the provider-bearing pair: a granted, read-classified probe. A mode may supply
+  // its own facts, so a mutating operation is admitted only by the confirmation of the snapshot it carries.
+  vm.runInContext(options.session || "configureDealSession({lifetime:'session-1',epochs:{'host/probe':4},granted:['host/probe'],classification:{'host/probe/read':'read'},confirmation:{},clockTrusted:true,now:1000,expiry:{}});",context);
   vm.runInContext(fs.readFileSync(path.join(dealUi,'runtime-js/checkpoint.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(dealUi,'runtime-js/session.js'),'utf8'),context);
   // A declared effect runs through the host contract; without one the fixture refuses effects.
@@ -44,6 +45,7 @@ function open(mode,options={}){
     tree:()=>JSON.parse(vm.runInContext('__session.snapshot()',context)).tree,
     state:()=>vm.runInContext('createDealUiCheckpoint(__rt,__checkpointSchema,__entry.bridgeSchemaDigest.$f()).decode(JSON.parse(__session.checkpoint()),__entry.bridgeInitialState.$sig.substring(4))',context),
     dispatch:(slot,raw)=>vm.runInContext(`__session.dispatch(${slot},${JSON.stringify(raw)})`,context),
+    take:()=>JSON.parse(vm.runInContext('dealCapabilities.take()',context)),
     settle:async request=>{let delivered=0;
       for(let turn=0;turn<20;turn++){
         await new Promise(resolve=>setImmediate(resolve));
@@ -68,8 +70,10 @@ const withText=(tree,text,style='')=>texts(tree).filter(entry=>entry.text===text
 // A numeric figure binds the shipped numeric presentation component, never a text rendering.
 const numberValues=tree=>{const found=[];nodes(tree,'NumberText',node=>found.push(props(node).value.numberValue));return found;};
 const clockMinutes=tree=>{const found=[];nodes(tree,'ClockText',node=>found.push(props(node).minutes.numberValue));return found;};
+// One labelled button of the rendered tree: its dispatch slot and the number value it delivers.
+const buttonByText=(tree,label)=>{let found;nodes(tree,'Button',node=>{const current=props(node);if(current.text!==undefined&&current.text.stringValue===label)found={slot:slot(node,'onClick'),value:current.value===undefined?undefined:current.value.numberValue};});return found;};
 // The declared provider contract the generation harness passes for the scalar-read plan.
-const {providerContract,declaration}=require('./fixtures/provider-contract.js');
+const {providerContract,factsContract,declaration}=require('./fixtures/provider-contract.js');
 
 (async()=>{
 
@@ -287,8 +291,7 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
   assert(source.includes('ui.Button(text: "Load Scalar", value: state.f_parts_scalar_0_sequence, onClick: action app.f_parts_Load_scalar_0 {sequence: payload})'),source);
   assert(source.includes('ui.Text(text: state.f_parts_scalar_0_notice_display)'),source);
   assert(!source.includes('{sequence: state.'),'the Load action never binds its payload field to a state read');
-  const loadButton=()=>{let found;nodes(runtime.tree(),'Button',node=>{if(props(node).text.stringValue==='Load Scalar')found={slot:slot(node,'onClick'),value:props(node).value.numberValue};});return found;};
-  let load=loadButton();
+  let load=buttonByText(runtime.tree(),'Load Scalar');
   assert(load!==undefined&&Number.isInteger(load.slot),'the emitted pair binds the Load button');
   assert.strictEqual(load.value,runtime.state().f_parts_scalar_0_sequence,'the Button binds the current sequence as its number value');
   runtime.dispatch(load.slot,String(load.value));
@@ -302,7 +305,7 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
   assert.strictEqual(loaded.f_parts_scalar_0_text_display,'Scalar: 42 ','the derived text follows the loaded value');
   assert.deepEqual(withText(runtime.tree(),'Loaded').length,1,'the status text renders');
   assert.deepEqual(withText(runtime.tree(),loaded.f_parts_scalar_0_text_display).length,1,'the derived numeric text renders');
-  load=loadButton();
+  load=buttonByText(runtime.tree(),'Load Scalar');
   assert.strictEqual(load.value,loaded.f_parts_scalar_0_sequence,'the Load button follows the incremented sequence');
   // A stale sequence value is refused: the guard compares the delivered number with the current one.
   runtime.dispatch(load.slot,String(loaded.f_parts_scalar_0_sequence-1));
@@ -314,6 +317,65 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
   assert.strictEqual(stale.f_parts_scalar_0_pending,false);
 }
 
+// --- whole-bindings: the whole-writing fallback issues the requested operation over the state field its
+// own draft declares, and the written provider effect is dispatched through the composed admission,
+// currentness and no-replay machinery rather than a writer-owned call.
+async function wholeBindings(){
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const quiet=async()=>{for(let turn=0;turn<20;turn++)await tick();};
+  // The provider classifies the disclosed function as a mutation, so only the host's approval of the exact
+  // validated argument snapshot the operation constructs admits the call.
+  const runtime=open('whole-bindings',{contracts:[factsContract],effects:true,
+    session:"configureDealSession({lifetime:'session-1',epochs:{'demo/facts':3},granted:['demo/facts'],classification:{'demo/facts/write':'mutating'},confirmation:{'demo/facts/write#[3]':'approved'},clockTrusted:true,now:1000,expiry:{}});"});
+  const deal=runtime.deal();
+  assert.equal(fs.readFileSync(path.join(emitted,'whole-bindings','provider-0.d.deal'),'utf8').trim(),declaration(factsContract),'the pair compiled against the contract this item serves');
+  assert(deal.includes('export class f_whole_Submit {\n  sequence: number;\n}'),'the written attempt action is not declared by the writer: '+deal.slice(0,900));
+  // One control starts the operation; nothing runs without an explicit press.
+  const press=async()=>{
+    const control=buttonByText(runtime.tree(),'Record');
+    runtime.dispatch(control.slot,String(control.value));
+    for(let turn=0;turn<20;turn++){await tick();const pending=runtime.take();if(pending.length)return pending;}
+    return [];
+  };
+  const deliver=async(request,value)=>{
+    runtime.context.replies=[{id:request.id,ok:true,value:value}];
+    vm.runInContext('dealCapabilities.deliver(replies)',runtime.context);
+    await quiet();
+  };
+  let record=buttonByText(runtime.tree(),'Record');
+  assert(record!==undefined&&Number.isInteger(record.slot),'the emitted pair binds the record control');
+  assert.deepEqual(runtime.take(),[],'the emitted pair dispatched a call before any press');
+  const first=await press();
+  assert.equal(first.length,1,'the admitted press issued one provider call, not '+first.length);
+  assert.equal(first[0].module,'demo/facts');assert.equal(first[0].function,'write');
+  assert.deepEqual(first[0].args,[3],'the call does not carry the state field the issued binding names');
+  // A duplicate press while that invocation is pending preserves it and starts no second call.
+  const duplicate=buttonByText(runtime.tree(),'Record');
+  runtime.dispatch(duplicate.slot,String(duplicate.value));
+  await quiet();
+  assert.deepEqual(runtime.take(),[],'a duplicate pending press dispatched a second call');
+  // The reply settles the issued operation and reaches the writer's own completion reducer.
+  await deliver(first[0],7);
+  let current=runtime.state();
+  assert.strictEqual(current.status_record,'ready','the delivered reply did not settle the operation');
+  assert.strictEqual(current.sequence_record,1,'the duplicate press advanced the invocation');
+  assert.strictEqual(current.expires_record,0,'the operation captured a window the Session never published');
+  assert.strictEqual(current.f_whole_recorded,7,'the writer did not receive the provider result');
+  assert.strictEqual(current.f_whole_status,'stored','the writer\'s completion reducer did not publish its result');
+  assert.deepEqual(withText(runtime.tree(),'stored').length,1,'the settled status renders');
+  // The settled record is re-admitted as a new invocation under its own sequence, so an explicit press
+  // after a completion is a fresh call and never a replay of the settled one.
+  const second=await press();
+  assert.equal(second.length,1,'a press after the settled record issued no call');
+  assert.deepEqual(second[0].args,[3],'the re-admitted call lost its issued argument snapshot');
+  await deliver(second[0],9);
+  current=runtime.state();
+  assert.strictEqual(current.sequence_record,2,'the re-admitted call did not advance the sequence');
+  assert.strictEqual(current.f_whole_recorded,9,'the re-admitted call did not publish its result');
+  assert.equal(await runtime.settle(11),0,'an unpressed reply issued a provider call');
+  assert.strictEqual(runtime.state().f_whole_recorded,9,'an unrequested reply changed the business result');
+}
+
 // --- classified-part: the emitted scene lifecycle through the production Session.
 // The written scene is the pair the packaged generation entry emitted and the production compiler
 // checked; the states below are the compiled authoritative record after committed dispatches, so the
@@ -322,10 +384,9 @@ const {providerContract,declaration}=require('./fixtures/provider-contract.js');
 function sceneLifecycle(){
   const field=name=>'f_gap_'+name;
   const surface=tree=>{let found;nodes(tree,'Surface',node=>{found={frame:slot(node,'onFrame'),shapes:props(node).shapes.stringValue,width:props(node).width.numberValue};});return found;};
-  const buttons=tree=>{let start;nodes(tree,'Button',node=>{if(props(node).text!==undefined&&props(node).text.stringValue==='Start')start=slot(node,'onClick');});return start;};
   const input=tree=>{let change;nodes(tree,'TextField',node=>{if(change===undefined)change=slot(node,'onChange');});return change;};
   const runtime=open('classified-part');
-  const start=buttons(runtime.tree()),change=input(runtime.tree()),picture=surface(runtime.tree());
+  const start=buttonByText(runtime.tree(),'Start').slot,change=input(runtime.tree()),picture=surface(runtime.tree());
   assert(Number.isInteger(start)&&Number.isInteger(change)&&Number.isInteger(picture.frame),'the emitted scene binds its start, its read input and its Surface frame handler');
   let current=runtime.state();
   assert.strictEqual(current[field('snapshot_scene_value')],0,'a scene before its start holds no snapshot');
@@ -375,13 +436,14 @@ function sceneLifecycle(){
   assert(Number.isInteger(reopenedPicture.frame),'the reopened scene lost its Surface');
   // A new start after settling is a new explicit action: it takes a fresh snapshot of the current read
   // inputs and a fresh unsettled scene.
-  reopened.dispatch(buttons(reopened.tree()),'0');
+  reopened.dispatch(buttonByText(reopened.tree(),'Start').slot,'0');
   const restarted=reopened.state();
   assert.strictEqual(restarted[field('snapshot_scene_value')],restored['f_parts_value'],'a new start after settling did not take a fresh snapshot');
   assert.strictEqual(restarted[field('settled_scene')],false,'a new start after settling kept the settled marker');
   assert.strictEqual(restarted[field('frames_scene')],0,'a new start after settling kept the settled frame count');
 }
 sceneLifecycle();
+await wholeBindings();
 
-console.log('emitted runtime: toggle boolean payload, guarded draft reason and reason-free state, the five notice sites, the emitted scalar-read Load payload, the pack fact containers, the read-only catalogue sections and the emitted scene lifecycle passed');
+console.log('emitted runtime: toggle boolean payload, guarded draft reason and reason-free state, the five notice sites, the emitted scalar-read Load payload, the pack fact containers, the read-only catalogue sections, the whole-writing route\'s issued operation and the emitted scene lifecycle passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

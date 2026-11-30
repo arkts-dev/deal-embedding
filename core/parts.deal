@@ -166,21 +166,6 @@ export function presentationFixedHelpers(): string {
   source = source+"export function decimalText(value: number, decimals: number): string { if (!Number.isFinite(value)) { return String(value); } if (!(decimals >= 0)) { return numberText(value); } let negative: boolean = value < 0; let raw: string = String(value); if (negative) { raw = raw.substring(1); } let parts: string[] = decimalParts(raw); let digits: string = parts[1]; let point: number = shortInteger(parts[0]); let shift: number = point+decimals-digits.length; let kept: string = \"\"; if (shift >= 0) { kept = digits; let step: number = 0; while (step < shift) { kept = kept+\"0\"; step = step+1; } } else { let keep: number = digits.length+shift; let index: number = 0; for (let ch of digits) { if (index < keep) { kept = kept+ch; } index = index+1; } if (keep >= 0) { index = 0; let next: number = 0; for (let ch of digits) { if (index === keep) { next = charDigit(ch); } index = index+1; } if (next >= 5) { kept = carryDigits(kept); } } } return fixedPoint(kept,decimals,negative); }";
   return source;
 }
-// The declared wire domain of an issued input, where the plan fixes one: numeric bounds when supplied,
-// a choice's issued index range and the shared temporal domains. A host domain is used only where the
-// plan leaves the value unbounded, so a frozen parameter narrower than what the control can produce
-// keeps that binding open instead of exempting the state-backed argument from the wire check.
-function inputWire(input: plans.Input): embedding.WireType {
-  let fields: embedding.WireField[] = [];
-  if (input.kind === "toggle") { return {kind:"boolean",fields:fields,element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
-  if (input.kind === "text") { return {kind:"string",fields:fields,element:null,maximum:8192,minimumNumber:0,maximumNumber:0}; }
-  let minimum: number = -1.7976931348623157e308; let maximum: number = 1.7976931348623157e308;
-  if (Object.hasOwn(input,"min")) { minimum = input.min as number; }
-  if (Object.hasOwn(input,"max")) { maximum = input.max as number; }
-  if (input.kind === "choice") { minimum = 0; maximum = input.options.length-1; }
-  if (input.kind === "time") { if (minimum < 0) { minimum = 0; } if (maximum > 1439) { maximum = 1439; } }
-  return {kind:"number",fields:fields,element:null,maximum:0,minimumNumber:minimum,maximumNumber:maximum};
-}
 // The plan input kinds this part implements. One list decides the formula operands, the inputs
 // alternative, the emitted control and the values every input reducer preserves, so a new kind is
 // never handled in one place only.
@@ -550,7 +535,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     }
     fields[fields.length] = {name:fieldName,type:actionType,role:"authoritative",dependencies:[],initial:initial,owner:"parts"};
     let sourceReady: string = "true"; if (valueType === "number" && input.kind !== "choice") { sourceReady = "f_parts_"+input.id+"_ready"; }
-    bindings.reserve(registry,{id:input.id,type:valueType,schema:inputWire(input),dependencies:[],owner:"parts",payloadOwner:"",getter:"f_parts_"+input.id,ready:sourceReady});
+    bindings.reserve(registry,{id:input.id,type:valueType,schema:bindings.inputDomain(input),dependencies:[],owner:"parts",payloadOwner:"",getter:"f_parts_"+input.id,ready:sourceReady});
     declarations = declarations+"export class Change_"+input.id+" { value: "+actionType+"; }";
     updates[updates.length] = {action:"Change_"+input.id,function:"change_"+input.id};
     let changes: string = inputValues(plan,input.id);
