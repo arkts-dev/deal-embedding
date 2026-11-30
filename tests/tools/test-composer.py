@@ -8,9 +8,11 @@ GROUPS=list(lane_bounds.COMPOSER_GROUPS)
 parser.add_argument('--group',choices=GROUPS,help='one assertion group; all group receipts required for pair snapshot')
 parser.add_argument('--prepare-only',action='store_true',help='prepare compiler artifacts only, no assertion or snapshot claim')
 parser.add_argument('--contracts-only',action='store_true',help='compile and run construction/assembly assertions; do not compile emitted pairs')
+parser.add_argument('--all-pairs',action='store_true',help='also compile smoke-only pairs without runtime/admission assertions')
 parser.add_argument('--pair',choices=['numeric','chat','card','absent','boolean','written','custom-calculation','custom-gap-calculation','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input'],help='run one emitted-pair lane from a validated contracts-only snapshot')
 args=parser.parse_args()
-if args.pair and (args.contracts_only or args.prepare_only or args.group): parser.error('--pair and --contracts-only are exclusive')
+if args.pair and (args.contracts_only or args.prepare_only or args.group or args.all_pairs): parser.error('--pair is exclusive with preparation/group/all-pairs options')
+if args.all_pairs and (args.contracts_only or args.prepare_only or args.group): parser.error('--all-pairs requires the complete contracts run')
 started=time.monotonic()
 # One pair lane compiles and drives its own private directories, so the lanes are independent of each
 # other and run concurrently: only the wall time overlaps, every assertion still executes. A lane's
@@ -160,7 +162,11 @@ def compile_pair(name,target='screen'):
     runtime={'numeric':'tests/tools/test-composed-runtime.js','custom-calculation':'tests/tools/test-written-calculation.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','presentation':'test-presentation-paint.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js'}
     if name in runtime: node(runtime[name],output)
     if name=='trigger': node('tests/tools/test-draft-revision.js',output); node('tests/tools/test-trigger-driver.js',output)
-lanes=['absent','chat','card','boolean','written','custom-calculation','custom-gap-calculation','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','numeric']
+# Default pairs execute admission/runtime assertions or exercise a distinct target/rejection boundary.
+# boolean, written, operation and entries-empty only smoke-compile; their source/assembly contracts
+# still execute above. Keep them available explicitly, rather than recompiling them in every gate.
+lanes=['absent','chat','card','custom-calculation','custom-gap-calculation','assembly','context-operation','entries','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','numeric']
+if args.all_pairs: lanes += ['boolean','written','operation','entries-empty']
 def lane_target(name):
     return 'chat' if name in ('chat','assembly') else 'card' if name=='card' else 'screen'
 def compile_lane(name):

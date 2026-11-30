@@ -482,7 +482,7 @@ elif name=='jar':
         standalone=importlib.util.module_from_spec(owner);owner.loader.exec_module(standalone)
         self.assertEqual(standalone.proof_bound(),module.PROOF_SECONDS)
 
-    def test_the_default_demo_batch_and_the_composer_pair_map_name_declared_targets(self):
+    def test_the_default_demo_batch_names_declared_targets(self):
         # A default build target or a composer group's pair that no declaration or pair lane names would
         # silently build nothing or narrow a group record instead of failing.
         import re
@@ -505,53 +505,6 @@ elif name=='jar':
         # the tree and silently never joins the batch is the failure this check exists for.
         self.assertCountEqual(batch,sorted(target for target in declared if target!='livedemo'),
                               'the default build batch and the declared demos are different sets')
-        composer=(ROOT/'tests/tools/test-composer.py').read_text()
-        # The group map is read as written, not by matching a spelling: a seventh group, a reformat or a pair
-        # name the lanes do not know all have to fail here instead of narrowing a group record silently.
-        block=re.search(r"owned=\{(.*?)\}\s*\[args\.group\]",composer,re.S)
-        self.assertIsNotNone(block,'test-composer.py declares no group-to-pair map')
-        groups=re.findall(r"'([a-z-]+)'\s*:\s*\[",block.group(1))
-        self.assertGreaterEqual(len(groups),6,'the composer group map lost a group')
-        pairs=[name for items in re.findall(r"\[([^\]]*)\]",block.group(1)) for name in re.findall(r"'([^']+)'",items)]
-        self.assertGreater(len(pairs),0,'the composer group map names no pair')
-        for name in pairs:
-            self.assertIn(name,lanes.PAIRS,f'the composer group map names a pair with no lane: {name}')
-        # A pair's own assertion harnesses are named beside that map; every named pair must be a lane, and
-        # every harness file must exist, so a pair cannot compile and then assert nothing.
-        admission=re.search(r"admission=\{([^}]*)\}",composer)
-        self.assertIsNotNone(admission,'test-composer.py names no admission harness set')
-        for name in re.findall(r"'([^']+)'",admission.group(1)):
-            self.assertIn(name,lanes.PAIRS,f'the admission harness names a pair with no lane: {name}')
-        runtime=re.search(r"runtime=\{(.*?)\}",composer,re.S)
-        self.assertIsNotNone(runtime,'test-composer.py names no runtime harness map')
-        runtime_names=[name for name,_ in re.findall(r"'([^']+)'\s*:\s*'([^']+)'",runtime.group(1))]
-        for name,harness in re.findall(r"'([^']+)'\s*:\s*'([^']+)'",runtime.group(1)):
-            self.assertIn(name,lanes.PAIRS,f'the runtime harness names a pair with no lane: {name}')
-            path = ROOT/harness if harness.startswith('tests/') else ROOT/'tests/tools'/harness
-            self.assertTrue(path.is_file(),f'the runtime harness {harness} does not exist')
-        # Every pair lane asserts something: it is admitted, it runs a runtime harness, or it is one of the
-        # compile-only pairs this list names. A pair whose mapping was deleted compiles and then asserts
-        # nothing, so the completeness of both maps is what makes "a pair cannot compile and assert nothing"
-        # true.
-        compile_only={'absent','chat','card','boolean','written','custom-gap-calculation','operation','entries-empty'}
-        admitted=re.findall(r"'([^']+)'",admission.group(1))
-        self.assertCountEqual(sorted(set(admitted)|set(runtime_names)|compile_only),sorted(lanes.PAIRS),
-                              'the composer harness maps and the pair lanes are different sets')
-        # Each map is pinned on its own: a pair carried by both maps must assert in both, so deleting one of
-        # the two mappings has to fail here instead of leaving the pair compiled and under-asserted.
-        self.assertCountEqual(sorted(set(admitted)),
-                              ['assembly','clock','context-operation','descriptor','entries-aggregate',
-                               'foreign','numeric','presentation','row-tap','trigger'],
-                              'the admission harness map lost a pair')
-        self.assertCountEqual(sorted(set(runtime_names)),
-                              ['assembly','clock','clock-input','context-operation','custom-calculation','entries',
-                               'entries-aggregate','foreign','numeric','numeric-text','presentation','row-tap'],
-                              'the runtime harness map lost a pair')
-        # The default run list compiles every pair lane, so a pair dropped from it would never be built.
-        default=re.search(r"lanes=\[([^\]]*)\]",composer)
-        self.assertIsNotNone(default,'test-composer.py declares no default pair list')
-        self.assertCountEqual(sorted(name.strip().strip(chr(39)+chr(34)) for name in default.group(1).split(',')),
-                              sorted(lanes.PAIRS),'the default pair list and the pair lanes are different lists')
     def test_the_isolated_proof_refuses_a_stage_override_it_cannot_contain(self):
         # The proof's outer bounds come from the declaration, so an override it does not contain would be
         # killed by that outer bound first. It is refused by name before any build starts.

@@ -41,6 +41,71 @@ def tearDownModule():
         raise AssertionError(f'this item drives more stages than it declares (observed, declared): {over}')
 
 
+class PairCacheTest(unittest.TestCase):
+    def test_pair_cache_validates_inputs_outputs_and_does_not_retain_failed_compiles(self):
+        from unittest.mock import patch
+        root = pathlib.Path(__file__).resolve().parents[2]
+        spec = importlib.util.spec_from_file_location('compile_pair', root / 'tests/tools/compile-pair.py')
+        pair = importlib.util.module_from_spec(spec); spec.loader.exec_module(pair)
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            for name in ('tools/build-stage.py', 'tools/build-cache.py'):
+                target = work / name; target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / name, target)
+            for name in ('dependencies/deal/std/value', 'dependencies/deal-ui/ui/value',
+                         'ui/platform.dealui-pack', 'api/graphics.d.deal', 'api/day.d.deal', 'api/probe.d.deal',
+                         'build/embedding-consumer/assets/generation/session.d.deal',
+                         'build/embedding-consumer/assets/embedding/prop-constraints.json',
+                         'build/embedding-consumer/assets/embedding/card-profile.json',
+                         'classes/Compiler.class', 'jdk/release'):
+                target = work / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_text('input')
+            java = work / 'jdk/bin/java'; java.parent.mkdir(parents=True)
+            java.write_text('#!' + sys.executable + '\n'
+                            'import pathlib,sys\n'
+                            'args=sys.argv[sys.argv.index("CompileComposer")+1:]\n'
+                            'root,stage=map(pathlib.Path,args[:2])\n'
+                            'with (root/"calls").open("a") as log: log.write("compile\\n")\n'
+                            'out=stage.parent/"composed-executable/js";out.mkdir(parents=True,exist_ok=True)\n'
+                            '(out/"app.js").write_text((stage/"experience.deal").read_text())\n'
+                            'sys.exit(1 if (root/"fail").exists() else 0)\n')
+            java.chmod(0o755)
+            stage = work / 'request/stage'; stage.mkdir(parents=True)
+            for name in ('experience.deal', 'experience.dealui', 'metadata.json'):
+                (stage / name).write_text('candidate')
+            output = stage.parent / 'composed-executable/js/app.js'
+            def compile():
+                pair.compile_pair(work, stage, str(work / 'classes'), 'screen', 'true', 5)
+            def count():
+                return len((work / 'calls').read_text().splitlines())
+            with patch.dict(os.environ, PATH=str(java.parent)+os.pathsep+os.environ['PATH'],
+                            DEAL_ROOT=str(work/'dependencies/deal'), DEAL_UI_ROOT=str(work/'dependencies/deal-ui')):
+                compile(); self.assertEqual(count(), 1)
+                output.write_text('stale publication')
+                compile(); self.assertEqual(count(), 1); self.assertEqual(output.read_text(), 'candidate')
+                cached = next((work/'build/verification/pair-cache').glob('*/composed-executable/js/app.js'))
+                cached.write_text('damaged cache')
+                compile(); self.assertEqual(count(), 2); self.assertEqual(output.read_text(), 'candidate')
+                (work/'classes/Compiler.class').write_text('changed compiler')
+                compile(); self.assertEqual(count(), 3)
+                (stage/'experience.deal').write_text('new candidate')
+                (work/'fail').touch()
+                with self.assertRaises(subprocess.CalledProcessError): compile()
+                self.assertFalse(output.exists(), 'a failed compile published a previous candidate')
+                (work/'fail').unlink()
+                compile(); self.assertEqual(count(), 5); self.assertEqual(output.read_text(), 'new candidate')
+                (stage/'metadata.json').write_text('changed ownership')
+                compile(); self.assertEqual(count(), 6)
+                (stage/'providers.txt').write_text('host/probe=provider.d.deal\n')
+                (stage/'provider.d.deal').write_text('first provider signature')
+                compile(); self.assertEqual(count(), 7)
+                (stage/'provider.d.deal').write_text('changed provider signature')
+                compile(); self.assertEqual(count(), 8)
+                (work/'build/embedding-consumer/assets/embedding/card-profile.json').write_text('changed pack facts')
+                compile(); self.assertEqual(count(), 9)
+                pair.compile_pair(work, stage, str(work/'classes'), 'chat', 'false', 5)
+                self.assertEqual(count(), 10)
+
+
 class FingerprintTest(unittest.TestCase):
     def test_contents_names_and_deletions_not_metadata(self):
         with tempfile.TemporaryDirectory() as directory:

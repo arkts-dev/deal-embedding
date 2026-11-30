@@ -239,10 +239,13 @@ composition that publishes a derived need, so the writer's calculation reads the
 composition issued (`state.<getter>_display` under `state.<getter>_ready`), and the emitted pair is compiled
 by its pair lane, which is the only assertion a compile-only pair declares. Group receipts record only
 group-owned outputs, and a pair snapshot is issued only when all six inputs/outputs agree. It refuses
-changed inputs, not stale assertions. The default composer command still executes every pair, and each
-pair's production compile is a content-validated artifact: an
-unchanged compile input and a byte-identical output are reused instead of re-running the JVM composer,
-while every pair assertion still executes on the result.
+changed inputs, not stale assertions.
+The default composer command compiles pairs with runtime/admission assertions plus the distinct
+chat/card target, missing-target rejection and custom-gap calculation cases. The compilation-only
+`boolean`, `written`, `operation` and `entries-empty` pairs are opt-in (`--all-pairs` or `--pair NAME`);
+their source/assembly contract assertions still run by default. Each pair's production compile is a
+content-validated artifact: unchanged compile inputs and byte-identical outputs are reused, while
+every selected pair's assertions still execute on the result.
 The pair lanes write only their own `build/v08-cutover/composer-pairs/<pair>/` tree, so the default run
 drives three of them at a time (`PAIR_WORKERS`); `numeric` stays serial and last because the persistence
 item replays the pair it leaves in that tree, and no lane republishes a pair outside it. A pair's
@@ -335,7 +338,23 @@ a bound is preparation only because no assertion result is ever cached. The stan
 
 Android instrumentation sources are in `tests/android/`; the APK is `build/v08-cutover/device-test/tests.apk`. Installing/running is explicit, never part of the build. Device construction can be selected with `-e construction true -e mode ordinary` (also catalogue, mixed, partial, syntax-recovery, gap-reader, money, time, lazy-formula); `-e providers true`, `-e targets true` and `-e storage true` isolate the other nonvisual groups. Selected groups are not the complete device suite. Existing package names and private test-resource cleanup behavior are unchanged. `-e timer true` runs the production-renderer Timer check in `TimerPainterChecks.kt` (`adb shell am instrument -w -e timer true dev.deal.cutover.tests/.CutoverInstrumentation`): an epoch deadline counts down and an epoch origin counts up while visible, a pre-1970 origin paints its whole elapsed span, the lifecycle owner around the renderer leaving `RESUMED` freezes the painted second while the page stays visible (an ungated tick loop moves it), returning recomputes from the presentation clock without replaying the hidden seconds (the first reading after `RESUMED` that leaves the frozen one is compared with the clock, so a renderer that resumes its frozen reading stays more than the one-second tolerance off instead of converging), a reached deadline paints zero from its deadline and stays there, ticking dispatches no action, and removing the node stops painting. The same check fails against the removed epoch-division painter.
 
-Do not overlap rebuilds with tests. The generation cutover writes `build/v08-cutover/composed-executable/` and the cutover harness clears it at the start of every mode, so only the last mode's compile remains; the vocabulary item writes the same tree from the composer's staging directory. Rebuild the composer fixture before probes that depend on it.
+Generation and catalogue runtime reuse content-validated pair compilations via `tests/tools/compile-pair.py`.
+The key and validation include candidate source/metadata, provider declarations, target/freshness,
+compiler classes, JDK, standard/UI modules and packaged declarations/projections. Cached output bytes
+are validated before copying into the caller's tree; failed compiles retain no valid cache record.
+Runtime sessions, admission checks and assertions execute afresh, never from cached verdicts.
+
+The generation harness does not compile a valid app merely to inject a scripted source rejection:
+syntax-stagnation/progress and selected checker-failure recovery cases inject that rejection directly.
+Accepted final candidates still compile and run isolated checks; raw-region parser, UI-location,
+guidance and payload failures still exercise real parser/compiler boundaries. Format variants keep
+their distinct input/recovery assertions but share an identical final candidate's cached compilation.
+
+Do not overlap rebuilds with tests. The generation cutover publishes into
+`build/v08-cutover/composed-executable/` and clears that publication at each mode; private validated
+compile artifacts live under `build/verification/pair-cache/`. The vocabulary item writes the same
+publication tree from the composer's staging directory. Rebuild the composer fixture before probes
+that depend on it.
 
 ## Verification items
 

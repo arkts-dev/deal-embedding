@@ -83,9 +83,10 @@ function open(mode,source,capabilities){
   // A timers or issued-bodies pair carries the private clock machinery for each clock instance, so
   // its production compile keeps the same wider bound the bigger fixtures use.
   const compileBound=(group==='day'||group==='calendar'||group==='all'||group==='local'||group==='timers'||group==='issued-bodies')?120000:30000;
-  const compiled=cp.spawnSync('java',['-Ddeal.home=dependencies/deal','-cp',classpath,'CompileComposer',root,directory,'screen',path.join(directory,'metadata.json'),'false'],{encoding:'utf8',timeout:compileBound});
+  const compiled=cp.spawnSync('python3',['tests/tools/compile-pair.py',directory,classpath,'screen','false','--seconds',String(compileBound/1000)],{encoding:'utf8',timeout:compileBound+10000});
   if(compiled.error)throw Error('catalogue '+mode+' compile failed or exceeded '+String(compileBound/1000)+'s: '+compiled.error.message);
   assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
+  console.log(compiled.stdout.trim());
   const emitted=path.join(root,'build/v08-cutover/catalogue-runtime/composed-executable/js'),files={};
   (function visit(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())visit(file);else if(name.endsWith('.js'))files[path.relative(emitted,file)]=fs.readFileSync(file,'utf8');}})(emitted);
   // The private clock drivers are the compiler-issued metadata the host schedules: the packaged Session
