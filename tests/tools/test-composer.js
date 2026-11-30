@@ -20,7 +20,7 @@ const context=vm.createContext({sources,protocolDeclarations:declarations});
 for(const name of ['sandbox.js','protocol-host.js'])vm.runInContext(fs.readFileSync(path.resolve('android/assets/embedding/bindings',name),'utf8'),context);
 const groups={
  validation:[['rejects'],['disclosureReplay'],['assemblyRejects'],['effectCompletion'],['definitionConflict'],['admissionCases'],['readerConnection'],['bindingReasons'],['customWholeTrigger'],['sceneRejects']],
- basics:[['construct','result'],['booleanFigure','boolean'],['writtenFormula'],['writtenFormulaCases'],['writtenFormulaPart','written']],
+ basics:[['construct','result'],['booleanFigure','boolean'],['writtenFormula'],['writtenFormulaCases'],['writtenFormulaPart','written'],['customCalculation','customCalculation'],['customGapCalculation','customGapCalculation']],
  clocks:[['clockPart','clock'],['clockInputPart','clockInput'],['clockNeedSource','clockNeed'],['clockDurationUnbuilt'],['clockRejects']],
  operations:[['planOperation','operation'],['descriptorDraft','descriptor'],['contextOperation','contextOperation'],['triggerOperations','trigger'],['stopwatchTrigger'],['assemblyCases','assembly']],
  entries:[['entriesNeedPart','entries'],['entriesEmptyPart','entriesEmpty'],['rowTapPart','rowTap'],['seedDefaults','seedDefaults'],['figureRejects','figureRejects'],['entryAggregateCases','entryAggregate']],
@@ -33,7 +33,7 @@ const group=process.argv[5]||'all';assert(group==='all'||groups[group],'unknown 
 // beside the harness, so a group stops with its completed-call count under host contention instead of
 // claiming a rule failed.
 context.calls=group==='all'?Object.values(groups).flat():groups[group];
-vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));const {entry}=dealLoad(factories,'checks.js');let finished=false,failure=null;for(const name of ['result','boolean','clock','clockInput','assembly','entries','entriesEmpty','clockNeed','written','operation','contextOperation','trigger','descriptor','rowTap','presentation','seedDefaults','figureRejects','entryAggregate','foreign','numericText'])globalThis[name]=null;
+vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));const {entry}=dealLoad(factories,'checks.js');let finished=false,failure=null;for(const name of ['result','boolean','clock','clockInput','assembly','entries','entriesEmpty','clockNeed','written','operation','contextOperation','trigger','descriptor','rowTap','presentation','seedDefaults','figureRejects','entryAggregate','foreign','numericText','customWholeTrigger','customCalculation','customGapCalculation'])globalThis[name]=null;
 (async()=>{for(const [name,target] of calls){const value=await entry[name].$f();if(target)globalThis[target]=value;}})().then(()=>finished=true).catch(error=>{failure={code:error.code,message:error.message};finished=true;});`,context);
 (async()=>{const deadline=Date.now()+settleSeconds*1000;while(Date.now()<deadline){
  await new Promise(resolve=>setImmediate(resolve));
@@ -148,6 +148,13 @@ assert(entriesEmpty.source.deal.includes('export class f_parts_Entry_mark {')&&e
   fs.writeFileSync(path.join(stage,'written','experience.deal'),written.source.deal);fs.writeFileSync(path.join(stage,'written','experience.dealui'),written.source.dealui);fs.writeFileSync(path.join(stage,'written','metadata.json'),JSON.stringify(written.metadata));
   assert(written.source.deal.includes('Math.pow('),'the lowered written formula emitted no host pow call');
   assert(!written.source.deal.includes('formulaPow'),'the emitted pair still carries a hand-written pow helper');
+  }
+  if(group==='all'||group==='basics') { const calculation=JSON.parse(vm.runInContext('customCalculation',context));
+  fs.mkdirSync(path.join(stage,'custom-calculation'),{recursive:true});
+  fs.writeFileSync(path.join(stage,'custom-calculation','experience.deal'),calculation.source.deal);fs.writeFileSync(path.join(stage,'custom-calculation','experience.dealui'),calculation.source.dealui);fs.writeFileSync(path.join(stage,'custom-calculation','metadata.json'),JSON.stringify(calculation.metadata));
+  const gapCalculation=JSON.parse(vm.runInContext('customGapCalculation',context));
+  fs.mkdirSync(path.join(stage,'custom-gap-calculation'),{recursive:true});
+  fs.writeFileSync(path.join(stage,'custom-gap-calculation','experience.deal'),gapCalculation.source.deal);fs.writeFileSync(path.join(stage,'custom-gap-calculation','experience.dealui'),gapCalculation.source.dealui);fs.writeFileSync(path.join(stage,'custom-gap-calculation','metadata.json'),JSON.stringify(gapCalculation.metadata));
   }
   const transportExit=await transport.close();if(transportExit!==0)throw Error('syntax transport exited '+transportExit);
   console.log('compiled composer: selected group '+group+' passed over '+transportCalls+' syntax calls');return;

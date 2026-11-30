@@ -73,8 +73,8 @@ PAIR_COMPILE = 300
 PAIR_NODE_STAGES = {
     # A pair lane compiles its own pair and then drives what the harness maps give it: the admission
     # check, the runtime harness, or both, and `trigger` adds its draft-revision harness.
-    'absent': 0, 'chat': 0, 'card': 0, 'boolean': 0, 'written': 0, 'operation': 0, 'entries-empty': 0,
-    'entries': 1, 'numeric-text': 1, 'descriptor': 1, 'clock-input': 1,
+    'absent': 0, 'chat': 0, 'card': 0, 'boolean': 0, 'written': 0, 'custom-gap-calculation': 0, 'operation': 0, 'entries-empty': 0,
+    'entries': 1, 'numeric-text': 1, 'descriptor': 1, 'clock-input': 1, 'custom-calculation': 1,
     'assembly': 2, 'context-operation': 2, 'entries-aggregate': 2, 'row-tap': 2, 'foreign': 2,
     'trigger': 2, 'clock': 2, 'numeric': 2, 'presentation': 2,
 }

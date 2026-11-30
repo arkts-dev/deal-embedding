@@ -230,11 +230,19 @@ and presses each rejection spent so a narrower window cannot satisfy the cases. 
 
 Composer `--pair` requires an exact input/output-validated snapshot from `--contracts-only`, or all six
 current assertion groups (`validation`, `basics`, `clocks`, `operations`, `entries`, `presentation` via
-`tests/check.py composer:GROUP`). Each group executes its assertions; all 33 original fixture calls and
-their output checks remain. Group receipts record only group-owned outputs, and a pair snapshot is
-issued only when all six inputs/outputs agree. It refuses changed inputs, not stale assertions. The default composer command still executes every pair, and each pair's production compile is a
-content-validated artifact: an unchanged compile input and a byte-identical output are reused instead of
-re-running the JVM composer, while every pair assertion still executes on the result.
+`tests/check.py composer:GROUP`). Each group executes its assertions, every fixture call and its output
+check remains, and the `custom-calculation` pair is assembled by the production custom writer. That pair
+is replayed by `test-written-calculation.js`, which persists the written inputs, cold-restores the pair
+with the calculation recomputed before its first tree, and refines a live store from the authoritative
+record alone. `custom-gap-calculation` is the same written calculation as a gap section: it extends a base
+composition that publishes a derived need, so the writer's calculation reads the reader alias family the
+composition issued (`state.<getter>_display` under `state.<getter>_ready`), and the emitted pair is compiled
+by its pair lane, which is the only assertion a compile-only pair declares. Group receipts record only
+group-owned outputs, and a pair snapshot is issued only when all six inputs/outputs agree. It refuses
+changed inputs, not stale assertions. The default composer command still executes every pair, and each
+pair's production compile is a content-validated artifact: an
+unchanged compile input and a byte-identical output are reused instead of re-running the JVM composer,
+while every pair assertion still executes on the result.
 The pair lanes write only their own `build/v08-cutover/composer-pairs/<pair>/` tree, so the default run
 drives three of them at a time (`PAIR_WORKERS`); `numeric` stays serial and last because the persistence
 item replays the pair it leaves in that tree, and no lane republishes a pair outside it. A pair's

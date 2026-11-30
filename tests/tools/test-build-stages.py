@@ -533,7 +533,7 @@ elif name=='jar':
         # compile-only pairs this list names. A pair whose mapping was deleted compiles and then asserts
         # nothing, so the completeness of both maps is what makes "a pair cannot compile and assert nothing"
         # true.
-        compile_only={'absent','chat','card','boolean','written','operation','entries-empty'}
+        compile_only={'absent','chat','card','boolean','written','custom-gap-calculation','operation','entries-empty'}
         admitted=re.findall(r"'([^']+)'",admission.group(1))
         self.assertCountEqual(sorted(set(admitted)|set(runtime_names)|compile_only),sorted(lanes.PAIRS),
                               'the composer harness maps and the pair lanes are different sets')
@@ -544,7 +544,7 @@ elif name=='jar':
                                'foreign','numeric','presentation','row-tap','trigger'],
                               'the admission harness map lost a pair')
         self.assertCountEqual(sorted(set(runtime_names)),
-                              ['assembly','clock','clock-input','context-operation','entries',
+                              ['assembly','clock','clock-input','context-operation','custom-calculation','entries',
                                'entries-aggregate','foreign','numeric','numeric-text','presentation','row-tap'],
                               'the runtime harness map lost a pair')
         # The default run list compiles every pair lane, so a pair dropped from it would never be built.

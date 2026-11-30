@@ -1437,15 +1437,28 @@ export async function assembleWith(composition: screens.Composition, computation
           } }
           for (let dependency of computation.dependencies) {
             let found: boolean = false;
-            for (let entry of allFields) { if (entry.name === dependency) { found = true; if (entry.instance !== instance.id) {
-              let connected: boolean = false;
-              for (let connection of composition.connections) { if (connection.readerInstance === instance.id && connection.writerInstance === entry.instance) {
-                for (let source of composition.screen.instances) { if (source.id === entry.instance) { for (let port of source.fragment.ports) { if (port.name === connection.writerPort && port.getter === entry.local) {
-                  for (let current of composition.screen.instances) { if (current.id === instance.id) { for (let reader of current.fragment.ports) { if (reader.name === connection.readerPort) { allowedReads[allowedReads.length] = reader.getter; connected = true; } } } }
-                } } } }
-              } }
-              if (!connected) { s.reject("Cross-owner calculation requires issued port binding"); }
-            } else { allowedReads[allowedReads.length] = entry.local; } if (entry.role === "derived") { allowedReads[allowedReads.length] = entry.local+"_ready"; allowedReads[allowedReads.length] = entry.local+"_reason"; if (displayable(entry.type)) { allowedReads[allowedReads.length] = entry.local+"_display"; } } } }
+            for (let entry of allFields) { if (entry.name === dependency) { found = true;
+              // The names a computation may read are the ones its own instance was issued: an own resource
+              // keeps its local identity, while a cross-owner dependency is only readable through the alias
+              // families the reader ports projected for this instance, never through the publisher's local
+              // name. One publisher port may feed several reader aliases, and each of them is a name the
+              // instance was issued, so every binding contributes its alias instead of only the last one.
+              // Its readiness, reason and prepared display follow that alias too, so a calculation over an
+              // existing prepared value is admitted with the same names the writer interface issued.
+              let families: string[] = [];
+              if (entry.instance !== instance.id) {
+                for (let connection of composition.connections) { if (connection.readerInstance === instance.id && connection.writerInstance === entry.instance) {
+                  for (let source of composition.screen.instances) { if (source.id === entry.instance) { for (let port of source.fragment.ports) { if (port.name === connection.writerPort && port.getter === entry.local) {
+                    for (let current of composition.screen.instances) { if (current.id === instance.id) { for (let reader of current.fragment.ports) { if (reader.name === connection.readerPort && !s.contains(families,reader.getter)) { families[families.length] = reader.getter; } } } }
+                  } } } }
+                } }
+                if (families.length === 0) { s.reject("Cross-owner calculation requires issued port binding"); }
+              } else { families[0] = entry.local; }
+              for (let family of families) {
+                allowedReads[allowedReads.length] = family;
+                if (entry.role === "derived") { allowedReads[allowedReads.length] = family+"_ready"; allowedReads[allowedReads.length] = family+"_reason"; if (displayable(entry.type)) { allowedReads[allowedReads.length] = family+"_display"; } }
+              }
+            } }
             if (!found) { s.reject("Unissued computation dependency"); }
           }
           let purity: policy.Facts = factsByInstance[instance.id] as policy.Facts;

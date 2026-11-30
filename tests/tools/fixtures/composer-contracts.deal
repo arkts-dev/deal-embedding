@@ -1685,6 +1685,80 @@ export async function customWholeTrigger(): Promise<string> {
   insist(!routed,"a whole-writing slot whose trigger issued no operation claimed an event route: "+s.encode(metadata.slots));
   return assembled.metadata;
 }
+// The carried role and the carried owner of one owned resource: the assembly's own owner record, never a
+// spelling rule.
+function ownedRole(owners: Record<string, unknown>[], name: string): string {
+  for (let owner of owners) { if (s.text(owner.name) === name) { return s.text(owner.role); } }
+  return "";
+}
+function ownedBy(owners: Record<string, unknown>[], name: string): string {
+  for (let owner of owners) { if (s.text(owner.name) === name) { return s.text(owner.owner); } }
+  return "";
+}
+// A written section whose calculation is the writer's own declaration: the fields region states the
+// recomputation over this fragment's authoritative inputs, so assembly carries that role, its
+// dependencies and its one recomputation into the composition. The composer then issues the derived
+// value with its readiness and prepared display, the persisted projection excludes it, and the view
+// binds the prepared display under its guard; no reducer writes the calculation. The emitted pair is
+// the one the runtime lane cold-restores and refines.
+export async function customCalculation(): Promise<string> {
+  let input: writing.Input = {original:"Show how much of the committed amount is left",facts:"{\"facts\":[]}",contracts:"",specification:"",language:"",pack:"",target:"screen",plan:null,answers:[],providers:[],clockIntervalMs:1000,clockToleranceMs:2000};
+  let regions: string = "<classes>export class Change {value: number;}</classes><fields>committed: number = 1750; approved: number = 1000; remaining: number = state.committed - state.approved;</fields><functions>export function change(state: AppState, action: Change): AppState {return {approved: action.value};}</functions><view>import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.NumberField(label: \"Approved\", value: state.approved, minimum: 0, maximum: 99999, step: 1, onChange: action app.Change {value: payload}) When(state.remaining_ready) {ui.NumberText(value: state.remaining_display)} When(!state.remaining_ready) {ui.Text(text: state.remaining_reason, style: \"muted\")} ui.Text(text: \"Committed\") ui.NumberText(value: state.committed)}}</view>";
+  let assembled: writing.Assembled = await writing.assemble(regions,input);
+  let metadata: Record<string, unknown> = JSON.parse(assembled.metadata);
+  // The carried roles are the assembly's own facts: the inputs stay authoritative and the writer's
+  // calculation is the one derived resource of the pair, so no spelling decides either role.
+  let owners: Record<string, unknown>[] = decoded.records(metadata.owners);
+  insist(ownedRole(owners,"f_whole_committed") === "authoritative","a written input did not stay authoritative: "+s.encode(metadata.owners));
+  insist(ownedRole(owners,"f_whole_approved") === "authoritative","a written input did not stay authoritative: "+s.encode(metadata.owners));
+  insist(ownedRole(owners,"f_whole_remaining") === "derived","a written calculation was assembled as authoritative: "+s.encode(metadata.owners));
+  insist(ownedBy(owners,"f_whole_remaining_ready") === "composer","the derived support resource was owned by the written instance: "+s.encode(metadata.owners));
+  // The recomputation is the written expression: the derived value has its one producer with readiness
+  // and prepared display, and the persisted projection names the written inputs alone.
+  insist(strings.contains(assembled.deal,"state.f_whole_remaining = value;"),"the written calculation emitted no recomputation");
+  insist(strings.contains(assembled.deal,"f_whole_remaining_ready: false"),"the written calculation issued no readiness: "+assembled.deal);
+  insist(strings.contains(assembled.deal,"result[\"f_whole_committed\"] = state.f_whole_committed;"),"the persisted projection lost a written input: "+assembled.deal);
+  insist(!strings.contains(assembled.deal,"result[\"f_whole_remaining\"]"),"a written calculation entered the persisted projection");
+  insist(strings.contains(assembled.deal,"f_whole_remaining: null"),"the written calculation was seeded with a value instead of being recomputed");
+  return s.encode({source:{deal:assembled.deal,dealui:assembled.dealui},metadata:metadata});
+}
+// A gap section whose calculation reads an existing derived publisher through its issued reader alias. The
+// base composition publishes need `expenses` from its own `double` calculation, so the writer may read only
+// the projected alias family (`expenses`, `expenses_ready`, `expenses_reason`, `expenses_display`) and never
+// the publisher's local field. Assembly must admit that family against the cross-owner computation and carry
+// the publisher resource as the dependency, so the emitted recomputation reads the prepared display the
+// composition issues for the alias, the base composition's own calculation still joins the written one, and
+// the emitted pair compiles.
+export async function customGapCalculation(): Promise<string> {
+  let publisher: screens.Instance = fragment("base","1750");
+  publisher.fragment.ports = [{name:"expenses",type:"number",direction:"publish",getter:"double",optional:false}];
+  publisher.fragment.covers = ["expenses"];
+  publisher.definition = screens.issueDefinition(publisher.fragment);
+  let slots: screens.Slot[] = [{id:"expenses",need:"expenses",reads:[],writes:[],provider:false,allowedKinds:[],valueType:"number",status:"filled",instance:"base",reason:""}];
+  let base: screens.Composition = {screen:{title:"Expenses",target:"screen",layout:{kind:"stack",positions:[]},slots:slots,instances:[publisher]},bindings:{},actions:{},connections:[]};
+  let issued: composer.Computation[] = [{instance:"base",field:"double",value:"state.value * 2.0",ready:"true",reason:"\"Unavailable\"",dependencies:["f_base_value"]}];
+  let plan: plans.Plan = plans.decode("{\"title\":\"Expenses\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"expenses\",\"type\":\"figure\",\"words\":\"Recorded expenses\",\"reads\":[],\"spec\":{\"label\":\"Expenses\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"1\",\"example\":{\"inputs\":{},\"result\":1}}},{\"id\":\"note\",\"type\":\"figure\",\"words\":\"Note the expenses\",\"reads\":[\"expenses\"],\"spec\":{\"label\":\"Note\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"expenses\",\"example\":{\"inputs\":{\"expenses\":1},\"result\":1}}}],\"questions\":[]}",[],[],"","");
+  let input: writing.Input = {original:"Note twice the recorded expenses",facts:"{\"facts\":[]}",contracts:"",specification:"",language:"",pack:"",target:"screen",plan:plan,answers:[],providers:[],clockIntervalMs:1000,clockToleranceMs:2000,base:base,computations:issued,openNeeds:["note"]};
+  let regions: string = "<classes></classes><fields>note: number = state.expenses_ready ? state.expenses_display * 2 : 0;</fields><functions></functions><view>import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){When(state.note_ready) {ui.NumberText(value: state.note_display)} When(!state.note_ready) {ui.Text(text: state.note_reason, style: \"muted\")}}}</view>";
+  let assembled: writing.Assembled = await writing.assemble(regions,input);
+  let metadata: Record<string, unknown> = JSON.parse(assembled.metadata);
+  let owners: Record<string, unknown>[] = decoded.records(metadata.owners);
+  // The writer's declaration is the derived role of the gap resource, and its dependency is the publisher
+  // resource the alias is projected from rather than the spelling the writer used.
+  insist(ownedRole(owners,"f_gap_note") === "derived","a written calculation over an issued reader alias was assembled authoritative: "+s.encode(metadata.owners));
+  insist(ownedBy(owners,"f_gap_note_ready") === "composer","the derived support resource was owned by the written instance: "+s.encode(metadata.owners));
+  // The prepared display and readiness the composition issues for the alias are the forms the calculation
+  // reads, so the emitted recomputation never names the publisher's bare nullable resource.
+  insist(strings.contains(assembled.deal,"state.f_base_double_display * 2.0"),"the written calculation did not read the projected prepared display: "+assembled.deal);
+  insist(strings.contains(assembled.deal,"state.f_base_double_ready ?"),"the written calculation did not read the publisher's issued readiness: "+assembled.deal);
+  insist(strings.contains(assembled.deal,"if (state.f_base_double_ready && (true))"),"the written calculation lost the publisher's readiness guard: "+assembled.deal);
+  // The base composition's own issued calculation joins the written one, and the written value stays out of
+  // the persisted projection.
+  insist(strings.contains(assembled.deal,"state.f_base_double = value;"),"the retained publisher calculation was not carried through the gap assembly");
+  insist(strings.contains(assembled.deal,"result[\"f_base_value\"] = state.f_base_value;"),"the retained publisher input left the persisted projection");
+  insist(!strings.contains(assembled.deal,"result[\"f_gap_note\"]"),"the written calculation entered the persisted projection");
+  return s.encode({source:{deal:assembled.deal,dealui:assembled.dealui},metadata:metadata});
+}
 // A checked event trigger carries the qualified action it must reach and contributes its trigger
 // resource to that operation's dependency set: a countdown completion and an entries collection edit
 // each advance the triggered operation's revision, so a pending invocation stops being current.

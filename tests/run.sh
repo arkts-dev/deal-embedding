@@ -81,6 +81,10 @@ gate_sequence_composed() {
     # The persistence replay reads the last numeric pair the composer emitted, from the pair's own tree,
     # plus the entries pair whose compiled view iterates an authoritative list the copy can observe.
     node tests/tools/test-persistence.js build/v08-cutover/composer-pairs/numeric/composed-executable/js
+    # A custom-written calculation: the writer's declared recomputation is the pair's derived state, so the
+    # persisted record is the written inputs and a cold restore or a live refinement recomputes the value
+    # before it is displayed.
+    node tests/tools/test-written-calculation.js build/v08-cutover/composer-pairs/custom-calculation/composed-executable/js
     # The accepted-source replacement over one real composed pair: the live store's own compiled state
     # roles (the compiler's nominal owner identity) and its latest authoritative record are the packaged
     # entry's inputs, so the pair is accepted and the copied record is the authoritative state it held.

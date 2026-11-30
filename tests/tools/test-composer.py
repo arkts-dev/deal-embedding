@@ -8,7 +8,7 @@ GROUPS=list(lane_bounds.COMPOSER_GROUPS)
 parser.add_argument('--group',choices=GROUPS,help='one assertion group; all group receipts required for pair snapshot')
 parser.add_argument('--prepare-only',action='store_true',help='prepare compiler artifacts only, no assertion or snapshot claim')
 parser.add_argument('--contracts-only',action='store_true',help='compile and run construction/assembly assertions; do not compile emitted pairs')
-parser.add_argument('--pair',choices=['numeric','chat','card','absent','boolean','written','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input'],help='run one emitted-pair lane from a validated contracts-only snapshot')
+parser.add_argument('--pair',choices=['numeric','chat','card','absent','boolean','written','custom-calculation','custom-gap-calculation','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input'],help='run one emitted-pair lane from a validated contracts-only snapshot')
 args=parser.parse_args()
 if args.pair and (args.contracts_only or args.prepare_only or args.group): parser.error('--pair and --contracts-only are exclusive')
 started=time.monotonic()
@@ -89,7 +89,7 @@ else:
     if args.group:
         # Receipts authorize only a frozen fixture snapshot, never skip assertions.
         group_record=stage/('group-'+args.group+'.json')
-        owned={'validation':[], 'basics':['boolean','written'], 'clocks':['clock','clock-input'],
+        owned={'validation':[], 'basics':['boolean','written','custom-calculation','custom-gap-calculation'], 'clocks':['clock','clock-input'],
                'operations':['operation','context-operation','trigger','assembly','descriptor'],
                'entries':['entries','entries-empty','row-tap','entries-aggregate'],
                'presentation':['presentation','foreign','numeric-text']}[args.group]
@@ -157,10 +157,10 @@ def compile_pair(name,target='screen'):
     admission={'numeric','assembly','context-operation','entries-aggregate','row-tap','presentation','foreign','descriptor','trigger','clock'}
     if name in admission:
         node('test-admission.js',stage/'js',output/'admission.json',*(['trigger'] if name=='trigger' else []))
-    runtime={'numeric':'tests/tools/test-composed-runtime.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','presentation':'test-presentation-paint.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js'}
+    runtime={'numeric':'tests/tools/test-composed-runtime.js','custom-calculation':'tests/tools/test-written-calculation.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','presentation':'test-presentation-paint.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js'}
     if name in runtime: node(runtime[name],output)
     if name=='trigger': node('tests/tools/test-draft-revision.js',output); node('tests/tools/test-trigger-driver.js',output)
-lanes=['absent','chat','card','boolean','written','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','numeric']
+lanes=['absent','chat','card','boolean','written','custom-calculation','custom-gap-calculation','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','numeric']
 def lane_target(name):
     return 'chat' if name in ('chat','assembly') else 'card' if name=='card' else 'screen'
 def compile_lane(name):
