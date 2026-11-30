@@ -155,6 +155,37 @@ export function syntaxSignature(diagnostics: string, deal: string, dealui: strin
     return s.encode(parts);
   } catch (unknownError) { let error: Error = unknownError as Error; return ""; }
 }
+// The production parser's early syntax verdict. The fragment mechanisms render a rejected region as a
+// text report (tools/FragmentSyntax.java, tools/FragmentRegions.java): the diagnostic lines, their
+// guidance, then one SOURCE block per retained excerpt. The excerpt is the bounded source window the
+// parser itself kept (dependencies/deal/deal/diagnostics/DiagnosticExcerpt.java: 80 UTF-16 units before
+// the range, 240 in total), so it is the offending source that an edit elsewhere in the region leaves
+// unchanged, while the line/column and UTF-16 offsets it sits at move with every earlier edit. Every
+// rejected region states one: a verdict whose own diagnostic carries no range (an unbalanced field, an
+// unterminated declaration, executable top-level code) reports the rejected region's slice instead, so
+// the signature always names the offending source and a report without one is never stagnation. The
+// signature keeps the named region and that excerpt text only. Doc: docs/spec-v0.8.md:523.
+export function fragmentSignature(diagnostics: string): string {
+  let parts: string[] = [];
+  let lines: string[] = diagnostics.split("\n");
+  let index: number = 0;
+  while (index < lines.length) {
+    let line: string = lines[index]; index = index+1;
+    if (!line.startsWith("SOURCE ")) { continue; }
+    let header: string = line.substring("SOURCE ".length);
+    let marker: number = header.indexOf(" UTF-16 [");
+    if (marker <= 0) { return ""; }
+    let file: string = header.substring(0,marker);
+    let text: string = ""; let first: boolean = true;
+    while (index < lines.length && !lines[index].startsWith("SOURCE ")) {
+      if (!first) { text = text+"\n"; }
+      text = text+lines[index]; first = false; index = index+1;
+    }
+    parts[parts.length] = "fragment "+file+"\n"+text;
+  }
+  if (parts.length === 0) { return ""; }
+  return s.encode(parts);
+}
 // The manifest import surface and the permitted store module are the one policy generation also
 // applies before emission (admission.modules), never a second rule set.
 function manifestAdmission(manifest: Record<string, unknown>): string {

@@ -247,6 +247,12 @@ const regions='<classes>export class Change {value: number;}</classes><fields>va
 // the region set itself is valid while its DEAL syntax is not. It is the acceptance case for a localised
 // region repair instead of a whole rewrite.
 const unbracedRegions=regions.replace('{return {value: action.value};}','{if (state.value > 9) return {value: 9}; return {value: action.value};}');
+// A field region whose closing brace has no opening: the production parser's verdict carries no
+// compiler excerpt of its own, so the region's own source is what repair stagnation reads.
+const unbalancedFieldRegions=regions.replace('value: number = 3;','value: number = 3;}');
+// A declaration region holding executable top-level source: the same excerptless verdict family,
+// reported against the classes region the parser iterates.
+const executableTopLevelRegions=regions.replace('<classes>export class Change {value: number;}</classes>','<classes>export class Change {value: number;} let probe: number = 3;</classes>');
 // The four response regions of a draft, in the order the internal digest serializes them.
 function regionForm(source){const part=name=>source.split('<'+name+'>')[1].split('</'+name+'>')[0];return {classes:part('classes'),fields:part('fields'),functions:part('functions'),view:part('view')};}
 // A scene section implements the compiled scene lifecycle: one snapshot per read input taken by a
@@ -1065,6 +1071,51 @@ async function run(mode){
    assert((acceptedSource.dealui.match(/ui\.Section\(/g)||[]).length===2,'the accepted chat carries two sections: '+acceptedSource.dealui);
    assert.equal(checks,1,'only the repaired chat draft reaches a candidate check');
   }
+  else if(['region-stagnation','region-field-stagnation','region-declaration-stagnation'].includes(mode)){
+   // The production parser repeated the same verdict over byte-identical offending source while the
+   // one repair moved only another region (or, for the functions case, an unrelated statement above
+   // it): an unrelated edit is not progress, so the operation stopped editing, kept the shared
+   // operation's budgets and took its one final increased-reasoning ask (docs/spec-v0.8.md:523).
+   assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
+   assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
+   const writes=asks.filter(r=>r.stage==='custom-section'||r.stage==='custom-edit');
+   assert.deepEqual(writes.map(r=>r.stage),['custom-section','custom-edit','custom-section'],'the stalled assembly kept repairing: '+JSON.stringify(asks.map(r=>r.stage)));
+   assert.deepEqual(writes.map(r=>r.ask),[1,2,3],'the stall reset the ask numbering');
+   assert.equal(new Set(writes.map(r=>r.operation)).size,1,'the stall started a second inference operation');
+   assert.deepEqual(writes.map(r=>r.maxTokens),[6000,2000,18000],'the stall changed the issued token budgets');
+   assert.deepEqual(writes.map(r=>r.thinking),[false,false,true],'the final increased-reasoning ask was not the one reasoning ask');
+   assert.equal(writes.filter(r=>r.stage==='custom-edit').length,1,'the stalled assembly kept asking for edits');
+   assert(!asks.some(r=>r.stage==='custom-whole'||r.stage==='surface-whole'),'the stall rewrote the whole draft');
+   // Both verdicts are the production parser's own report of the same offending region source: for the
+   // excerptless verdicts the region itself is the evidence, and the byte-identical region repeats it.
+   const region=mode==='region-field-stagnation'?'fields':mode==='region-declaration-stagnation'?'classes':'functions';
+   const verdict=mode==='region-field-stagnation'?'Unbalanced field syntax':mode==='region-declaration-stagnation'?'Custom declaration region contains executable top-level syntax':'Invalid fragment syntax';
+   const excerpt=text=>{const block=text.split('\nSOURCE '+region+'.fragment.deal UTF-16 [')[1];assert(block,'the parser verdict retained no rejected-region source: '+text);const after=block.slice(block.indexOf('\n')+1);return after.split('\n')[0];};
+   const first=writes[1].diagnostics,last=writes[2].diagnostics;
+   assert(first.includes(verdict)&&last.includes(verdict),'the parser verdict did not reach both asks');
+   assert.equal(excerpt(first),excerpt(last),'the reported offending source changed');
+   if(mode==='region-stagnation'){
+    const reported=text=>text.match(/functions\.fragment\.deal:\d+:\d+-\d+:\d+/)[0];
+    assert.notEqual(reported(first),reported(last),'the unrelated edit did not move the reported position');
+    assert(excerpt(last).includes('if (state.value > 9) return {value: 9};'),'the reported offending statement is not the unbraced if: '+excerpt(last));
+   }
+   assert.equal(checks,1,'only the final repaired draft reaches a candidate check: '+checks);
+  }
+  else if(mode==='region-field-progress'){
+   // The repair changed the rejected region's own offending bytes: the same parser message over a
+   // changed excerpt is progress, so the operation kept its region edit route and the repaired draft
+   // reached checking instead of the final whole ask.
+   assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
+   assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
+   const writes=asks.filter(r=>r.stage==='custom-section'||r.stage==='custom-edit');
+   assert.deepEqual(writes.map(r=>r.stage),['custom-section','custom-edit','custom-edit'],'a changed offending field source was mistaken for stagnation: '+JSON.stringify(asks.map(r=>r.stage)));
+   assert.deepEqual(writes.map(r=>r.maxTokens),[6000,2000,2000],'the field repair changed the issued token budgets');
+   assert.deepEqual(writes.map(r=>r.thinking),[false,false,false],'the field repair escalated without a stall');
+   const excerpt=text=>{const block=text.split('\nSOURCE fields.fragment.deal UTF-16 [')[1];const after=block.slice(block.indexOf('\n')+1);return after.split('\n')[0];};
+   assert(writes[1].diagnostics.includes('Unbalanced field syntax')&&writes[2].diagnostics.includes('Unbalanced field syntax'),'the field verdict did not reach both asks');
+   assert.notEqual(excerpt(writes[1].diagnostics),excerpt(writes[2].diagnostics),'a changed offending field source was mistaken for stagnation');
+   assert.equal(checks,1,'only the repaired draft reaches a candidate check: '+checks);
+  }
   else if(mode.startsWith('region-')){
    // A complete, nontruncated draft whose only defect is invalid syntax is repaired by localized region
    // edits against the issued internal revision: one write, then region-bound edits, never a rewrite.
@@ -1600,7 +1651,7 @@ async function run(mode){
        // The chained-calculation mode selects each figure part; the refused chain is refused by its own
        // multistep decision, not by its implementation answer.
        if(mode==='decisions-multistep'&&['base','total','other','second'].includes(q.id))selected='part_'+q.id;
-       if(mode==='chat-projection'&&q.id==='shared'||mode==='chat-projection'&&/^(one|two|three|four|five)$/.test(q.id))selected='cat_'+q.id+'_spotlight';else if(mode==='chat-orphan'&&/^(b|c|d|e)$/.test(q.id))selected='cat_'+q.id+'_spotlight';else if(mode.startsWith('catalogue-body')&&q.id==='timed')selected='cat_timed_timer';else if(mode==='lookup-deduped'&&q.id==='note')selected='cat_note_spotlight';else if(mode==='lookup-deduped'&&q.id==='highlight')selected='cat_highlight_spotlight';else if(mode.startsWith('lookup-')&&q.id==='note')selected=mode==='lookup-duplicate'?'cat_note_spotlight':'cat_note_note';else if(reads&&q.id.startsWith('real_'))selected='read';else if(reads&&q.id==='read')selected='scalar_0';else if(writes&&q.id.startsWith('generate_'))selected='generate';else if(writes&&q.id==='write')selected='text_0';else if(mode==='text-generation-sections'&&q.id==='note')selected='text_1';else if(q.id.startsWith('ownership_'))selected='authored';else if((mode.startsWith('catalogue-owned')||mode==='catalogue-authored-minority')&&q.id==='owned')selected='cat_owned_spotlight';else if((mode.startsWith('catalogue-owned')||mode==='catalogue-authored-minority'||mode==='owned-alignment')&&q.id==='calculate')selected='part_calculate';else if(q.id.startsWith('formula_'))selected='formula';else if(q.id.startsWith('units_'))selected=mode==='units-rejected'&&q.id==='units_wrong_scale'?'unavailable':'preserved';else if(mode==='classified-part'&&q.id==='calculate')selected='part_calculate';else if(mode==='classified-part-gap'&&q.id==='calculate')selected='part_calculate';else if(mode==='units-rejected')selected='part_'+q.id;else if(mode.startsWith('events')&&q.id==='calculate')selected='part_calculate';else if(mode==='events-open'&&q.id==='events_log')return {id:q.id,selected:'button',probabilities:q.options.map(o=>({id:o.id,p:0.2}))};else if(mode.startsWith('events')&&q.id==='events_log')selected=mode==='events-custom'||mode==='events-written'?'unavailable':'button';else if(mode==='catalogue-readonly')selected={table:'cat_table_data_table',rail:'cat_rail_timeline',bars:'cat_bars_bar_chart',trend:'cat_trend_trend_chart',facts:'cat_facts_metrics',details:'cat_details_key_facts'}[q.id]||'unavailable';else if(mode.startsWith('alignment')&&q.id==='calculate')selected='part_calculate';else if(mode==='catalogue-readonly-empty')selected={table:'cat_table_data_table',rail:'cat_rail_timeline',bars:'cat_bars_bar_chart'}[q.id]||'unavailable';else if(mode==='catalogue-undisclosed')selected={table:'cat_table_data_table',watch:'cat_watch_spotlight'}[q.id]||'unavailable';else if(['ordinary','gap-ownership','repair','assembled-recovery'].includes(mode)||mode.startsWith('admission-')||(['store-reducer','assembly-imports'].includes(mode)&&q.id==='calculate')||['mixed','partial','truncated','quote-gap'].includes(mode)&&q.id==='calculate'||['region-repair','region-invalid'].includes(mode)&&q.id==='calculate')selected='part_calculate';else if(mode==='alignment-separate'&&q.id==='items')selected='cat_items_checklist';else if(mode==='alignment-separate'&&q.id==='choice')selected='cat_choice_actions';else if((mode==='catalogue'||mode==='selection-first-empty')&&q.id==='items')selected='cat_items_checklist';else if((mode==='catalogue'||mode==='selection-first-empty')&&q.id==='choice')selected='cat_choice_actions';else if(mode==='catalogue-pair')selected={items:'cat_items_master_list',details:'cat_details_detail_view',stops:'cat_stops_itinerary',summary:'cat_summary_list_summary'}[q.id]||'unavailable';else if(mode==='catalogue-empty'&&q.id==='items')selected='cat_items_checklist';else if(mode==='catalogue-empty'&&q.id==='facts')selected='cat_facts_metrics';else if(mode==='catalogue-sections'&&q.id==='facts')selected='cat_facts_metrics';else if(mode.startsWith('structural-')&&q.id==='facts')selected='cat_facts_metrics';else if(mode==='catalogue-sections'&&q.id==='watch')selected='cat_watch_spotlight';else if(mode==='catalogue-sections'&&q.id==='details')selected='cat_details_key_facts';else if(mode==='catalogue-refused'&&q.id==='table')selected='cat_table_data_table';else if(mode==='catalogue-refused'&&q.id==='watch')selected='cat_watch_spotlight';return {id:q.id,selected,probabilities:q.options.map(o=>({id:o.id,p:o.id===selected?1:0}))};});      value={content:JSON.stringify({answers}),finish:'stop',refusal:''};
+       if(mode==='chat-projection'&&q.id==='shared'||mode==='chat-projection'&&/^(one|two|three|four|five)$/.test(q.id))selected='cat_'+q.id+'_spotlight';else if(mode==='chat-orphan'&&/^(b|c|d|e)$/.test(q.id))selected='cat_'+q.id+'_spotlight';else if(mode.startsWith('catalogue-body')&&q.id==='timed')selected='cat_timed_timer';else if(mode==='lookup-deduped'&&q.id==='note')selected='cat_note_spotlight';else if(mode==='lookup-deduped'&&q.id==='highlight')selected='cat_highlight_spotlight';else if(mode.startsWith('lookup-')&&q.id==='note')selected=mode==='lookup-duplicate'?'cat_note_spotlight':'cat_note_note';else if(reads&&q.id.startsWith('real_'))selected='read';else if(reads&&q.id==='read')selected='scalar_0';else if(writes&&q.id.startsWith('generate_'))selected='generate';else if(writes&&q.id==='write')selected='text_0';else if(mode==='text-generation-sections'&&q.id==='note')selected='text_1';else if(q.id.startsWith('ownership_'))selected='authored';else if((mode.startsWith('catalogue-owned')||mode==='catalogue-authored-minority')&&q.id==='owned')selected='cat_owned_spotlight';else if((mode.startsWith('catalogue-owned')||mode==='catalogue-authored-minority'||mode==='owned-alignment')&&q.id==='calculate')selected='part_calculate';else if(q.id.startsWith('formula_'))selected='formula';else if(q.id.startsWith('units_'))selected=mode==='units-rejected'&&q.id==='units_wrong_scale'?'unavailable':'preserved';else if(mode==='classified-part'&&q.id==='calculate')selected='part_calculate';else if(mode==='classified-part-gap'&&q.id==='calculate')selected='part_calculate';else if(mode==='units-rejected')selected='part_'+q.id;else if(mode.startsWith('events')&&q.id==='calculate')selected='part_calculate';else if(mode==='events-open'&&q.id==='events_log')return {id:q.id,selected:'button',probabilities:q.options.map(o=>({id:o.id,p:0.2}))};else if(mode.startsWith('events')&&q.id==='events_log')selected=mode==='events-custom'||mode==='events-written'?'unavailable':'button';else if(mode==='catalogue-readonly')selected={table:'cat_table_data_table',rail:'cat_rail_timeline',bars:'cat_bars_bar_chart',trend:'cat_trend_trend_chart',facts:'cat_facts_metrics',details:'cat_details_key_facts'}[q.id]||'unavailable';else if(mode.startsWith('alignment')&&q.id==='calculate')selected='part_calculate';else if(mode==='catalogue-readonly-empty')selected={table:'cat_table_data_table',rail:'cat_rail_timeline',bars:'cat_bars_bar_chart'}[q.id]||'unavailable';else if(mode==='catalogue-undisclosed')selected={table:'cat_table_data_table',watch:'cat_watch_spotlight'}[q.id]||'unavailable';else if(['ordinary','gap-ownership','repair','assembled-recovery'].includes(mode)||mode.startsWith('admission-')||(['store-reducer','assembly-imports'].includes(mode)&&q.id==='calculate')||['mixed','partial','truncated','quote-gap'].includes(mode)&&q.id==='calculate'||mode.startsWith('region-')&&q.id==='calculate')selected='part_calculate';else if(mode==='alignment-separate'&&q.id==='items')selected='cat_items_checklist';else if(mode==='alignment-separate'&&q.id==='choice')selected='cat_choice_actions';else if((mode==='catalogue'||mode==='selection-first-empty')&&q.id==='items')selected='cat_items_checklist';else if((mode==='catalogue'||mode==='selection-first-empty')&&q.id==='choice')selected='cat_choice_actions';else if(mode==='catalogue-pair')selected={items:'cat_items_master_list',details:'cat_details_detail_view',stops:'cat_stops_itinerary',summary:'cat_summary_list_summary'}[q.id]||'unavailable';else if(mode==='catalogue-empty'&&q.id==='items')selected='cat_items_checklist';else if(mode==='catalogue-empty'&&q.id==='facts')selected='cat_facts_metrics';else if(mode==='catalogue-sections'&&q.id==='facts')selected='cat_facts_metrics';else if(mode.startsWith('structural-')&&q.id==='facts')selected='cat_facts_metrics';else if(mode==='catalogue-sections'&&q.id==='watch')selected='cat_watch_spotlight';else if(mode==='catalogue-sections'&&q.id==='details')selected='cat_details_key_facts';else if(mode==='catalogue-refused'&&q.id==='table')selected='cat_table_data_table';else if(mode==='catalogue-refused'&&q.id==='watch')selected='cat_watch_spotlight';return {id:q.id,selected,probabilities:q.options.map(o=>({id:o.id,p:o.id===selected?1:0}))};});      value={content:JSON.stringify({answers}),finish:'stop',refusal:''};
       }
      }
      else if(r.stage==='alignment') {
@@ -1641,9 +1692,19 @@ async function run(mode){
        value={content:'',finish:'stop',refusal:''};break;
       }
       if(mode.startsWith('region-')){
-       // One complete, nontruncated section draft whose only defect is the unbraced `if` in functions.
+       // One complete, nontruncated section draft whose only defect is invalid syntax in one region.
+       if(['region-stagnation','region-field-stagnation','region-declaration-stagnation'].includes(mode)&&r.ask===3){
+        // The stalled assembly takes its one final increased-reasoning ask, carries the repeated parser
+        // verdict the repair made no progress on, and writes the repaired complete section.
+        assert.equal(r.maxTokens,18000,'the final increased-reasoning section ask: '+r.maxTokens);
+        assert.equal(r.thinking,true,'the final ask was not the increased-reasoning one');
+        const verdict=mode==='region-field-stagnation'?'Unbalanced field syntax':mode==='region-declaration-stagnation'?'executable top-level syntax':'Invalid fragment syntax';
+        assert(r.diagnostics.includes(verdict),'the final reasoning ask lost the repeated parser diagnostic: '+r.diagnostics);
+        value={content:regions,finish:'stop',refusal:''};break;
+       }
        assert.equal(r.maxTokens,6000,mode+' section tokens');assert.equal(asks.filter(a=>a.stage==='custom-section').length,1,'the invalid draft was rewritten');
-       value={content:unbracedRegions,finish:'stop',refusal:''};break;
+       const first=mode==='region-field-stagnation'||mode==='region-field-progress'?unbalancedFieldRegions:mode==='region-declaration-stagnation'?executableTopLevelRegions:unbracedRegions;
+       value={content:first,finish:'stop',refusal:''};break;
       }
       if(mode==='truncated'){
        const count=asks.filter(a=>a.stage==='custom-section').length;
@@ -1707,6 +1768,17 @@ async function run(mode){
       }
       const marker='\nCURRENT ISSUED SOURCE REVISION\n';const revision=JSON.parse(r.input.split(marker)[1].split('\nReturn only ')[0]);
       assert.equal(r.maxTokens,2000);
+      if(mode==='region-stagnation'){
+       // The repair edits authored source elsewhere in the functions region: the statement the production
+       // parser reports is byte-identical, so the same excerpt repeats at a moved line/column and UTF-16
+       // offset - the no-progress case the operation must stop on instead of asking again.
+       assert(r.diagnostics.includes('Invalid fragment syntax'),'the region draft syntax verdict is not source feedback: '+r.diagnostics);
+       assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),'the retained draft was not the internal region revision');
+       const form=regionForm(unbracedRegions);
+       assert.deepEqual(revision.regions,form,'the internal draft is not the exact region set');
+       assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(form)).digest('hex'),'the internal digest does not bind the ordered {classes,fields,functions,view} form');
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'export function change(',replace:'export function shifted(): number { return 1; } export function change('}]}),finish:'stop',refusal:''};break;
+      }
       if(mode==='chat-whole'){
        // The root section header the chat target refuses is edited out of the view region, and the
        // retained text becomes the two compact sections the target admits: both edits are disjoint in
@@ -1722,12 +1794,43 @@ async function run(mode){
        assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),'the retained draft was not the internal region revision');
        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'view',search:'state.need_calculate_display',replace:'state.calculate_display'}]}),finish:'stop',refusal:''};break;
       }
+      if(mode==='region-field-stagnation'||mode==='region-declaration-stagnation'){
+       // The repair edits authored source in another region: the rejected region's bytes, and the
+       // parser's retained excerpt of them, are unchanged - the no-progress case the operation must
+       // stop on instead of issuing another region edit.
+       const region=mode==='region-field-stagnation'?'fields':'classes';
+       const verdict=mode==='region-field-stagnation'?'Unbalanced field syntax':'Custom declaration region contains executable top-level syntax';
+       assert(r.diagnostics.includes(verdict),'the region draft syntax verdict is not source feedback: '+r.diagnostics);
+       assert(r.diagnostics.includes('SOURCE '+region+'.fragment.deal UTF-16 ['),'the excerptless verdict retained no rejected-region source: '+r.diagnostics);
+       assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),'the retained draft was not the internal region revision');
+       const form=regionForm(mode==='region-field-stagnation'?unbalancedFieldRegions:executableTopLevelRegions);
+       assert.deepEqual(revision.regions,form,'the internal draft is not the exact region set');
+       assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(form)).digest('hex'),'the internal digest does not bind the ordered {classes,fields,functions,view} form');
+       const edit=mode==='region-field-stagnation'?{file:'view',search:'Retained authored text 😀',replace:'Unrelated retained text 😀'}:{file:'functions',search:'export function change(',replace:'export function shifted(): number { return 1; } export function change('};
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[edit]}),finish:'stop',refusal:''};break;
+      }
+      if(mode==='region-field-progress'){
+       // The repair changes the rejected region's own offending bytes: the same parser message over a
+       // changed excerpt is progress, so the next ask is another region edit, never the final whole ask.
+       assert(r.diagnostics.includes('Unbalanced field syntax'),'the field draft syntax verdict is not source feedback: '+r.diagnostics);
+       assert(r.diagnostics.includes('SOURCE fields.fragment.deal UTF-16 ['),'the excerptless verdict retained no rejected-region source: '+r.diagnostics);
+       assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),'the retained draft was not the internal region revision');
+       const prior=asks.filter(a=>a.stage==='custom-edit').length;
+       const current=prior===1?regionForm(unbalancedFieldRegions):{...regionForm(unbalancedFieldRegions),fields:'value: number = 4;}'};
+       assert.deepEqual(revision.regions,current,mode+' ask '+r.ask+': the internal draft is not the exact region set');
+       assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(current)).digest('hex'),mode+' ask '+r.ask+': the internal digest does not bind the ordered {classes,fields,functions,view} form');
+       const edit=prior===1?{file:'fields',search:'value: number = 3;}',replace:'value: number = 4;}'}:{file:'fields',search:'value: number = 4;}',replace:'value: number = 4;'};
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[edit]}),finish:'stop',refusal:''};break;
+      }
       if(mode.startsWith('region-')){
        // An internal draft is issued as its four regions, and the digest binds exactly that ordered form.
        assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),mode+': the internal draft was issued as an assembled pair');
        const form=regionForm(unbracedRegions);
        const prior=asks.filter(a=>a.stage==='custom-edit').length;
-       const current=prior===1?form:{...form,view:form.view.replace('ui.Text(text: "Retained authored text 😀")','ui.Text(text: "Retained authored text 😀"')};
+       // The still-invalid mode's second edit changes the statement the parser reports, so the repeated
+       // diagnostic is progress: the next ask is issued against that edited draft.
+       const advanced={...form,functions:form.functions.replace('if (state.value > 9) return {value: 9};','if (state.value > 8) return {value: 8};')};
+       const current=mode==='region-invalid'&&prior===2?advanced:form;
        assert.deepEqual(revision.regions,current,mode+' ask '+r.ask+': the internal draft is not the exact region set');
        assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(current)).digest('hex'),mode+' ask '+r.ask+': the internal digest does not bind the ordered {classes,fields,functions,view} form');
        if(mode==='region-repair'){
@@ -1736,11 +1839,11 @@ async function run(mode){
        }
        if(prior===1){
         // An accepted region edit that leaves the draft unparsable keeps it the issued internal draft.
-        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'view',search:'ui.Text(text: "Retained authored text 😀")',replace:'ui.Text(text: "Retained authored text 😀"'}]}),finish:'stop',refusal:''};break;
+        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value > 9) return {value: 9};',replace:'if (state.value > 8) return {value: 8};'}]}),finish:'stop',refusal:''};break;
        }
        assert(r.diagnostics.includes('Invalid fragment syntax'),'the still-invalid draft is not source feedback: '+r.diagnostics);
-       // One atomic region set repairs both the view it broke and the unbraced `if` the draft carried.
-       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'view',search:'ui.Text(text: "Retained authored text 😀"',replace:'ui.Text(text: "Retained authored text 😀")'},{file:'functions',search:'if (state.value > 9) return {value: 9};',replace:'if (state.value > 9) { return {value: 9}; }'}]}),finish:'stop',refusal:''};break;
+       // The localized repair of the statement the parser kept reporting reaches the accepted source.
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value > 8) return {value: 8};',replace:'if (state.value > 9) { return {value: 9}; }'}]}),finish:'stop',refusal:''};break;
       }
       if(mode==='edit-recovery'&&r.ask===2){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
       if(mode==='edit-recovery'&&r.ask===3){value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'deal',search:'not present in source',replace:'x'}]}),finish:'stop',refusal:''};break;}
@@ -1835,7 +1938,7 @@ async function run(mode){
  }
  throw Error('Production generation did not settle');
 }
-const MODES=[['uiLocation','ui-location'],['retainedDelegated','retained-delegated'],['payloadFeedback','payload-feedback'],['formatFences','format-fences'],['formatProse','format-prose'],['formatEmpty','format-empty'],['syntaxGuidance','syntax-guidance'],['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['selectionEmpty','selection-empty'],['selectionFirstEmpty','selection-first-empty'],['selectionFirstEmptyParts','selection-first-empty-parts'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['cataloguePair','catalogue-pair'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['catalogueOwned','catalogue-owned'],['catalogueOwnedUnchecked','catalogue-owned-unchecked'],['catalogueOwnedFabricated','catalogue-owned-fabricated'],['catalogueAuthoredMinority','catalogue-authored-minority'],['ownedAlignment','owned-alignment'],['alignmentRounds','alignment-rounds'],['alignmentSeparate','alignment-separate'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['alignmentLive','alignment-live'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['structuralRefusedAddition','structural-refused-addition'],['scalarRead','scalar-read'],['providerText','provider-text'],['wholeBindings','whole-bindings'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsWritten','events-written'],['eventsOpen','events-open'],['triggerSettled','trigger-settled'],['decisionsBinding','decisions-binding'],['decisionsDeadline','decisions-deadline'],['decisionsQuoteExact','decisions-quote-exact'],['decisionsQuoteFabricated','decisions-quote-fabricated'],['quoteWhole','quote-whole'],['quoteGap','quote-gap'],['decisionsMultistep','decisions-multistep'],['decisionsAddition','decisions-addition'],['decisionsCoveredNeed','decisions-covered-need'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOrphan','chat-orphan'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];// A seam control breaks one production rule and reruns this item to observe that rule's assertion.
+const MODES=[['uiLocation','ui-location'],['retainedDelegated','retained-delegated'],['payloadFeedback','payload-feedback'],['formatFences','format-fences'],['formatProse','format-prose'],['formatEmpty','format-empty'],['syntaxGuidance','syntax-guidance'],['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['regionStagnation','region-stagnation'],['regionFieldStagnation','region-field-stagnation'],['regionDeclarationStagnation','region-declaration-stagnation'],['regionFieldProgress','region-field-progress'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['selectionEmpty','selection-empty'],['selectionFirstEmpty','selection-first-empty'],['selectionFirstEmptyParts','selection-first-empty-parts'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['cataloguePair','catalogue-pair'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['catalogueOwned','catalogue-owned'],['catalogueOwnedUnchecked','catalogue-owned-unchecked'],['catalogueOwnedFabricated','catalogue-owned-fabricated'],['catalogueAuthoredMinority','catalogue-authored-minority'],['ownedAlignment','owned-alignment'],['alignmentRounds','alignment-rounds'],['alignmentSeparate','alignment-separate'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['alignmentLive','alignment-live'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['structuralRefusedAddition','structural-refused-addition'],['scalarRead','scalar-read'],['providerText','provider-text'],['wholeBindings','whole-bindings'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsWritten','events-written'],['eventsOpen','events-open'],['triggerSettled','trigger-settled'],['decisionsBinding','decisions-binding'],['decisionsDeadline','decisions-deadline'],['decisionsQuoteExact','decisions-quote-exact'],['decisionsQuoteFabricated','decisions-quote-fabricated'],['quoteWhole','quote-whole'],['quoteGap','quote-gap'],['decisionsMultistep','decisions-multistep'],['decisionsAddition','decisions-addition'],['decisionsCoveredNeed','decisions-covered-need'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOrphan','chat-orphan'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];// A seam control breaks one production rule and reruns this item to observe that rule's assertion.
 // `--mode=<name>` runs only the named modes, so a control pays for the rule it breaks instead of the
 // whole matrix; an unfiltered run stays the gate item and is the only one that records pair digests.
 const supplied=process.argv.slice(2);

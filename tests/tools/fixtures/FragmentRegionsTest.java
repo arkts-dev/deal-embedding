@@ -2,6 +2,25 @@ import java.util.*;
 
 /** Exercises the same compiler-parsed region mechanism intended for Android construction. */
 public final class FragmentRegionsTest {
+    /** The rejected region's own SOURCE block; a verdict without one is the review finding. */
+    private static String sourceBlock(String message) {
+        int at = message.indexOf("\nSOURCE ");
+        if (at < 0) throw new AssertionError("Diagnostic retained no offending source: " + message);
+        return message.substring(at + 1);
+    }
+    /** The retained excerpt text only: the line/column and UTF-16 offsets are not evidence. */
+    private static String excerptText(String message) {
+        String block = sourceBlock(message);
+        int at = block.indexOf('\n', block.indexOf(" UTF-16 ["));
+        if (at < 0) throw new AssertionError("Diagnostic excerpt has no source text: " + message);
+        return block.substring(at + 1);
+    }
+    private static String rejected(String region, String source, String view) {
+        try { FragmentRegions.describe(region.equals("classes") ? source : "", region.equals("fields") ? source : "",
+            region.equals("functions") ? source : "", view); }
+        catch (IllegalArgumentException error) { return error.getMessage(); }
+        throw new AssertionError("Malformed region admitted: " + region + " " + source);
+    }
     public static void main(String[] args) {
         String classes = "export class Row { id: string; optional?: number; }";
         String fields = "label: string = \"Budget; 😀\"; rows: Row[] = []; count: number = 0;";
@@ -30,6 +49,35 @@ public final class FragmentRegionsTest {
                     throw new AssertionError("Diagnostic lost region identity: "+error.getMessage());
             }
         }
-        System.out.println("fragment regions: compiler-parsed fields, declarations, views, diagnostic region identity and qualification passed");
+        // Every rejected region states the region and the offending source, including the verdicts whose
+        // own diagnostic carries no excerpt (an unbalanced field, an unterminated declaration, a field
+        // without its name and type, and executable top-level code). Regional repair stagnation reads
+        // that source, so a verdict without it would never stop a repeated repair (docs/spec-v0.8.md:523).
+        String[][] verdicts = {
+            {"fields", "value: number = 3;}"},
+            {"fields", "value: number = 3"},
+            {"fields", "value = 3;"},
+            {"fields", "value: number = @;"},
+            {"classes", "let probe: number = 3;"}
+        };
+        for (String[] verdict : verdicts) {
+            String message = rejected(verdict[0], verdict[1], view);
+            String block = sourceBlock(message);
+            if (!block.startsWith("SOURCE " + verdict[0] + ".fragment.deal UTF-16 ["))
+                throw new AssertionError("Diagnostic lost its rejected region: " + message);
+            if (!block.contains(verdict[1]))
+                throw new AssertionError("Diagnostic lost its offending source: " + message);
+        }
+        // Unrelated source that the excerpt window never reaches is no progress: an insertion far above
+        // the reported place moves every position but leaves the retained offending source identical.
+        String stable = "alpha: number = 1; beta: number = 2; gamma: number = 3; delta: number = 4; epsilon: number = 5; zeta: number = 6; value: number = 3;}";
+        String shifted = "pad: string = \"x\"; " + stable;
+        String changed = stable.replace("value: number = 3;}", "value: number = 4;}");
+        String retained = rejected("fields", stable, view), moved = rejected("fields", shifted, view), repaired = rejected("fields", changed, view);
+        if (!excerptText(retained).equals(excerptText(moved)))
+            throw new AssertionError("An unrelated edit changed the retained offending source: " + moved);
+        if (excerptText(retained).equals(excerptText(repaired)))
+            throw new AssertionError("A changed offending source kept the same excerpt: " + repaired);
+        System.out.println("fragment regions: compiler-parsed fields, declarations, views, diagnostic region identity, rejected-region source and qualification passed");
     }
 }

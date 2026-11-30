@@ -1,4 +1,7 @@
 import deal.ast.*;
+import deal.diagnostics.DiagnosticExcerpt;
+import deal.diagnostics.DiagnosticRange;
+import deal.diagnostics.RangeOrigin;
 import deal.lexer.Lexer;
 import deal.ui.UiModel;
 import deal.ui.UiParser;
@@ -10,6 +13,19 @@ public final class FragmentRegions {
     private FragmentRegions() {}
     private static String slice(String source, int start, int end) {
         return source.substring(start,end);
+    }
+    /** The parser's own bounded excerpt of the source it rejected, in that region's coordinates.
+     *  Every rejected region states one, including a verdict whose diagnostic carries no excerpt of
+     *  its own (an unbalanced field, an unterminated declaration, executable top-level code), so
+     *  repair stagnation is read over unchanged offending source instead of text that moves with an
+     *  unrelated edit (docs/spec-v0.8.md:523). */
+    private static String excerpt(String file, String source, DiagnosticRange range) {
+        var excerpt = DiagnosticExcerpt.fromSource(file,source,range);
+        if (excerpt == null) return "";
+        return "\nSOURCE "+file+" UTF-16 ["+excerpt.startScalarOffset()+","+excerpt.endScalarOffset()+")\n"+excerpt.text();
+    }
+    private static DiagnosticRange range(String file, int start, int end) {
+        return new DiagnosticRange(file,1,1,1,1,start,end,end-start,RangeOrigin.SOURCE);
     }
     /** Preserve the UI parser's existing identity/location at the early fragment boundary. */
     static UiModel.ViewModule parseView(String source) {
@@ -127,11 +143,15 @@ public final class FragmentRegions {
                 } else if (node instanceof FunctionDeclaration f) {
                     callable.add(Map.of("name",f.name(),"exported",exported,"async",f.isAsync(),"result",FragmentSyntax.type(f.returnType()),"parameters",f.params().stream().map(p -> Map.of("name",p.name(),"type",FragmentSyntax.type(p.type()))).toList()));
                 } else if (node instanceof ImportDeclaration i) imports.add(Map.of("alias",i.alias(),"module",i.modulePath()));
-                else throw new IllegalArgumentException("Custom declaration region contains executable top-level syntax");
+                else throw new IllegalArgumentException("Custom declaration region contains executable top-level syntax"+excerpt(region+".fragment.deal",source,statement.span().range()));
             }
         }
         var lexed = new Lexer(fields,"fields.fragment.deal").tokenize();
-        if (!lexed.diagnostics().isEmpty()) throw new IllegalArgumentException("Invalid field syntax: " + lexed.diagnostics());
+        if (!lexed.diagnostics().isEmpty()) {
+            StringBuilder invalid = new StringBuilder("Invalid field syntax: ").append(lexed.diagnostics());
+            for (var diagnostic : lexed.diagnostics()) invalid.append(excerpt("fields.fragment.deal",fields,diagnostic.range()));
+            throw new IllegalArgumentException(invalid.toString());
+        }
         int depth = 0, start = 0;
         for (var token : lexed.tokens()) {
             switch (token.type()) {
@@ -139,16 +159,17 @@ public final class FragmentRegions {
                 case RBRACE,RPAREN,RBRACKET -> depth--;
                 default -> {}
             }
-            if (depth < 0) throw new IllegalArgumentException("Unbalanced field syntax");
+            if (depth < 0) throw new IllegalArgumentException("Unbalanced field syntax"+excerpt("fields.fragment.deal",fields,token.range("fields.fragment.deal")));
             if (token.type() == TokenType.SEMICOLON && depth == 0) {
-                String field = slice(fields,start,token.endScalarOffset()); start = token.endScalarOffset();
+                int fieldStart = start; int fieldEnd = token.endScalarOffset();
+                String field = slice(fields,fieldStart,fieldEnd); start = fieldEnd;
                 String fieldSource="let " + field;
                 var parsed = FragmentSyntax.parse(fieldSource,"fields.fragment.deal").statements();
-                if (parsed.size() != 1 || !(parsed.getFirst() instanceof VariableDeclaration v) || v.typeAnnotation().isEmpty()) throw new IllegalArgumentException("Expected name: Type = expression field");
+                if (parsed.size() != 1 || !(parsed.getFirst() instanceof VariableDeclaration v) || v.typeAnnotation().isEmpty()) throw new IllegalArgumentException("Expected name: Type = expression field"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",fieldStart,fieldEnd)));
                 state.add(Map.of("name",v.name(),"type",FragmentSyntax.type(v.typeAnnotation().get()),"initial",FragmentSyntax.expression(v.initializer(),fieldSource)));
             }
         }
-        if (depth != 0 || !slice(fields,start,fields.length()).isBlank()) throw new IllegalArgumentException("Unterminated field declaration");
+        if (depth != 0 || !slice(fields,start,fields.length()).isBlank()) throw new IllegalArgumentException("Unterminated field declaration"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",start,fields.length())));
         UiModel.ViewModule parsedView = parseView(view);
         return Map.of("classes",declared,"imports",imports,"functions",callable,"fields",state,
             "viewImports",parsedView.imports().stream().map(i -> Map.of("alias",i.alias(),"module",i.specifier())).toList(),

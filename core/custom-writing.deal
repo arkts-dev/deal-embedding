@@ -305,6 +305,18 @@ async function withNotices(source: revisions.Source, missing: string[]): Promise
   for (let id of missing) { nodes += "ui.Text(text: "+s.encode("Missing or unchecked behavior: "+id)+", style: \"muted\")\n"; }
   return {deal:source.deal,dealui:await syntax.appendViewNodes(s.encode({source:source.dealui,nodes:nodes}))};
 }
+// One early production-parser verdict against the syntax-repair goal this operation owns. The parser's
+// own excerpt signature names the offending source: the same signature again is no progress, so the
+// operation stops its edits and takes this loop's one final increased-reasoning ask instead of returning
+// to unchanged offending source (docs/spec-v0.8.md:523). Another verdict family, or a changed excerpt,
+// clears the goal because it is no longer the repair that goal names. Stall is monotonic: once an early
+// verdict made no progress, later edits are never resumed inside this operation.
+class SyntaxStall { goal: string; stalled: boolean; }
+function syntaxStall(goal: string, stalled: boolean, name: string, message: string): SyntaxStall {
+  let current: string = "";
+  if (name === "FRAGMENT_SYNTAX") { current = checking.fragmentSignature(message); }
+  return {goal:current,stalled:stalled || current !== "" && current === goal};
+}
 // One complete Surface: two complete asks, the second at increased reasoning, within the Whole
 // Surface budget. Surface repairs consume this operation's custom cap and never reset it.
 async function surface(input: Input): Promise<Result> {
@@ -420,7 +432,11 @@ export async function run(input: Input): Promise<Result> {
           try { let assembledPair: Assembled = await assembleRegions((raw as revisions.RegionRevision).regions,input); rebuilt = {deal:assembledPair.deal,dealui:assembledPair.dealui}; metadata = assembledPair.metadata; }
           catch (unknownError) {
             let error: Error = unknownError as Error;
-            if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) { diagnostics = error.message; }
+            if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) {
+              diagnostics = error.message;
+              let stall: SyntaxStall = syntaxStall(syntaxGoal,stalled,error.name,error.message);
+              stalled = stall.stalled; syntaxGoal = stall.goal;
+            }
             else if (!checking.repairable(error.name)) { return {candidateId:"",attempts:attempts,diagnostics:error.message}; }
             else { throw error; }
           }
@@ -442,7 +458,11 @@ export async function run(input: Input): Promise<Result> {
             try { let edited: Record<string, unknown> = JSON.parse(await syntax.describe(s.encode({classes:"",fields:"",functions:"",view:applied.current.source.dealui}))); shape = chat.compact(s.records(edited,"views")); }
             catch (unknownError) {
               let error: Error = unknownError as Error;
-              if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) { shape = error.message; }
+              if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) {
+                shape = error.message;
+                let stall: SyntaxStall = syntaxStall(syntaxGoal,stalled,error.name,error.message);
+                stalled = stall.stalled; syntaxGoal = stall.goal;
+              }
               else { throw error; }
             }
           }
@@ -459,6 +479,8 @@ export async function run(input: Input): Promise<Result> {
         let error: Error = unknownError as Error;
         if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) {
           diagnostics = error.message; repairGoal = diagnostics; behaviorEdit = false;
+          let stall: SyntaxStall = syntaxStall(syntaxGoal,stalled,error.name,error.message);
+          stalled = stall.stalled; syntaxGoal = stall.goal;
           // A complete, nontruncated draft keeps its region bytes as the issued internal revision, so the
           // next ask repairs one region with a localized edit instead of rewriting the whole draft.
           if (regions.accepted) { raw = await revisions.issueRegions(regions.regions); }
