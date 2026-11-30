@@ -116,34 +116,6 @@ internal class ExperienceGenerator(private val context: Context, private val con
                                 }
                                 else->error("Unissued checking mechanism")
                             }
-                            "build" -> {
-                                check(portableBackend==null) { "Portable route already entered" }
-                                val backend=PortableRequestBackend(context,config,engine,log) { operation, payload ->
-                                    cancellation.check()
-                                    when(operation) {
-                                        "plan", "code", "content", "jev" -> {
-                                            attempts++
-                                            telemetry.modelStart("", "")
-                                            try {
-                                                log.operation(operation,operation=attempts.toString(),detail=payload.toString()) { child ->
-                                                    model.complete(payload.getString("body"),"","",cancellation,child).also { raw ->
-                                                        cancellation.check(); telemetry.modelEnd(raw); child.event(operation,"response",detail=raw)
-                                                    }
-                                                }
-                                            } catch(error:Throwable) { telemetry.modelEnd(""); throw error }
-                                        }
-                                        "cancelled" -> { cancellation.check(); "{\"value\":false}" }
-                                        "status" -> { progress(payload.getString("text")); "" }
-                                        "preview" -> { log.event("portable-preview","checked",candidate=payload.getString("identity")); "" }
-                                        "toolCount", "toolSpan" -> "{\"value\":0}"
-                                        "hole" -> { log.event("composition","hole",detail=payload.toString()); "" }
-                                        else -> throw UnsupportedOperationException("PORTABLE_UNSUPPORTED: $operation")
-                                    }
-                                }
-                                portableBackend=backend
-                                backend.build(args.getString(0)).put("attempts",attempts).toString()
-                            }
-                            else -> error("Unknown portable mechanism")
                         }
                         else->error("Unissued generation mechanism: ${request.getString("module")}/$function")
                     }

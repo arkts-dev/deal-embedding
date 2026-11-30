@@ -178,9 +178,9 @@ export function validateComposites(instances: screens.Instance[], composites: sc
   for (let composite of composites) {
     s.identifier(composite.action); s.unique(actions,composite.action);
     if (composite.arms.length < 2) { s.reject("Composite requires at least two owner arms: "+composite.action); }
-    let owners: string[] = []; let claimed: string[] = []; let armWrites: string[][] = []; let armReads: string[][] = [];
+    let claimed: string[] = []; let armWrites: string[][] = []; let armReads: string[][] = [];
     for (let arm of composite.arms) {
-      s.identifier(arm.instance); s.identifier(arm.action); owners[owners.length] = arm.instance;
+      s.identifier(arm.instance); s.identifier(arm.action);
       let instance: screens.Instance = instanceOf(instances,arm.instance);
       let fact: Record<string, unknown> = armFact(facts,instance,arm.action);
       if (fact.indirect as boolean) { s.reject("Composite arm has an unverified write summary: "+arm.instance); }
@@ -191,19 +191,25 @@ export function validateComposites(instances: screens.Instance[], composites: sc
       armTargets(facts,arm.instance,handlerName,"supplies",armWrite,[]);
       for (let resource of armWrite) { if (s.contains(claimed,resource)) { s.reject("Composite arms write one resource: "+composite.action+" "+resource); } claimed[claimed.length] = resource; }
       armWrites[armWrites.length] = armWrite;
-      armReads[armReads.length] = targets(fact,arm.instance,"reads");
+      let armRead: string[] = [];
+      armTargets(facts,arm.instance,handlerName,"reads",armRead,[]);
+      armReads[armReads.length] = armRead;
     }
-    let first: number = 0;
-    while (first < armWrites.length) {
-      let second: number = first+1;
-      while (second < armWrites.length) {
-        let forward: boolean = false; for (let name of armWrites[first]) { if (s.contains(armReads[second],name)) { forward = true; } }
-        let backward: boolean = false; for (let name of armWrites[second]) { if (s.contains(armReads[first],name)) { backward = true; } }
-        if (forward && backward) { s.reject("Composite arms form a synchronous ordering cycle: "+composite.action); }
-        second = second+1;
-      }
-      first = first+1;
+    // Follow the complete arm dependency graph, not only two-arm mutual edges.
+    let armIndex: number = 0;
+    while (armIndex < armWrites.length) { compositeCycle(armIndex,armIndex,armWrites,armReads,[],composite.action); armIndex = armIndex+1; }
+  }
+}
+function compositeCycle(start: number, current: number, writes: string[][], reads: string[][], visited: number[], action: string): void {
+  for (let prior of visited) { if (prior === current) { return; } }
+  visited[visited.length] = current;
+  let index: number = 0;
+  while (index < reads.length) {
+    if (index !== current) {
+      let edge: boolean = false; for (let resource of writes[current]) { if (s.contains(reads[index],resource)) { edge = true; } }
+      if (edge) { if (index === start) { s.reject("Composite arms form a synchronous ordering cycle: "+action); } compositeCycle(start,index,writes,reads,visited,action); }
     }
+    index = index+1;
   }
 }
 function instanceOf(instances: screens.Instance[], id: string): screens.Instance {

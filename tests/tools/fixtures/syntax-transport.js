@@ -7,6 +7,9 @@ const cp=require('child_process');
 module.exports=function openTransport(classpath,className){
  const child=cp.spawn('java',['-cp',classpath,className||'FragmentMechanisms','serve'],{stdio:['pipe','pipe','inherit']});
  let text='',waiter=null,closed=false,exitCode=null;
+ const cleanup=()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');};
+ process.once('exit',cleanup);
+ child.once('close',()=>process.removeListener('exit',cleanup));
  // A terminal stream or process event fails the call in flight and refuses every later one, so a broken
  // transport reports a failure instead of waiting for a reply that cannot arrive.
  const stop=error=>{
@@ -32,7 +35,11 @@ module.exports=function openTransport(classpath,className){
    let reply;
    try{reply=JSON.parse(line);}catch(error){settle.reject(Error('Malformed syntax transport reply: '+line));continue;}
    if(reply&&reply.ok===true&&typeof reply.value==='string')settle.resolve(reply.value);
-   else settle.reject(Error(reply&&typeof reply.error==='string'?reply.error:'Syntax transport reply without a value'));
+   else {
+    const error=Error(reply&&typeof reply.error==='string'?reply.error:'Syntax transport reply without a value');
+    error.syntaxDiagnostic=!!(reply&&/^(IllegalArgumentException|UiDiagnostic):/.test(reply.error));
+    settle.reject(error);
+   }
   }
  });
  return {
@@ -40,7 +47,8 @@ module.exports=function openTransport(classpath,className){
    return new Promise((resolve,reject)=>{
     if(closed)return reject(Error('Syntax transport closed (exit '+exitCode+')'));
     if(waiter)return reject(Error('Syntax transport admits one call at a time'));
-    waiter={resolve,reject};
+    const timer=setTimeout(()=>{const error=Error('Syntax transport call timed out: '+functionName);stop(error);child.kill('SIGKILL');},15000);
+    waiter={resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}};
     try{child.stdin.write(JSON.stringify({function:functionName,input})+'\n');}
     catch(error){const settle=waiter;waiter=null;settle.reject(error);}
    });
@@ -50,7 +58,7 @@ module.exports=function openTransport(classpath,className){
    // `exit` may already have fired (even by a signal, where its code is null), so the child's own
    // status fields decide whether waiting for another exit event could still settle this promise.
    if(closed||child.exitCode!==null||child.signalCode!==null)return Promise.resolve(child.exitCode);
-   return new Promise(resolve=>{child.once('exit',code=>{exitCode=code;resolve(code);});child.stdin.end();});
+   return new Promise(resolve=>{const timer=setTimeout(()=>child.kill('SIGKILL'),3000);child.once('exit',code=>{clearTimeout(timer);exitCode=code;resolve(code);});child.stdin.end();});
   },
  };
 };

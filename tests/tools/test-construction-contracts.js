@@ -94,8 +94,8 @@ const classificationScript=[
    else if(request.module==='embedding/policy-data'&&request.function==='sha256')reply.value=crypto.createHash('sha256').update(request.args[0]).digest('hex');
    else if(request.module==='embedding/fragment-syntax'){
     // The compiler's own AST transport: the policy is driven with real fragment facts.
-    const classpath=path.resolve('build/embedding-library/classes');
-    const result=cp.spawnSync('java',['-cp',classpath,'dev.deal.embedding.FragmentMechanisms',request.function],{input:request.args[0],encoding:'utf8'});
+    const classpath=process.env.DEAL_CONTRACT_CLASSPATH||path.resolve('build/embedding-library/classes');
+    const result=cp.spawnSync('java',['-cp',classpath,process.env.DEAL_CONTRACT_CLASSPATH?'FragmentMechanisms':'dev.deal.embedding.FragmentMechanisms',request.function],{input:request.args[0],encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);reply.value=result.stdout;
    }
    else if(request.module==='embedding/questions'){

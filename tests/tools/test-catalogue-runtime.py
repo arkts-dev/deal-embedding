@@ -6,6 +6,7 @@ group per behaviour; no transition, port or hole is re-spelled here. Each group'
 compiled by the production compiler path (CompileComposer) against `ui/platform.dealui-pack`, and
 `test-catalogue-runtime.js` dispatches the emitted actions through the packaged Deal UI session.
 """
+import argparse
 import json
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -18,6 +19,7 @@ from host_check import prepare, run, compile_fixture
 import lane_bounds
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+lock = prepare(ROOT)
 DEAL = pathlib.Path(os.environ.get('DEAL_ROOT', ROOT / 'dependencies/deal')).resolve()
 DEAL_UI = pathlib.Path(os.environ.get('DEAL_UI_ROOT', ROOT / 'dependencies/deal-ui')).resolve()
 STAGE = ROOT / 'build/v08-cutover/catalogue-runtime-tests'

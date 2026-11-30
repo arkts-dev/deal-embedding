@@ -1,2 +1,0 @@
-// Lossless compiler AST projection. Component mapping remains in DEAL.
-export function inspect(source: string): string;

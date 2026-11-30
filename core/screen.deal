@@ -18,7 +18,7 @@ export class Fragment {
 // that disagrees with it is a replacement and rejects before emission.
 export class DefinitionField { name: string; type: string; role: string; initial: string; }
 export class DefinitionPort { name: string; type: string; direction: string; }
-export class DefinitionHole { id: string; parameter: string; type: string; result: string; }
+export class DefinitionHole { id: string; signature: string; }
 export class Definition { fields: DefinitionField[]; ports: DefinitionPort[]; actions: string[]; holes: DefinitionHole[]; }
 // Compiler-issued private driver: the emitted ticker identities the Session resolves from the rendered
 // tree, the runtime press-intent and running fields it reads, and the host scheduling interval. It is
@@ -62,7 +62,7 @@ class WireSlot { id:string; need:string; reads:string[]; writes:string[]; event?
 class WireScreen { title:string; target:string; layout:WireLayout; slots:WireSlot[]; instances:WireInstance[]; }
 class WireDefinitionField { name:string; type:string; role:string; initial:string; }
 class WireDefinitionPort { name:string; type:string; direction:string; }
-class WireDefinitionHole { id:string; parameter:string; type:string; result:string; }
+class WireDefinitionHole { id:string; signature:string; }
 class WireDefinition { fields:WireDefinitionField[]; ports:WireDefinitionPort[]; actions:string[]; holes:WireDefinitionHole[]; }
 class WireComposition { screen:WireScreen; bindings:Record<string, unknown>; actions:Record<string, unknown>; connections:Connection[]; composites?:Composite[]; }
 
@@ -83,6 +83,14 @@ export function notice(id: string, message: string): Instance {
 export function catalogueKinds(): string[] {
   return ["checklist","metrics","timer","calendar_event","actions","progress_goal","key_facts","trend_chart","note","rating","spotlight","search_list","master_list","filter_box","detail_view","list_summary","record_log","number_strip","breakdown_table","series_chart","settle_up","itinerary","progress_line","intent_panel","data_table","timeline","bar_chart","quick_log","reminders","dose_schedule","due_items","points_ledger","idea_deck","interval_timer","reading_status","live_figure"];
 }
+// Catalogue holes declare an exact signature; part holes declare typed parameters.
+// Both issuers resolve to the same immutable signature before assembly.
+export function holeSignature(hole: Record<string, unknown>): string {
+  if (Object.hasOwn(hole,"signature")) { return s.nonblank(hole.signature); }
+  let extra: string = "";
+  if (Object.hasOwn(hole,"item")) { extra = ", "+s.identifier(hole.item)+": "+s.nonblank(hole.itemType); }
+  return "("+s.identifier(hole.parameter)+": "+s.nonblank(hole.type)+extra+"): "+s.nonblank(hole.result);
+}
 // The issued definition of a fragment as its own construction stage produced it: field names with
 // resolved types, roles and default expressions, ports with their direction, action names and hole
 // identifiers with their fixed signatures. It is captured before any later stage can replace the
@@ -92,7 +100,7 @@ export function issueDefinition(fragment: Fragment): Definition {
   for (let field of fragment.fields) { fields[fields.length] = {name:field.name,type:field.type,role:field.role,initial:field.initial}; }
   for (let port of fragment.ports) { ports[ports.length] = {name:port.name,type:port.type,direction:port.direction}; }
   for (let handler of fragment.updates) { actions[actions.length] = handler.action; }
-  for (let hole of fragment.holes) { holes[holes.length] = {id:s.identifier(hole.id),parameter:s.identifier(hole.parameter),type:s.nonblank(hole.type),result:s.nonblank(hole.result)}; }
+  for (let hole of fragment.holes) { holes[holes.length] = {id:s.identifier(hole.id),signature:holeSignature(hole)}; }
   return {fields:fields,ports:ports,actions:actions,holes:holes};
 }
 function definition(raw: WireDefinition): Definition {
@@ -101,7 +109,7 @@ function definition(raw: WireDefinition): Definition {
   for (let field of raw.fields) { s.unique(names,s.identifier(field.name)); fields[fields.length] = {name:field.name,type:s.nonblank(field.type),role:s.oneOf(field.role,["authoritative","derived","runtime"]),initial:s.nonblank(field.initial)}; }
   for (let port of raw.ports) { ports[ports.length] = {name:s.identifier(port.name),type:s.nonblank(port.type),direction:s.oneOf(port.direction,["publish","read"])}; }
   for (let action of s.stringArray(raw.actions)) { actions[actions.length] = s.identifier(action); }
-  for (let hole of raw.holes) { holes[holes.length] = {id:s.identifier(hole.id),parameter:s.identifier(hole.parameter),type:s.nonblank(hole.type),result:s.nonblank(hole.result)}; }
+  for (let hole of raw.holes) { holes[holes.length] = {id:s.identifier(hole.id),signature:s.nonblank(hole.signature)}; }
   return {fields:fields,ports:ports,actions:actions,holes:holes};
 }
 // Every issued declaration must still agree with the fragment carrying it. Hole bodies are not
@@ -129,7 +137,7 @@ export function conflict(instance: Instance): string {
   index = 0;
   while (index < issued.holes.length) {
     let expectedHole: DefinitionHole = issued.holes[index]; let declaredHole: Record<string, unknown> = fragment.holes[index];
-    if (s.identifier(declaredHole.id) !== expectedHole.id || s.identifier(declaredHole.parameter) !== expectedHole.parameter || s.nonblank(declaredHole.type) !== expectedHole.type || s.nonblank(declaredHole.result) !== expectedHole.result) { return "Conflicting hole declaration: "+instance.id+"."+expectedHole.id; }
+    if (s.identifier(declaredHole.id) !== expectedHole.id || holeSignature(declaredHole) !== expectedHole.signature) { return "Conflicting hole declaration: "+instance.id+"."+expectedHole.id; }
     index = index+1;
   }
   return "";

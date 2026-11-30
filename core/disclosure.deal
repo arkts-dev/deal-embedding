@@ -2,8 +2,8 @@ import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as tables from "std/table";
 
-// The one compiled disclosure predicate. Evidence is the frozen request text followed by a newline
-// and the disclosed facts, which are the two strings the catalogue rule already joins. It serves the
+// The one compiled disclosure predicate. Evidence keeps the frozen request text and
+// disclosed context in separate source envelopes. It serves the
 // seed admission of plan decode, the catalogue parameter rows and the exact-quote check of user-owned
 // content; there is never a second evidence rule.
 export function evidence(original: string, facts: string): string { return s.encode({request:original,context:facts}); }

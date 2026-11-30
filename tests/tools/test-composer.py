@@ -32,17 +32,8 @@ def run(command, **kwargs):
 root=pathlib.Path(__file__).resolve().parents[2]
 deal=pathlib.Path(os.environ.get('DEAL_ROOT',root/'dependencies/deal')).resolve()
 deal_ui=pathlib.Path(os.environ.get('DEAL_UI_ROOT',root/'dependencies/deal-ui')).resolve()
-stage=root/'build/v08-cutover/composer-test';stage.mkdir(parents=True,exist_ok=True)
-source=stage/'src';source.mkdir(exist_ok=True)
-embedding=root
-for p in (embedding/'core').glob('*.deal'):
-    if p.name!='generation.deal':shutil.copy(p,source/p.name)
-shutil.copy(root/'tests/tools/fixtures/composer-contracts.deal',source/'checks.deal')
-shutil.copytree(deal_ui/'ui',stage/'ui',dirs_exist_ok=True)
-externals={}
-for p in (embedding/'core/host').glob('*.d.deal'):
-    shutil.copy(p,stage/p.name);externals['embedding' if p.name=='embedding.d.deal' else 'embedding/'+p.name.removesuffix('.d.deal')]={'declaration':p.name}
-(stage/'deal.json').write_text(json.dumps({'languageVersion':'1.6','backend':'js','moduleRoots':['src','ui'],'externals':externals}))
+lock=prepare(root)  # verifies pins and holds the same nonblocking build lock
+stage=root/'build/v08-cutover/composer-test'
 cp=str(root/'build/embedding-library/classes')
 classes=stage/'classes'
 import hashlib

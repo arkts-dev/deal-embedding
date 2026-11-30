@@ -332,6 +332,7 @@ function admitSeeds(need: Need, original: string, facts: string): void {
       else if (kind === "time" || kind === "date") { if (!disclosure.admitsIntegral(data,integer(values[id],located))) { s.reject(located); } supplied = supplied+1; }
       else { if (!disclosure.admitsNumber(data,number(values[id],located))) { s.reject(located); } supplied = supplied+1; }
     }
+    if (supplied > 0 && !disclosure.admitsRecord(data,values)) { s.reject(need.id+": seed "+String(index)+" fields are not one disclosed record"); }
     if (Object.hasOwn(seed,"timestamp")) {
       let raw: unknown = seed.timestamp;
       // A supplied timestamp is a finite integral signed Unix millisecond; anything else is named with

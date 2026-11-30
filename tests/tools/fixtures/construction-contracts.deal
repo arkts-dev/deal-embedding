@@ -847,14 +847,19 @@ export function planValues(): null {
   try { plans.milliseconds(seconds,Number("Infinity"),"cook"); } catch(errorUnknown) { nonfinite = (errorUnknown as Error).message; }
   insist(strings.contains(nonfinite,"duration value is not finite"),"Nonfinite duration conversion: "+nonfinite);
   // One shared disclosure predicate decides every seed.
-  let request: string = "I bought coffee three times and marked it true; entry 3 is complete.";
+  let request: string = "I bought coffee for amount 3 and marked it true.";
   let admitted: plans.Plan = plans.decode(seedPlan("{\"values\":{\"what\":\"coffee\",\"done\":true,\"amount\":3}}"),[],[],request,"");
   insist(s.records(admitted.needs[0].spec,"seeds").length === 1,"Admitted seed dropped");
   refusesPlan(seedPlan("{\"values\":{\"what\":\"diamonds\",\"done\":true,\"amount\":3}}"),request,"","log: seed 0 field what is not disclosed");
-  let factData: string = "oats are a usual purchase; done true; amount 3";
+  let factData: string = "{\"what\":\"oats\",\"done\":true,\"amount\":3}";
   let fromFacts: plans.Plan = plans.decode(seedPlan("{\"values\":{\"what\":\"oats\",\"done\":true,\"amount\":3}}"),[],[],"log a purchase",factData);
   insist(s.records(fromFacts.needs[0].spec,"seeds").length === 1,"Fact-evidenced seed rejected");
   plans.decode(seedPlan("{\"values\":{\"what\":\"\",\"done\":true,\"amount\":3}}"),[],[],request,"");
+  refusesPlan(seedPlan("{\"values\":{\"amount\":40}}"),"I spent 140 on Mon","","log: seed 0 field amount is not disclosed");
+  refusesPlan(seedPlan("{\"values\":{\"what\":\"Al\"}}"),"Alphabet","","log: seed 0 field what is not disclosed");
+  refusesPlan(seedPlan("{\"values\":{\"what\":\"coffee\",\"amount\":40}}"),"coffee costs 3. Tea costs 40.","","log: seed 0 fields are not one disclosed record");
+  refusesPlan(seedPlan("{\"values\":{\"what\":\"coffee\",\"amount\":40}}"),"","{\"rows\":[{\"what\":\"coffee\",\"amount\":3},{\"what\":\"tea\",\"amount\":40}]}","log: seed 0 fields are not one disclosed record");
+  plans.decode(seedPlan("{\"values\":{\"what\":\"coffee\",\"amount\":40}}"),[],[],"","{\"rows\":[{\"what\":\"coffee\",\"amount\":4e1}]}");
   // A record whose only text value is empty carries no content, so it needs the exact quote.
   refusesPlan(textSeedPlan("{\"values\":{\"what\":\"\"}}"),"nothing about logs","","supplies no values");
   plans.decode(textSeedPlan("{\"values\":{\"what\":\"\"}}"),[],[],"I bought coffee","");

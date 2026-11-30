@@ -28,7 +28,7 @@ export class Clock { intervalMs: number; toleranceMs: number; }
 export class Disclosed { request: string; facts: string; }
 // A countdown length resolves to an issued unit-bearing duration source. The clock part keeps the
 // source unit until it converts by checked arithmetic (seconds x1000, minutes x60000). An issued
-// need whose declared measure is seconds or minutes is a duration source exactly as 
+// need whose declared measure is seconds or minutes is a duration source exactly as
 // "Plan decode" states: its checked value and readiness are the derived publication of that need.
 export class ClockSource { id: string; value: string; ready: string; dependencies: string[]; }
 // Whether the figure's formula can be emitted over the sources already issued at its turn. A figure

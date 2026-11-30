@@ -1018,7 +1018,7 @@ export async function assemblyCases(): Promise<string> {
   insist(strings.contains(source,"export function publish_f_a_doubled(state: AppState): number") && strings.contains(source,"if (!state.f_a_double_ready) { throw {name: \"EMPTY_SLOT\", message: state.f_a_double_reason}; }") && strings.contains(source,"(state.f_a_double as number)"),"Derived publication getter is not signature-correct");
   insist(strings.contains(source,"export function ready_f_a_doubled(state: AppState): boolean") && strings.contains(source,"return state.f_a_double_ready;"),"Derived publication readiness lost");
   insist(strings.contains(source,"export function publish_open_focus(state: AppState): number") && strings.contains(source,"EMPTY_SLOT"),"Open slot substitutes a value");
-  insist(strings.contains(source,"f_b_external_reason") && strings.contains(source,"No publisher; declared fallback"),"Optional reader fallback not resolved");
+  insist(strings.contains(source,"f_b_external: number;") && strings.contains(source,"f_b_external: 7") && !strings.contains(source,"f_b_external: (number | null)"),"Optional reader fallback not resolved as a typed nonnullable value");
   insist(strings.contains(source,"export function f_b_whenFinished(state: AppState): AppState {") && strings.contains(source,"return {f_b_flag: true"),"Hole body not emitted in place of the default");
   insist(result.metadata.composites.length === 1 && result.metadata.composites[0].action === "Apply","Composite transaction missing from metadata");
   // The composite is one emitted transaction: a composition-scope nominal class with one payload field
@@ -1058,6 +1058,33 @@ export async function assemblyCases(): Promise<string> {
   return s.encode(result);
 }
 export async function assemblyRejects(): Promise<null> {
+  // The second arm reads the first arm's field through a local helper.
+  let cyclic: screens.Instance = owner("a",3);
+  cyclic.fragment.declarations = cyclic.fragment.declarations+" export class Capture {}";
+  cyclic.fragment.updates[cyclic.fragment.updates.length] = {action:"Capture",function:"capture"};
+  cyclic.fragment.helpers = strings.replace(cyclic.fragment.helpers,"return {value: action.value, double: state.double};","return {value: state.sequence, double: state.double};")+" export function readValue(state: AppState): number { return state.value; } export function capture(state: AppState, action: Capture): AppState { return {sequence: readValue(state)}; }";
+  let message: string = "";
+  try { await composer.assembleWith(assembly([cyclic],[],[{action:"Cycle",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null); }
+  catch (error) { message = (error as Error).message; }
+  insist(strings.contains(message,"Composite arms form a synchronous ordering cycle: Cycle"),"helper-read cycle admitted: "+message);
+  cyclic.fragment.helpers = strings.replace(cyclic.fragment.helpers,"return {sequence: readValue(state)};","return {value: readValue(state)};");
+  message = "";
+  try { await composer.assembleWith(assembly([cyclic],[],[{action:"Clash",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null); }
+  catch (error) { message = (error as Error).message; }
+  insist(strings.contains(message,"Composite arms write one resource: Clash f_a_value"),"conflicting write admitted: "+message);
+  let triangle: screens.Instance = owner("a",3);
+  triangle.fragment.fields[triangle.fragment.fields.length] = {name:"third",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"a"};
+  triangle.fragment.declarations = triangle.fragment.declarations+" export class Capture {} export class Finish {}";
+  triangle.fragment.view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Text(text: \"Chain\") }";
+  triangle.fragment.updates = [{action:"Change",function:"change"},{action:"Capture",function:"capture"},{action:"Finish",function:"finish"}];
+  triangle.fragment.helpers = "export function change(state: AppState, action: Change): AppState { return {value: state.third}; } export function readValue(state: AppState): number { return state.value; } export function capture(state: AppState, action: Capture): AppState { return {sequence: readValue(state)}; } export function finish(state: AppState, action: Finish): AppState { return {third: state.sequence}; }";
+  message = "";
+  try { await composer.assembleWith(assembly([triangle],[],[{action:"Triangle",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"},{instance:"a",action:"Finish"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null); }
+  catch (error) { message = (error as Error).message; }
+  insist(strings.contains(message,"Composite arms form a synchronous ordering cycle: Triangle"),"three-arm helper cycle admitted: "+message);
+  triangle.fragment.helpers = strings.replace(triangle.fragment.helpers,"return {value: state.third};","return {value: action.value};");
+  let acyclic: composer.Result = await composer.assembleWith(assembly([triangle],[],[{action:"Chain",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"},{instance:"a",action:"Finish"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null);
+  insist(acyclic.metadata.composites.length === 1,"valid three-arm helper chain rejected");
   let instances: screens.Instance[] = [owner("a",3)];
   instances[0].fragment.declarations = "import * as logs from \"std/console\";"+instances[0].fragment.declarations;
   let refused: boolean = false; let moduleReason: string = "";

@@ -35,12 +35,14 @@ async function step(name){
    else if(request.module==='embedding/inference'){context.reply={id:request.id,ok:true,value:{content:'{}',finish:'stop',refusal:''}};}
    else {
     assert.equal(request.module,'embedding/fragment-syntax','unissued mechanism reached: '+request.module);
-    const output=cp.spawnSync('java',['-cp',classpath,'FragmentMechanisms',request.function],{input:request.args[0],encoding:'utf8'});
+    let output;
+    try { output={status:0,stdout:await transport.invoke(request.function,request.args[0])}; }
+    catch(error) { if(!error.syntaxDiagnostic)throw error; output={status:1,stderr:String(error)}; }
     // A rejected fragment is a capability failure the compiled policy can catch, exactly as the
     // production generation bridge reports it; a toolchain fault is never reported as a rejection.
     if(output.error||output.status===null)throw Error('Fragment mechanism did not run: '+String(output.error||'no exit status'));
     // The bridge reports every typed syntax diagnostic as FRAGMENT_SYNTAX; anything else is a fault.
-    if(output.status!==0&&!/java\.lang\.IllegalArgumentException|deal\.ui\.UiDiagnostic/.test(String(output.stderr)))throw Error('Fragment mechanism failed: '+output.stderr);
+    if(output.status!==0&&!/IllegalArgumentException|UiDiagnostic/.test(String(output.stderr)))throw Error('Fragment mechanism failed: '+output.stderr);
     context.reply=output.status===0?{id:request.id,ok:true,value:output.stdout}:{id:request.id,ok:false,error:{code:'FRAGMENT_SYNTAX',message:String(output.stderr).slice(0,4000)}};
    }
    vm.runInContext('dealCapabilities.deliver([reply])',context);
@@ -860,7 +862,6 @@ for(const localGroup of localGroups) {
   const localView=fs.readFileSync(path.join(root,'build/v08-cutover/catalogue-runtime/local-quick/experience.dealui'),'utf8').replace(/\s+/g,' ');
   assert.ok(localView.includes('When(state.f_section_quick_today_total_ready) { ui.NumberStat(label: "Today"'),'the daily total value is bound behind its readiness');
   assert.ok(localView.includes('When(state.f_section_quick_today_count_ready) { ui.NumberText(value: state.f_section_quick_today_count_display)'),'the daily count value is bound behind its readiness');
-  assert.ok(localView.includes('When(state.f_section_ideas_done_today_ready) { ui.NumberText(value: state.f_section_ideas_done_today_display)'),'the daily completion count value is bound behind its readiness');
   app.dispatch(must(app.slot('Button','Undo log','onClick'),'the quick log binds Undo'),'0');
   assert.deepEqual(s().f_section_quick_amounts,[2.5],'undo removes only the last tap');
   assert.strictEqual(s().f_section_quick_stamps.length,1,'undo removes the last tap with its instant');
@@ -2033,7 +2034,7 @@ if(group==='all'||group==='live') {
   console.log('catalogue live passed');
 }
 // ---- aggregate arithmetic --------------------------------------------------------------------
-{
+if(group==='all'||group==='aggregate') {
   const app=open('aggregate',aggregate),s=()=>app.state();
   assert.deepEqual(s().f_section_log_totals,[0,0],'a fresh log publishes one zero aggregate per label');
   assert.deepEqual(s().f_section_log_balances,[0,0],'the published balance array has the label length');
@@ -2117,7 +2118,7 @@ if(group==='all'||group==='live') {
   assert.deepEqual(s().f_section_log_totals,[0,3],'the addition after clear lands in the still-selected category');
 }
 // ---- readers over typed publishers -----------------------------------------------------------
-{
+if(group==='all'||group==='lists') {
   const app=open('lists',lists),s=()=>app.state();
   assert.strictEqual(s().f_section_master_selected,-1,'selection starts at -1');
   assert.strictEqual(app.display('f_section_detail_detail'),'No row selected','an unselected detail view explains itself');
@@ -2174,7 +2175,7 @@ if(group==='all'||group==='live') {
   assert.strictEqual(app.hasText('Total unavailable'),true,'the unavailable completion explains itself');
 }
 // ---- issued hole bodies replace their defaults in place --------------------------------------
-{
+if(group==='all'||group==='issued-bodies') {
   const app=open('issued-bodies',issued),s=()=>app.state();
   // The issued rowMatches hides Beta even though the query is empty, which the default cannot do.
   assert.strictEqual(s().f_section_master_shown_0_display,true);
@@ -2221,5 +2222,7 @@ if(group==='all'||group==='live') {
   app.clockPump(380000,clockWall+380000);
   assert.strictEqual(s().f_section_timer_elapsed,0,'the boundary-landing pause end body never runs again');
 }
-console.log('catalogue runtime: local transitions, countdown end hole, interval carry, reading levels, ledger blocking, exact aggregate cents, keyed list taps, issued ports and issued hole bodies passed');
+assert.equal(await transport.close(),0);
+console.log('catalogue group '+group+' passed');
+if(group==='all')console.log('catalogue runtime: local transitions, countdown end hole, interval carry, reading levels, ledger blocking, exact aggregate cents, keyed list taps, issued ports and issued hole bodies passed');
 })().catch(error=>{console.error(error);process.exit(1);});

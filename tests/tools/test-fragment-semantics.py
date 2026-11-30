@@ -17,6 +17,7 @@ classes = stage / 'classes'
 classes.mkdir(exist_ok=True)
 run(['javac', '--release', '21', '-cp', str(compiler), '-d', str(classes),
                 str(root / 'tools/FragmentSyntax.java'), str(root / 'tools/FragmentQualifier.java'),
+                str(root / 'tools/FragmentRegions.java'),
                 str(root / 'tools/FragmentAnalysis.java'),
                 str(root / 'tests/tools/fixtures/FragmentSemanticsTest.java')], check=True)
 source = stage / 'src'

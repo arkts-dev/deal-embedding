@@ -37,21 +37,7 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             app.writeText(deal.ui.UiSourceGenerator.compilerSource(dealSource) + generated.augmentation())
             // The entry must not share a name with the application module: the entry imports the
             // app module, so writing both to one path makes the view resolve the entry's exports.
-            val validationBridge = if (validation) {
-                val handlers = JSONObject(PortableSyntax.inspect(deal.ui.UiSourceGenerator.compilerSource(dealSource))).getJSONArray("statements")
-                buildString {
-                    append("\nexport function portableMachineHandlers(): string { return app.portableHandlers(); }\n")
-                    append("export function portableMachineView(state: app.PortableState): ViewNode { return view_Experience(\"Experience\", state); }\n")
-                    for (i in 0 until handlers.length()) {
-                        val declaration = handlers.getJSONObject(i)
-                        if (declaration.optString("kind") != "FunctionDeclaration" || !declaration.getString("name").matches(Regex("portableHandler[0-9]+"))) continue
-                        val name = declaration.getString("name")
-                        val type = declaration.getJSONArray("parameters").getJSONObject(1).getString("type")
-                        append("export function $name(state: app.PortableState, value: $type): app.PortableState { return app.$name(state, value); }\n")
-                    }
-                }
-            } else ""
-            val entry = File(sources, ENTRY_NAME + ".deal").apply { writeText(generated.source() + validationBridge) }
+            val entry = File(sources, ENTRY_NAME + ".deal").apply { writeText(generated.source()) }
             val externals = JSONObject()
             File(project,"graphics.d.deal").writeText(context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() })
             externals.put("embedding/graphics",JSONObject().put("declaration","graphics.d.deal"))

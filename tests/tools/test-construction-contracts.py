@@ -11,12 +11,14 @@ import time
 started = time.monotonic()
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+lock = prepare(ROOT)
 EMBEDDING = ROOT
 DEAL = pathlib.Path(os.environ.get('DEAL_ROOT', ROOT / 'dependencies/deal')).resolve()
 DEAL_UI = pathlib.Path(os.environ.get('DEAL_UI_ROOT', ROOT / 'dependencies/deal-ui')).resolve()
 STAGE = ROOT / 'build/v08-cutover/contract-tests'
 STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
+shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
 for name in ['decoded', 'construction-schema', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'operations', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')

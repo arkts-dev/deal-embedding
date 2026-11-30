@@ -316,9 +316,7 @@ function ownership(plan: plans.Plan, alternatives: selecting.Alternative[]): sel
 // a figure need whose accepted alternative is a written formula is emitted by the parts owner, so both
 // bypass alignment instead of being offered a section (generation-recovery-and-source-editing "Alignment").
 function portNames(ports: catalogue.PortDecl[]): string[] {
-  let result: string[] = [];
-  for (let port of ports) { result[result.length] = port.name+":"+port.type; }
-  return result;
+  let result: string[] = []; for (let port of ports) { result[result.length] = port.name+":"+port.type; } return result;
 }
 function alignmentCandidates(plan: plans.Plan, settled: string[], bypassed: string[]): alignment.Candidate[] {
   let result: alignment.Candidate[] = [];

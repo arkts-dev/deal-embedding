@@ -15,6 +15,7 @@ import time
 started = time.monotonic()
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+lock = prepare(ROOT)
 DEAL = pathlib.Path(os.environ.get('DEAL_ROOT', ROOT / 'dependencies/deal')).resolve()
 DEAL_UI = pathlib.Path(os.environ.get('DEAL_UI_ROOT', ROOT / 'dependencies/deal-ui')).resolve()
 STAGE = ROOT / 'build/v08-cutover/catalogue-tests'
