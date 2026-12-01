@@ -15,8 +15,10 @@ const RETAINED=new Set(['ordinary','catalogue','catalogue-empty','catalogue-sect
 // and the addition decision authorized is requested.
 function writtenNeeds(asks){return asks.filter(r=>r.stage==='custom-section').map(r=>(r.input.match(/missing needs: (\[[^\]]*\])/)||[''])[0]);}
 const classes=path.join(root,'build/embedding-library/classes'),testClasses=path.join(stage,'classes');fs.mkdirSync(testClasses,{recursive:true});
-cp.execFileSync('javac',['--release','21','-cp',classes,'-d',testClasses,'tests/tools/fixtures/CompileComposer.java','tests/tools/fixtures/ProviderDeclaration.java']);
+cp.execFileSync('javac',['--release','21','-cp',classes,'-d',testClasses,'tests/tools/fixtures/CompileComposer.java','tests/tools/fixtures/CompileWorker.java','tests/tools/fixtures/ProviderDeclaration.java']);
 const classpath=testClasses+':'+classes;
+let compiler=null;
+const compilerEnv=async()=>{if(!compiler)compiler=await require('./fixtures/compile-worker.js')(classpath);return compiler.env();};
 // One long-lived syntax-mechanism process for the whole matrix; every call is still the library's own
 // one-invocation entry, opened only if a mode reaches the mechanism.
 let transport=null;const syntaxTransport=()=>transport||(transport=require('./fixtures/syntax-transport.js')(classpath,'dev.deal.embedding.FragmentMechanisms'));
@@ -1915,7 +1917,7 @@ async function run(mode){
      for(const [module,text] of Object.entries(modules)){const file='provider-'+(index++)+'.d.deal';fs.writeFileSync(path.join(stage,file),text+'\n');lines.push(module+'='+file);}
      fs.writeFileSync(path.join(stage,'providers.txt'),lines.length?lines.join('\n')+'\n':'');
      try {
-      const compiled=cp.execFileSync('python3',['tests/tools/compile-pair.py',stage,classpath,frozenTarget,String(request.args[3])],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
+      const compiled=cp.execFileSync('python3',['tests/tools/compile-pair.py',stage,classpath,frozenTarget,String(request.args[3])],{encoding:'utf8',stdio:['ignore','pipe','pipe'],env:await compilerEnv()});
       console.log(compiled.trim());
      } catch(failure) {
       if(mode!=='payload-feedback'||checks!==1)throw failure;
@@ -1979,4 +1981,7 @@ const requested=supplied.filter(argument=>argument.startsWith('--mode=')).map(ar
  // fallback, repair or retained draft resets the count.
  for(const [name,value] of Object.entries(receipt))if(value.attempts!==undefined)assert.equal(value.attempts,value.checks,name+': attempts must count candidate checks');
  console.log('packaged generation entry: compiled construction, exact repair, actual check accounting and operational failure propagation passed');
-})().catch(error=>{if(transport)transport.close().catch(()=>{});console.error(error);process.exitCode=1;});
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
+ if(transport)await closeTransport();
+ if(compiler)assert.equal(await compiler.close(),0,'compiler worker exit');
+}).catch(error=>{console.error(error);process.exitCode=1;});

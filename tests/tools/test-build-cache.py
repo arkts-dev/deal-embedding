@@ -106,6 +106,59 @@ class PairCacheTest(unittest.TestCase):
                 self.assertEqual(count(), 10)
 
 
+class CompileWorkerTest(unittest.TestCase):
+    def test_worker_failure_isolation_timeout_death_and_owner_cleanup(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            # Protocol/lifecycle faults are deterministic here; real compiler equivalence is checked
+            # separately against CompileComposer over emitted apps, not this transport stand-in.
+            (work/'CompileComposer.java').write_text('''
+import java.nio.file.*;
+public class CompileComposer {
+ public static void main(String[] args) throws Exception {
+  System.out.println("source="+args[1]);
+  if(args[1].equals("reject"))throw new AssertionError("compile rejection");
+  if(args[1].equals("hang"))Thread.sleep(30000);
+  if(args[1].equals("die"))System.exit(7);
+  if(args[1].equals("marker"))Files.writeString(Path.of(args[0]),"compiled");
+ }
+}
+''')
+            capped('worker-java', ['javac', '--release', '21', '-d', str(work),
+                            str(work/'CompileComposer.java'),
+                            str(root/'tests/tools/fixtures/CompileWorker.java')], check=True)
+            script = r'''
+const assert=require('assert'),cp=require('child_process'),fs=require('fs');
+const open=require(process.argv[1]),client=process.argv[2],classpath=process.argv[3],marker=process.argv[4];
+(async()=>{
+ let worker=await open(classpath),env=worker.env();
+ const call=(source,bound=3)=>cp.spawnSync('python3',[client,String(bound),marker,source,'screen','metadata','false'],{env,encoding:'utf8',timeout:5000});
+ let result=call('first');assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'source=first\n');
+ result=call('reject');assert.equal(result.status,1);assert(result.stderr.includes('compile rejection'));
+ result=call('next');assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'source=next\n');assert.equal(result.stderr,'');
+ assert.equal(await worker.close(),0);assert(!fs.existsSync(env.DEAL_TEST_COMPILER_SOCKET));
+ assert.throws(()=>process.kill(Number(env.DEAL_TEST_COMPILER_PID),0));
+ worker=await open(classpath);env=worker.env();
+ result=call('hang',0.3);assert.notEqual(result.status,0);assert(result.stderr.includes('TimeoutError'));
+ await worker.close();assert.throws(()=>process.kill(Number(env.DEAL_TEST_COMPILER_PID),0));
+ worker=await open(classpath);env=worker.env();
+ result=call('die');assert.notEqual(result.status,0);assert(result.stderr.includes('closed before replying'));
+ assert.equal(await worker.close(),7);
+ // No transparent restart/retry after worker death.
+ result=call('marker');assert.notEqual(result.status,0);assert(!fs.existsSync(marker));
+ // The harness disappearing closes stdin; the owner process must not leave a worker behind.
+ const owner=cp.spawnSync(process.execPath,['-e',`require(${JSON.stringify(process.argv[1])})(${JSON.stringify(classpath)}).then(w=>{console.log(JSON.stringify(w.env()));process.exit(0);})`],{encoding:'utf8',timeout:5000});
+ assert.equal(owner.status,0,owner.stderr);const orphan=JSON.parse(owner.stdout);
+ for(let n=0;n<100;n++){if(!fs.existsSync(orphan.DEAL_TEST_COMPILER_SOCKET))break;await new Promise(r=>setTimeout(r,20));}
+ assert(!fs.existsSync(orphan.DEAL_TEST_COMPILER_SOCKET));
+})().catch(error=>{console.error(error);process.exitCode=1;});
+'''
+            capped('worker-lifecycle', ['node', '-e', script, str(root/'tests/tools/fixtures/compile-worker.js'),
+                            str(root/'tests/tools/compile-worker-client.py'), str(work), str(work/'marker')],
+                           check=True)
+
+
 class FingerprintTest(unittest.TestCase):
     def test_contents_names_and_deletions_not_metadata(self):
         with tempfile.TemporaryDirectory() as directory:

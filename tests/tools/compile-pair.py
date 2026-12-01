@@ -9,6 +9,7 @@ import importlib.util
 import os
 from pathlib import Path
 import shutil
+import sys
 
 from host_check import compile_artifact
 
@@ -42,6 +43,7 @@ def compile_pair(root, stage, classpath, target, fresh, seconds):
     if not packaged.is_dir():
         packaged = root / 'build/embedding-library/aar/assets'
     inputs = [*files, Path(__file__), ROOT / 'tests/tools/host_check.py',
+              ROOT / 'tests/tools/compile-worker-client.py',
               *[Path(part) for part in classpath.split(os.pathsep)],
               deal / 'std', ui / 'ui', root / 'ui/platform.dealui-pack',
               *[root / 'api' / name for name in ('graphics.d.deal', 'day.d.deal', 'probe.d.deal')],
@@ -52,10 +54,14 @@ def compile_pair(root, stage, classpath, target, fresh, seconds):
     published = stage.parent / 'composed-executable'
     # A failed compile must not leave a previous candidate looking like this request's output.
     shutil.rmtree(published, ignore_errors=True)
+    arguments = [root, directory, target, directory / 'metadata.json', fresh]
+    if os.environ.get('DEAL_TEST_COMPILER_SOCKET'):
+        command = [sys.executable, ROOT / 'tests/tools/compile-worker-client.py', seconds, *arguments]
+    else:
+        command = ['java', '-Ddeal.home=' + str(deal), '-cp', classpath, 'CompileComposer', *arguments]
     compile_artifact(root, 'pair', inputs, [output],
                      ['bash', '-euc', 'rm -rf "$1"; shift; exec "$@"', 'compile', output,
-                      'java', '-Ddeal.home=' + str(deal), '-cp', classpath, 'CompileComposer',
-                      root, directory, target, directory / 'metadata.json', fresh], timeout=seconds)
+                      *command], timeout=seconds)
     shutil.copytree(output, published)
 
 

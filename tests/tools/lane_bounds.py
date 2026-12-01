@@ -88,6 +88,8 @@ PAIR_NODE_STAGES = {
 CACHE_CAPS = {
     # `tests/tools/test-build-cache.py`. Each cap is above the same run on the 2.4x contended gate host:
     # the fake compilers are cheap, but every stage still starts the harness's own interpreter tree.
+    'worker-java': (30, 1),     # compile the transport/lifecycle stand-in
+    'worker-lifecycle': (30, 1), # rejection, timeout, death and owner cleanup
     'builder-block': (40, 6),   # one run of the extracted bytecode/packaging block
     'renderer-rules': (40, 8),  # one run of the extracted renderer-rules script
     'gate-timing': (20, 1),     # one run of the extracted `timed` gate function

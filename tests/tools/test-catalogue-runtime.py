@@ -42,7 +42,7 @@ for path in (ROOT / 'core/host').glob('*.d.deal'):
 (STAGE / 'deal.json').write_text(json.dumps({'languageVersion': '1.6', 'backend': 'js', 'moduleRoots': ['src', 'ui'], 'externals': externals}))
 classes = STAGE / 'classes'
 library = str(ROOT / 'build/embedding-library/classes')
-compile_fixture(ROOT, STAGE, DEAL, [*[ROOT / 'tools' / f'{name}.java' for name in ('FragmentSyntax', 'FragmentRegions', 'FragmentQualifier', 'FragmentAnalysis', 'FragmentMechanisms', 'PayloadConsumption')], ROOT / 'tests/tools/fixtures/CompileComposer.java'], deal_timeout=lane_bounds.DEAL)
+compile_fixture(ROOT, STAGE, DEAL, [*[ROOT / 'tools' / f'{name}.java' for name in ('FragmentSyntax', 'FragmentRegions', 'FragmentQualifier', 'FragmentAnalysis', 'FragmentMechanisms', 'PayloadConsumption')], ROOT / 'tests/tools/fixtures/CompileComposer.java', ROOT / 'tests/tools/fixtures/CompileWorker.java'], deal_timeout=lane_bounds.DEAL)
 # One measured cost per bound on this toolchain, declared in `lane_bounds`: a single behaviour group
 # compiles its own composition through the production compiler and then drives it in the packaged
 # session, and the `local`/`all` bundles run every section in one process. A bound below the measured

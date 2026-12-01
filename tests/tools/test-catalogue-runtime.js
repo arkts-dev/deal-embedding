@@ -6,6 +6,8 @@
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert'),cp=require('child_process');
 const stage=path.resolve(process.argv[2]),base=path.join(stage,'js'),classpath=process.argv[3],root=process.cwd(),sources={};
 const transport=require('./fixtures/syntax-transport.js')(classpath);
+let compiler=null;
+const compilerEnv=async()=>{if(!compiler)compiler=await require('./fixtures/compile-worker.js')(classpath);return compiler.env();};
 const group=process.argv[4]||'all';
 const localGroups=['timers','reading','quick','points','ideas','drafts','day'];
 assert(['all','contracts','local','aggregate','lists','issued-bodies','calendar','descriptor','custom','live','probe',...localGroups].includes(group),'unknown catalogue group');
@@ -58,7 +60,7 @@ async function step(name){
 // Compile one assembled pair with the production compiler path and open the packaged session.
 // A wired section is opened with the frozen capability contracts configured on the host sandbox and a
 // scheduler that runs the compiled effect, so a dispatch executes end to end against a stubbed adapter.
-function open(mode,source,capabilities){
+async function open(mode,source,capabilities){
   const directory=path.join(root,'build/v08-cutover/catalogue-runtime',mode);
   fs.rmSync(directory,{recursive:true,force:true});fs.mkdirSync(directory,{recursive:true});
   fs.writeFileSync(path.join(directory,'experience.deal'),source.deal);
@@ -83,7 +85,7 @@ function open(mode,source,capabilities){
   // A timers or issued-bodies pair carries the private clock machinery for each clock instance, so
   // its production compile keeps the same wider bound the bigger fixtures use.
   const compileBound=(group==='day'||group==='calendar'||group==='all'||group==='local'||group==='timers'||group==='issued-bodies')?120000:30000;
-  const compiled=cp.spawnSync('python3',['tests/tools/compile-pair.py',directory,classpath,'screen','false','--seconds',String(compileBound/1000)],{encoding:'utf8',timeout:compileBound+10000});
+  const compiled=cp.spawnSync('python3',['tests/tools/compile-pair.py',directory,classpath,'screen','false','--seconds',String(compileBound/1000)],{encoding:'utf8',timeout:compileBound+10000,env:await compilerEnv()});
   if(compiled.error)throw Error('catalogue '+mode+' compile failed or exceeded '+String(compileBound/1000)+'s: '+compiled.error.message);
   assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
   console.log(compiled.stdout.trim());
@@ -472,7 +474,7 @@ assert.strictEqual(aliased,1,'an import alias bound to a local is refused as a r
 for(const localGroup of localGroups) {
  if(group!=='all'&&group!=='local'&&group!==localGroup)continue;
  const source=JSON.parse(await step(localGroup));
- const app=open('local-'+localGroup,source),s=()=>app.state();
+ const app=await open('local-'+localGroup,source),s=()=>app.state();
  if(localGroup==='timers') {
   // Initialization: goal at zero, rating at its declared initial, timers paused at zero with no admitted
   // sampling reading, and the composition issuing one private driver per clock through its metadata.
@@ -1117,7 +1119,7 @@ if(group==='all'||group==='calendar') {
     {module:'host/calendar',description:'',version:1,functions:[{name:'create',description:'Create the selected event',parameters:[],result:wire('null'),classification:'read'}]},
     {module:'host/navigation',description:'',version:1,functions:[{name:'open',description:'Open directions to the selected stop',parameters:[],result:wire('null'),classification:'read'}]}
   ];
-  const app=open('calendar',wired,calendarContracts),s=()=>app.state();
+  const app=await open('calendar',wired,calendarContracts),s=()=>app.state();
   // Nothing is scheduled, taken, added or navigated before an explicit tap: the sections start idle and
   // publish the observed counts of the records they actually hold.
   assert.strictEqual(s().f_section_event_event_outcome,'none','the event section is idle before Add');
@@ -1176,7 +1178,7 @@ if(group==='all'||group==='calendar') {
   // and the count the reply published becomes display-only stale. Its readiness is false, so no
   // calculation publishes it and an action that reads it dispatches nothing, while the retained value and
   // its published key stay displayed. A fresh Session keeps the schedules above untouched.
-  const retiring=open('calendar',wired,calendarContracts),r=()=>retiring.state();
+  const retiring=await open('calendar',wired,calendarContracts),r=()=>retiring.state();
   retiring.configure({now:1000,expiry:{'host/calendar/create':{relativeMs:60000}}});
   retiring.pressAt('Button','accessibilityLabel','Pill',1);
   assert.deepEqual(await retiring.pump(),['host/calendar.create([])'],'the windowed reminder schedule dispatched the issued operation');
@@ -1257,7 +1259,7 @@ if(group==='all'||group==='calendar') {
   // definite failure: the completion records the outcome the transport itself decided, so the operation
   // settles stale with the result it already published, the attempt is retired, and nothing is replayed.
   // A retry stays an explicit operator action, never a consequence of this completion.
-  const undecided=open('calendar',wired,calendarContracts),u=()=>undecided.state();
+  const undecided=await open('calendar',wired,calendarContracts),u=()=>undecided.state();
   undecided.configure({classification:{'host/calendar/create':'mutating','host/navigation/open':'read'},confirmation:{'host/calendar/create#[]':'approved'}});
   undecided.pressAt('Button','accessibilityLabel','Pill',1);
   assert.deepEqual(await undecided.pump(),['host/calendar.create([])'],'the first scheduling mutation dispatched the issued operation');
@@ -1335,7 +1337,7 @@ if(group==='all'||group==='descriptor') {
   const source=JSON.parse(await step('descriptor'));
   // Both descriptors state their class: the host publishes read only for a function that says so, and the
   // mutation cases below re-publish the classes they exercise.
-  const app=open('descriptor',source,[{module:'host/notes',description:'',version:1,functions:[
+  const app=await open('descriptor',source,[{module:'host/notes',description:'',version:1,functions:[
     {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}}],result:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'},
     {name:'ping',description:'Read the desk status',parameters:[],result:{kind:'number',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'}
   ]}]),s=()=>app.state();
@@ -1521,7 +1523,7 @@ if(group==='all'||group==='descriptor') {
 if(group==='all'||group==='custom') {
   const source=JSON.parse(await step('custom'));
   const wire=kind=>({kind,fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0});
-  const app=open('custom',source,[{module:'host/notes',description:'',version:1,functions:[
+  const app=await open('custom',source,[{module:'host/notes',description:'',version:1,functions:[
     {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}}],result:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'},
     {name:'archive',description:'Archive the drafted note',parameters:[],result:wire('number'),classification:'read'},
     {name:'notify',description:'Notify about the sent note',parameters:[{name:'text',type:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}}],result:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'}
@@ -1558,7 +1560,7 @@ if(group==='all'||group==='custom') {
   assert.ok(!captured.deal.includes('return await f_note_send(state, action);'),'a captured frozen function was emitted as a pass-through wrapper');
   // The admitted pair compiles and runs: the captured call dispatches the one issued operation through the
   // same composed admission and publishes its result at the writer's reducer.
-  const capturedApp=open('captured',captured,[{module:'host/notes',description:'',version:1,functions:[
+  const capturedApp=await open('captured',captured,[{module:'host/notes',description:'',version:1,functions:[
     {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}}],result:{kind:'string',fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0},classification:'read'}
   ]}]);
   capturedApp.press('Button','Send');
@@ -1575,7 +1577,7 @@ if(group==='all'||group==='custom') {
   assert.ok(record.deal.includes('export class f_note_Admission_Start {'),'a helper reached through a record field was not admitted through the composed record');
   assert.ok(record.deal.includes('invocationCurrent(state,"note_op"'),'a helper reached through a record field carries no invocation prerequisite');
   assert.ok(!record.deal.includes('return await f_note_send(state, action);'),'a helper reached through a record field was emitted as a pass-through wrapper');
-  const recordApp=open('record-field',record,[{module:'host/notes',description:'',version:1,functions:[
+  const recordApp=await open('record-field',record,[{module:'host/notes',description:'',version:1,functions:[
     {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:wire('string')}],result:wire('string'),classification:'read'}
   ]}]),recordState=()=>recordApp.state();
   recordApp.press('Button','Send');
@@ -1627,7 +1629,7 @@ if(group==='all'||group==='custom') {
   // and message, the prior accepted result stands and no call was dispatched. Only an obsolete invocation
   // is stale, and it retires its own attempt without publishing either.
   const refusal=JSON.parse(await step('refusedSettlement'));
-  const refusalApp=open('refused-settlement',refusal,[{module:'host/notes',description:'',version:1,functions:[
+  const refusalApp=await open('refused-settlement',refusal,[{module:'host/notes',description:'',version:1,functions:[
     {name:'send',description:'Send the drafted note',parameters:[{name:'text',type:wire('string')}],result:wire('string'),classification:'read'}
   ]}]),refusalState=()=>refusalApp.state();
   refusalApp.press('Button','Send');
@@ -1881,7 +1883,7 @@ if(group==='all'||group==='custom') {
 }
 if(group==='all'||group==='live') {
   const source=JSON.parse(await step('live'));
-  const app=open('live',source,undefined),s=()=>app.state();
+  const app=await open('live',source,undefined),s=()=>app.state();
   const reads=()=>app.probed.splice(0);
   // Initially unavailable: no figure, no source and no observation time exists before a validated read.
   assert.strictEqual(s().f_section_live_live1_ready,false,'a live figure starts unavailable');
@@ -2036,7 +2038,7 @@ if(group==='all'||group==='live') {
 }
 // ---- aggregate arithmetic --------------------------------------------------------------------
 if(group==='all'||group==='aggregate') {
-  const app=open('aggregate',aggregate),s=()=>app.state();
+  const app=await open('aggregate',aggregate),s=()=>app.state();
   assert.deepEqual(s().f_section_log_totals,[0,0],'a fresh log publishes one zero aggregate per label');
   assert.deepEqual(s().f_section_log_balances,[0,0],'the published balance array has the label length');
   assert.strictEqual(s().f_section_numbers_summary_display,'No records','an empty dataset explains itself');
@@ -2086,7 +2088,7 @@ if(group==='all'||group==='aggregate') {
   // 204,973,285.01 (20,497,328,501 exact cents, inside the accepted safe range) publishes
   // [136648856.67,-68324428.34,-68324428.33], and 136648856.67*100 is 13664885666.999998. Settlement
   // restores the exact cents from the published decimal instead of refusing the representable cent.
-  const large=open('aggregate-large',largeAggregate),g=()=>large.state();
+  const large=await open('aggregate-large',largeAggregate),g=()=>large.state();
   const largeAmount=must(large.slotBy('TextField','label','Amount','onChange'),'the large log binds its amount draft');
   large.dispatch(largeAmount,'204973285.01');
   large.dispatch(must(large.slot('Button','Add','onClick'),'the large log binds Add'),'0');
@@ -2120,7 +2122,7 @@ if(group==='all'||group==='aggregate') {
 }
 // ---- readers over typed publishers -----------------------------------------------------------
 if(group==='all'||group==='lists') {
-  const app=open('lists',lists),s=()=>app.state();
+  const app=await open('lists',lists),s=()=>app.state();
   assert.strictEqual(s().f_section_master_selected,-1,'selection starts at -1');
   assert.strictEqual(app.display('f_section_detail_detail'),'No row selected','an unselected detail view explains itself');
   const query=must(app.slotBy('TextField','label','Filter','onChange'),'the filter box binds its query');
@@ -2145,7 +2147,7 @@ if(group==='all'||group==='lists') {
   assert.strictEqual(app.display('f_section_line_percent'),50);
   // Itinerary accumulation: the published start shifts every stop, the published deadline compares the
   // total, and per-stop reached flags drive the reached markers and the done count.
-  const tripsApp=open('trips',JSON.parse(await step('trips')));
+  const tripsApp=await open('trips',JSON.parse(await step('trips')));
   const tripSchedule=String(tripsApp.display('f_section_trip_schedule'));
   assert.ok(tripSchedule.includes('Home at 8'),'the schedule accumulates from the published start');
   assert.ok(tripSchedule.includes('Work at 28'),'cumulative stop minutes accumulate in supplied order');
@@ -2177,7 +2179,7 @@ if(group==='all'||group==='lists') {
 }
 // ---- issued hole bodies replace their defaults in place --------------------------------------
 if(group==='all'||group==='issued-bodies') {
-  const app=open('issued-bodies',issued),s=()=>app.state();
+  const app=await open('issued-bodies',issued),s=()=>app.state();
   // The issued rowMatches hides Beta even though the query is empty, which the default cannot do.
   assert.strictEqual(s().f_section_master_shown_0_display,true);
   assert.strictEqual(s().f_section_master_shown_1_display,false,'the issued rowMatches replaced the default body');
@@ -2226,4 +2228,7 @@ if(group==='all'||group==='issued-bodies') {
 assert.equal(await transport.close(),0);
 console.log('catalogue group '+group+' passed');
 if(group==='all')console.log('catalogue runtime: local transitions, countdown end hole, interval carry, reading levels, ledger blocking, exact aggregate cents, keyed list taps, issued ports and issued hole bodies passed');
-})().catch(error=>{console.error(error);process.exit(1);});
+})().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
+ await transport.close();
+ if(compiler)assert.equal(await compiler.close(),0,'compiler worker exit');
+}).catch(error=>{console.error(error);process.exitCode=1;});

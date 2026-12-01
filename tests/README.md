@@ -246,6 +246,16 @@ chat/card target, missing-target rejection and custom-gap calculation cases. The
 their source/assembly contract assertions still run by default. Each pair's production compile is a
 content-validated artifact: unchanged compile inputs and byte-identical outputs are reused, while
 every selected pair's assertions still execute on the result.
+Generation and catalogue runtime each own one sequential, long-lived test compiler JVM
+(`CompileWorker` calling the unchanged `CompileComposer` entry). A cache miss still clears its private
+output and performs a real compilation; no checker verdict or assertion is cached. Each request keeps
+its existing time bound. Timeout, disconnect or worker death fails the request without retry and kills
+or reaps the worker; harness exit closes its owner pipe. Ordinary source rejection can be followed by
+another independent compile, with stdout/stderr framed separately for each request. The cache suite
+exercises rejection isolation, timeout, worker death and owner cleanup. After generation/catalogue
+preparation, `node tests/tools/test-compile-worker.js` (under the build lock) additionally compares every
+emitted byte with fresh JVM compilations of two alternating apps, including recompiles after rejection.
+
 The pair lanes write only their own `build/v08-cutover/composer-pairs/<pair>/` tree, so the default run
 drives three of them at a time (`PAIR_WORKERS`); `numeric` stays serial and last because the persistence
 item replays the pair it leaves in that tree, and no lane republishes a pair outside it. A pair's
