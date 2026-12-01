@@ -22,8 +22,8 @@ public final class FragmentMechanismsTest {
             if(response.contains("Invalid fragment syntax: []")||!response.contains("FRAGMENT_SYNTAX"))throw new AssertionError(response);
         }
         // Fragment failures carry the producer's structured advice, which terminal toString omits.
-        for(String malformed:List.of("function probe(): void { let pending: number; }",
-                "function probe(): void { for (let i: number = 0; i < 2; i++) {} }",
+        for(String malformed:List.of("function probe(): void { let pending: number = ; }",
+                "function probe(): void { for (let i: number = 0; i <; i++) {} }",
                 "class Item { value: number = 1; }")) {
             var parsed=new deal.parser.Parser(new deal.lexer.Lexer(malformed,"functions.fragment.deal").tokenize().tokens(),"functions.fragment.deal").parse();
             var guided=parsed.diagnostics().stream().filter(d->d.facts()!=null && !d.facts().guidance().isEmpty()).toList();
@@ -41,6 +41,17 @@ public final class FragmentMechanismsTest {
         String repeated="import * as session from \"embedding/session\";\n";
         var analysed=FragmentAnalysis.functions(repeated+repeated+"export function probe(state: AppState): number { return state.ns.toSorted((a: number,b: number): number => a-b).length; }",Map.of("ns","number[]"));
         if(!analysed.toString().contains("intrinsics=[state.ns.toSorted]"))throw new AssertionError("Repeated composition import lost compiler facts: "+analysed);
+        // Current loop syntax must not hide borrowed writes, including an update reached by continue.
+        for(String body:List.of(
+                "for (let i = 0; i < state.ns.length; i++) state.ns[i] = 9;",
+                "for (let i = 0; i < 1; state.ns[0]++) { i++; continue; }",
+                "let held: number[]; held = state.ns; for (let i = 0; i < 1; i++) held[0] = 9;")) {
+            var loop=FragmentAnalysis.functions("export function probe(state: AppState): void {"+body+"}",Map.of("ns","number[]"));
+            if(((List<?>)((Map<?,?>)loop.get("probe")).get("borrowedWrites")).isEmpty())throw new AssertionError("Loop hid borrowed write: "+loop);
+        }
+        var localLoop=FragmentAnalysis.functions("export function probe(state: AppState): number { let ns: number[] = []; for (let i = 0; i < 2; i++) ns.push(i); return ns.length; }",Map.of("ns","number[]"));
+        var localFacts=(Map<?,?>)localLoop.get("probe");
+        if(!((List<?>)localFacts.get("writes")).isEmpty()||!((List<?>)localFacts.get("borrowedWrites")).isEmpty())throw new AssertionError("Fresh loop container treated as borrowed: "+localLoop);
         String valid="{\"source\":\"state.value + 1\",\"expected\":\"number\",\"names\":{},\"fields\":{\"value\":\"f_value\"},\"types\":{\"value\":\"number\"},\"variables\":{\"state\":\"AppState\"}}";
         String invalid=valid.replace("state.value + 1","(");
         String batch="{\"requests\":["+request("expression",valid)+","+request("expression",invalid)+","+request("analyzeExpression","{\"source\":\"true\"}")+"]}";

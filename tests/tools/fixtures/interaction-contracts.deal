@@ -5,8 +5,6 @@ import * as lookup from "./lookup";
 import * as bodies from "./catalogue-bodies";
 import * as s from "./construction-schema";
 import * as syntax from "embedding/fragment-syntax";
-import * as strings from "std/string";
-
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }
 function joined(needs: plans.Need[]): string { let values: string[] = []; for (let need of needs) { values[values.length] = need.id; } return values.join(","); }
 function joined2(values: string[]): string { return values.join(","); }
@@ -195,10 +193,10 @@ export async function lookupContracts(): Promise<null> {
   // issued catalogue definitions. Another stage's schema would compete with it, so it is never issued.
   let alpha: plans.Need = lookupNeed("alpha");
   let prompt: string = lookup.prompt(alpha,reference(targets([alpha],issued),"digest-0"));
-  insist(strings.contains(prompt,"ISSUED CATALOGUE DEFINITIONS") && strings.contains(prompt,"[{\"kind\":\"spotlight\"}]"),"A lookup prompt leaves out the issued definitions");
-  insist(!strings.contains(prompt,"SelectionAnswer") && !strings.contains(prompt,"SECTION CONTRACTS"),"A lookup prompt carries a competing selection schema");
+  insist((prompt).includes("ISSUED CATALOGUE DEFINITIONS") && (prompt).includes("[{\"kind\":\"spotlight\"}]"),"A lookup prompt leaves out the issued definitions");
+  insist(!(prompt).includes("SelectionAnswer") && !(prompt).includes("SECTION CONTRACTS"),"A lookup prompt carries a competing selection schema");
   // The prompt retains the request, the facts and the current plan beside the issued catalogue.
-  insist(strings.contains(prompt,"ORIGINAL REQUEST\nAdd a timer") && strings.contains(prompt,"DISCLOSED FACTS (data)") && strings.contains(prompt,"CURRENT PLAN (data)"),"A lookup prompt leaves out the request, the facts or the plan");
+  insist((prompt).includes("ORIGINAL REQUEST\nAdd a timer") && (prompt).includes("DISCLOSED FACTS (data)") && (prompt).includes("CURRENT PLAN (data)"),"A lookup prompt leaves out the request, the facts or the plan");
   let needs: plans.Need[] = [lookupNeed("alpha"),lookupNeed("beta"),lookupNeed("gamma")];
   // The uncached needs are dispatched concurrently in one batch and every dispatched lookup is charged.
   let first: lookup.Outcome[] = await lookup.resolve(session,needs,reference(targets(needs,issued),"digest-1"));
@@ -240,11 +238,11 @@ export async function lookupContracts(): Promise<null> {
   let over: lookup.Session = lookup.session();
   let larger: plans.Need = lookupNeed("overflow");
   let overflow: lookup.Outcome[] = await lookup.resolve(over,[larger],reference(targets([larger],issued),"digest-6"));
-  insist(overflow[0].status === "unavailable" && strings.contains(overflow[0].reason,"8000"),"Over-bound lookup: "+s.encode(overflow[0]));
+  insist(overflow[0].status === "unavailable" && (overflow[0].reason).includes("8000"),"Over-bound lookup: "+s.encode(overflow[0]));
   let unknown: lookup.Session = lookup.session();
   let invalidNeed: plans.Need = lookupNeed("invalid");
   let invalid: lookup.Outcome[] = await lookup.resolve(unknown,[invalidNeed],reference(targets([invalidNeed],issued),"digest-7"));
-  insist(invalid[0].status === "unavailable" && strings.contains(invalid[0].reason,"Unusable lookup result"),"Unissued kind: "+s.encode(invalid[0]));
+  insist(invalid[0].status === "unavailable" && (invalid[0].reason).includes("Unusable lookup result"),"Unissued kind: "+s.encode(invalid[0]));
   // An over-bound reply and an unissued kind are unusable, never remembered: a reentry asks again.
   let overflowAgain: lookup.Outcome[] = await lookup.resolve(over,[larger],reference(targets([larger],issued),"digest-6"));
   insist(over.used === 2 && overflowAgain[0].status === "unavailable","An over-bound lookup was cached: used="+String(over.used));
@@ -255,37 +253,37 @@ export async function lookupContracts(): Promise<null> {
   let incomplete: lookup.Session = lookup.session();
   let incompleteNeed: plans.Need = lookupNeed("incomplete");
   let incompleteOutcome: lookup.Outcome[] = await lookup.resolve(incomplete,[incompleteNeed],reference(targets([incompleteNeed],issued),"digest-10"));
-  insist(incompleteOutcome[0].status === "unavailable" && strings.contains(incompleteOutcome[0].reason,"Unusable lookup result"),"An incomplete contract: "+s.encode(incompleteOutcome[0]));
+  insist(incompleteOutcome[0].status === "unavailable" && (incompleteOutcome[0].reason).includes("Unusable lookup result"),"An incomplete contract: "+s.encode(incompleteOutcome[0]));
   let incompleteAgain: lookup.Outcome[] = await lookup.resolve(incomplete,[incompleteNeed],reference(targets([incompleteNeed],issued),"digest-10"));
   insist(incomplete.used === 2 && incompleteAgain[0].status === "unavailable","An incomplete contract was cached: used="+String(incomplete.used));
   // A refusal that names only another need says nothing about this one: it is unusable, asked again.
   let elsewhere: lookup.Session = lookup.session();
   let foreign: plans.Need = lookupNeed("foreign");
   let foreignOutcome: lookup.Outcome[] = await lookup.resolve(elsewhere,[foreign],reference(targets([foreign],issued),"digest-11"));
-  insist(foreignOutcome[0].status === "unavailable" && strings.contains(foreignOutcome[0].reason,"another need"),"A refusal for another need: "+s.encode(foreignOutcome[0]));
+  insist(foreignOutcome[0].status === "unavailable" && (foreignOutcome[0].reason).includes("another need"),"A refusal for another need: "+s.encode(foreignOutcome[0]));
   let foreignAgain: lookup.Outcome[] = await lookup.resolve(elsewhere,[foreign],reference(targets([foreign],issued),"digest-11"));
   insist(elsewhere.used === 2 && foreignAgain[0].status === "unavailable","A refusal naming another need was cached: used="+String(elsewhere.used));
   // The 8000-character bound is the sum of every returned contract, not one contract's own length.
   let summed: lookup.Session = lookup.session();
   let splitNeed: plans.Need = lookupNeed("split");
   let splitOutcome: lookup.Outcome[] = await lookup.resolve(summed,[splitNeed],reference(targets([splitNeed],issued),"digest-12"));
-  insist(splitOutcome[0].status === "unavailable" && strings.contains(splitOutcome[0].reason,"8000"),"The summed content bound: "+s.encode(splitOutcome[0]));
+  insist(splitOutcome[0].status === "unavailable" && (splitOutcome[0].reason).includes("8000"),"The summed content bound: "+s.encode(splitOutcome[0]));
   // A model reply is data: a truncated, empty, non-object or unparsable reply is an unusable lookup
   // result, not an operational failure of the request, and none of them is cached.
   let broken: lookup.Session = lookup.session();
   let brokenNeeds: plans.Need[] = [lookupNeed("malformed"),lookupNeed("empty"),lookupNeed("nulljson"),lookupNeed("truncated")];
   let malformed: lookup.Outcome[] = await lookup.resolve(broken,brokenNeeds,reference(targets(brokenNeeds,issued),"digest-8"));
-  insist(malformed[0].status === "unavailable" && strings.contains(malformed[0].reason,"Unusable lookup result"),"Malformed reply: "+s.encode(malformed[0]));
-  insist(malformed[1].status === "unavailable" && strings.contains(malformed[1].reason,"Unusable lookup result"),"Empty reply: "+s.encode(malformed[1]));
-  insist(malformed[2].status === "unavailable" && strings.contains(malformed[2].reason,"Unusable lookup result"),"Non-object reply: "+s.encode(malformed[2]));
-  insist(malformed[3].status === "unavailable" && strings.contains(malformed[3].reason,"truncated"),"Truncated reply: "+s.encode(malformed[3]));
+  insist(malformed[0].status === "unavailable" && (malformed[0].reason).includes("Unusable lookup result"),"Malformed reply: "+s.encode(malformed[0]));
+  insist(malformed[1].status === "unavailable" && (malformed[1].reason).includes("Unusable lookup result"),"Empty reply: "+s.encode(malformed[1]));
+  insist(malformed[2].status === "unavailable" && (malformed[2].reason).includes("Unusable lookup result"),"Non-object reply: "+s.encode(malformed[2]));
+  insist(malformed[3].status === "unavailable" && (malformed[3].reason).includes("truncated"),"Truncated reply: "+s.encode(malformed[3]));
   let unmemoized: lookup.Outcome[] = await lookup.resolve(broken,brokenNeeds,reference(targets(brokenNeeds,issued),"digest-8"));
   insist(broken.used === 8 && unmemoized.length === 4,"An unusable reply was cached: used="+String(broken.used));
   // A provider refusal answers the one need it was asked for, so it is that need's refusal and is kept.
   let provider: lookup.Session = lookup.session();
   let providerNeed: plans.Need = lookupNeed("provider");
   let refusedByProvider: lookup.Outcome[] = await lookup.resolve(provider,[providerNeed],reference(targets([providerNeed],issued),"digest-9"));
-  insist(refusedByProvider[0].status === "refused" && refusedByProvider[0].scoped && strings.contains(refusedByProvider[0].reason,"content filtered"),"Provider refusal: "+s.encode(refusedByProvider[0]));
+  insist(refusedByProvider[0].status === "refused" && refusedByProvider[0].scoped && (refusedByProvider[0].reason).includes("content filtered"),"Provider refusal: "+s.encode(refusedByProvider[0]));
   let providerAgain: lookup.Outcome[] = await lookup.resolve(provider,[providerNeed],reference(targets([providerNeed],issued),"digest-9"));
   insist(provider.used === 1 && providerAgain[0].status === "refused","A single-need provider refusal was asked twice");
   return null;
@@ -312,7 +310,7 @@ export async function catalogueBodies(): Promise<null> {
   insist(authored.status === "authored" && authored.asks === 1 && (authored.bodies.whenFinished as string).includes("return state;"),"Authored body: "+s.encode(authored));
   // A body that never compiles is repaired twice and then reverted to the compiling default.
   let reverted: bodies.Authored = await bodies.author(holeInstance("section_b","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(reverted.status === "reverted" && reverted.asks === 3 && strings.contains(reverted.reason,"Catalogue hole body bound"),"Reverted body: "+s.encode(reverted));
+  insist(reverted.status === "reverted" && reverted.asks === 3 && (reverted.reason).includes("Catalogue hole body bound"),"Reverted body: "+s.encode(reverted));
   // Source outside the issued hole region abandons the generated bodies at once.
   let abandoned: bodies.Authored = await bodies.author(holeInstance("section_c","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
   insist(abandoned.status === "abandoned" && abandoned.asks === 1 && abandoned.bodies.whenFinished === undefined,"Abandoned body: "+s.encode(abandoned));
@@ -322,7 +320,7 @@ export async function catalogueBodies(): Promise<null> {
   // A body the compiler cannot parse is a repairable failure of its own ask: it is repaired twice and
   // then reverts to the compiling default instead of ending the request.
   let unparsed: bodies.Authored = await bodies.author(holeInstance("section_e","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(unparsed.status === "reverted" && unparsed.asks === 3 && strings.contains(unparsed.reason,"is not valid syntax"),"Unparsed body: "+s.encode(unparsed));
+  insist(unparsed.status === "reverted" && unparsed.asks === 3 && (unparsed.reason).includes("is not valid syntax"),"Unparsed body: "+s.encode(unparsed));
   insist(unparsed.bodies.whenFinished === undefined,"An unparsed body reached the instance");
   // A body exactly at the 600-character bound is admitted; the bound is inclusive.
   let inclusive: bodies.Authored = await bodies.author(holeInstance("section_f","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
@@ -338,23 +336,23 @@ export async function catalogueBodies(): Promise<null> {
   // The region shapes a reply can get wrong are repairable format failures: each is asked again twice
   // and then reverts to the compiling default.
   let missing: bodies.Authored = await bodies.author(holeInstance("section_i","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(missing.status === "reverted" && missing.asks === 3 && strings.contains(missing.reason,"Missing body region"),"A missing region: "+s.encode(missing));
+  insist(missing.status === "reverted" && missing.asks === 3 && (missing.reason).includes("Missing body region"),"A missing region: "+s.encode(missing));
   let unclosed: bodies.Authored = await bodies.author(holeInstance("section_j","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(unclosed.status === "reverted" && unclosed.asks === 3 && strings.contains(unclosed.reason,"Unclosed body region"),"An unclosed region: "+s.encode(unclosed));
+  insist(unclosed.status === "reverted" && unclosed.asks === 3 && (unclosed.reason).includes("Unclosed body region"),"An unclosed region: "+s.encode(unclosed));
   let blank: bodies.Authored = await bodies.author(holeInstance("section_k","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(blank.status === "reverted" && blank.asks === 3 && strings.contains(blank.reason,"Empty hole body"),"A blank region: "+s.encode(blank));
+  insist(blank.status === "reverted" && blank.asks === 3 && (blank.reason).includes("Empty hole body"),"A blank region: "+s.encode(blank));
   let duplicated: bodies.Authored = await bodies.author(holeInstance("section_l","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(duplicated.status === "reverted" && duplicated.asks === 3 && strings.contains(duplicated.reason,"Duplicated or unissued body region"),"An unissued region: "+s.encode(duplicated));
+  insist(duplicated.status === "reverted" && duplicated.asks === 3 && (duplicated.reason).includes("Duplicated or unissued body region"),"An unissued region: "+s.encode(duplicated));
   // A second copy of an issued region and a stray closing terminator are the same repairable format
   // failure: region syntax the reply got wrong is repaired, never source outside the hole.
   let copied: bodies.Authored = await bodies.author(holeInstance("section_n","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(copied.status === "reverted" && copied.asks === 3 && strings.contains(copied.reason,"Duplicated or unissued body region"),"A duplicated region: "+s.encode(copied));
+  insist(copied.status === "reverted" && copied.asks === 3 && (copied.reason).includes("Duplicated or unissued body region"),"A duplicated region: "+s.encode(copied));
   let stray: bodies.Authored = await bodies.author(holeInstance("section_o","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(stray.status === "reverted" && stray.asks === 3 && strings.contains(stray.reason,"Duplicated or unissued body region"),"A stray terminator: "+s.encode(stray));
+  insist(stray.status === "reverted" && stray.asks === 3 && (stray.reason).includes("Duplicated or unissued body region"),"A stray terminator: "+s.encode(stray));
   // Surplus region syntax beside real source writing leaves the source: the abandonment route wins
   // over the format failure, so the reply is not repaired and the bodies are abandoned at once.
   let mixed: bodies.Authored = await bodies.author(holeInstance("section_p","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");
-  insist(mixed.status === "abandoned" && mixed.asks === 1 && mixed.bodies.whenFinished === undefined && strings.contains(mixed.reason,"source outside the issued hole region"),"Source beside a duplicated region: "+s.encode(mixed));
+  insist(mixed.status === "abandoned" && mixed.asks === 1 && mixed.bodies.whenFinished === undefined && (mixed.reason).includes("source outside the issued hole region"),"Source beside a duplicated region: "+s.encode(mixed));
   // A repair that succeeds is a recovery, not only a cap: the second ask's compiling body is accepted
   // and the first ask's format failure stays its own located diagnostic.
   let repaired: bodies.Authored = await bodies.author(holeInstance("section_m","(state: AppState): AppState"),emptyPlan(),"Add a timer","{}");

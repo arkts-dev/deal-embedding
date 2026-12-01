@@ -1,7 +1,6 @@
 import * as plans from "./plan";
 import * as screens from "./screen";
 import * as decoded from "./decoded";
-import * as tables from "std/table";
 import * as s from "./construction-schema";
 
 // The scene lifecycle contract of docs/spec-v0.8.md "Construction route" and
@@ -57,7 +56,7 @@ function guardKeys(fact: Record<string, unknown>, field: string, path: string): 
   let map = fact[field];
   if (map === null || typeof map !== "object" || Array.isArray(map)) { return result; }
   let records: Record<string, unknown> = map as Record<string, unknown>;
-  for (let key of tables.keys(records)) { if (s.contains(decoded.strings(records[key]),path)) { result[result.length] = key; } }
+  for (let key of Object.keys(records)) { if (s.contains(decoded.strings(records[key]),path)) { result[result.length] = key; } }
   return result;
 }
 // Both guard maps of one function, deduplicated: a reducer that assigns state directly and one that
@@ -73,7 +72,7 @@ function allGuards(fact: Record<string, unknown>): string[] {
   for (let field of ["suppliesByGuard","writesByGuard"]) {
     let map = fact[field];
     if (map === null || typeof map !== "object" || Array.isArray(map)) { continue; }
-    for (let key of tables.keys(map as Record<string, unknown>)) { if (!s.contains(result,key)) { result[result.length] = key; } }
+    for (let key of Object.keys(map as Record<string, unknown>)) { if (!s.contains(result,key)) { result[result.length] = key; } }
   }
   return result;
 }
@@ -98,7 +97,7 @@ function reads(fact: Record<string, unknown>, local: string): boolean {
 }
 function writers(functions: Record<string, unknown>, local: string): string[] {
   let result: string[] = [];
-  for (let name of tables.keys(functions)) { if (writes(functions[name] as Record<string, unknown>,local)) { result[result.length] = name; } }
+  for (let name of Object.keys(functions)) { if (writes(functions[name] as Record<string, unknown>,local)) { result[result.length] = name; } }
   return result;
 }
 // The written scene draws the requested picture through a Surface. The compiler's own parsed view facts
@@ -147,7 +146,7 @@ export function check(need: plans.Need, fields: screens.Field[], functions: Reco
   if (!reads(functions[frames[0] as string] as Record<string, unknown>,settled(need.id))) { return "Scene settle transition is reachable twice for one start: "+need.id; }
   // A snapshot is written by the start alone: a later edit of a plan input or a frame never re-snapshots
   // a started scene, so a reducer outside the start that writes one is the defect this rejects.
-  for (let name of tables.keys(functions)) {
+  for (let name of Object.keys(functions)) {
     if (name === start) { continue; }
     for (let read of need.reads) { if (writes(functions[name] as Record<string, unknown>,snapshot(need.id,read))) { return "Scene snapshot is taken outside its start: "+need.id+" "+read; } }
   }
@@ -168,7 +167,7 @@ export function check(need: plans.Need, fields: screens.Field[], functions: Reco
   // state after settling (a branch guarded by the settled marker that still supplies state) is rejected
   // instead of being read as one settle transition.
   let settledState: string = "state."+settled(need.id);
-  for (let name of tables.keys(functions)) {
+  for (let name of Object.keys(functions)) {
     if (name === start) { continue; }
     let reducer: Record<string, unknown> = functions[name] as Record<string, unknown>;
     let guards: string[] = allGuards(reducer);
@@ -185,7 +184,7 @@ export function check(need: plans.Need, fields: screens.Field[], functions: Reco
   let unsettledState: string = "!"+settledState;
   let sceneFields: string[] = [];
   for (let field of fields) { if (field.name !== settled(need.id) && guardKeysOf(functions[frames[0] as string] as Record<string, unknown>,"state."+field.name).length > 0) { sceneFields[sceneFields.length] = field.name; } }
-  for (let name of tables.keys(functions)) {
+  for (let name of Object.keys(functions)) {
     if (name === start) { continue; }
     let reducer: Record<string, unknown> = functions[name] as Record<string, unknown>;
     for (let field of sceneFields) {

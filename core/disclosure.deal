@@ -1,6 +1,5 @@
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
-import * as tables from "std/table";
 
 // The one compiled disclosure predicate. Evidence keeps the frozen request text and
 // disclosed context in separate source envelopes. It serves the
@@ -55,7 +54,7 @@ function proseRecord(data: string, values: Record<string, unknown>): boolean {
       if (line.substring(index,index+1) === "." && (index+1 === line.length || line.substring(index+1,index+2) === " ")) { stop = true; }
       if (stop) {
         let segment: string = line.substring(start,index); let matches: boolean = true;
-        for (let key of tables.keys(values)) { if (!inText(segment,values[key])) { matches = false; } }
+        for (let key of Object.keys(values)) { if (!inText(segment,values[key])) { matches = false; } }
         if (matches) { return true; } start = index+1;
       }
       index = index+1;
@@ -75,7 +74,7 @@ function sameValue(candidate: unknown, supplied: unknown): boolean {
 function structuredRecord(source: unknown, values: Record<string, unknown>): boolean {
   if (typeof source === "string") { return proseRecord(source as string,values); }
   if (typeof source !== "object" || source === null) {
-    let keys: string[] = tables.keys(values);
+    let keys: string[] = Object.keys(values);
     if (keys.length === 1) { return sameValue(values[keys[0]],source); }
     return false;
   }
@@ -85,15 +84,15 @@ function structuredRecord(source: unknown, values: Record<string, unknown>): boo
     for (let row of rows) { if (typeof row === "object" && row !== null) { scalarRow = false; } }
     if (scalarRow) {
       let all: boolean = true;
-      for (let key of tables.keys(values)) { let found: boolean = false; for (let row of rows) { if (sameValue(values[key],row)) { found = true; } } if (!found) { all = false; } }
+      for (let key of Object.keys(values)) { let found: boolean = false; for (let row of rows) { if (sameValue(values[key],row)) { found = true; } } if (!found) { all = false; } }
       if (all) { return true; }
     }
     for (let row of rows) { if (structuredRecord(row,values)) { return true; } }
     return false;
   }
   let record: Record<string, unknown> = source as Record<string, unknown>;
-  let keys: string[] = tables.keys(record); let all: boolean = true;
-  for (let key of tables.keys(values)) {
+  let keys: string[] = Object.keys(record); let all: boolean = true;
+  for (let key of Object.keys(values)) {
     let candidate: unknown = values[key]; if (typeof candidate === "string" && (candidate as string) === "") { continue; }
     let found: boolean = false;
     if (Object.hasOwn(record,key)) { found = sameValue(candidate,record[key]); }

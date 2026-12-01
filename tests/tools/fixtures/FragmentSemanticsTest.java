@@ -77,6 +77,26 @@ export function run(): string {
   return `${fromAlias}:${fromChoice}:${fromSlice}:${fromIndex}:${fromTyped}:${unrelated}`;
 }
 """;
+        String current="""
+export function run(): string {
+  let value: number;
+  const raw: unknown = 7;
+  const numeric = typeof raw === "number";
+  if (numeric) value = raw; else value = 0;
+  let functions: (() => number)[] = [];
+  for (let i: number = 0; i < 4; i++) {
+    if (i === 1) continue;
+    functions.push((): number => i);
+  }
+  let sum = 0;
+  for (const fn of functions) sum += fn();
+  let record: Record<string, unknown> = {value};
+  if (typeof record.value === "number") value += record.value;
+  try { throw {name: "Probe", message: "expected"}; } catch (error: unknown) { value += 1; }
+  return `${value}:${sum}:${functions.length}`;
+}
+""";
+        emit(output,"current","",current,Map.of());
         Files.writeString(output.resolve("append.deal"),"export function add(values: number[]): number { return values.push(2); }\n");
         emit(output,"templates","",templates,Map.of());
         emit(output,"updates","export class AppState { value: number; }\n",updates,Map.of("value","qualified_value"));

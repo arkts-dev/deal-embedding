@@ -165,7 +165,7 @@ public final class FragmentRegions {
                 String field = slice(fields,fieldStart,fieldEnd); start = fieldEnd;
                 String fieldSource="let " + field;
                 var parsed = FragmentSyntax.parse(fieldSource,"fields.fragment.deal").statements();
-                if (parsed.size() != 1 || !(parsed.getFirst() instanceof VariableDeclaration v) || v.typeAnnotation().isEmpty()) throw new IllegalArgumentException("Expected name: Type = expression field"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",fieldStart,fieldEnd)));
+                if (parsed.size() != 1 || !(parsed.getFirst() instanceof VariableDeclaration v) || v.typeAnnotation().isEmpty() || v.initializer()==null) throw new IllegalArgumentException("Expected name: Type = expression field"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",fieldStart,fieldEnd)));
                 state.add(Map.of("name",v.name(),"type",FragmentSyntax.type(v.typeAnnotation().get()),"initial",FragmentSyntax.expression(v.initializer(),fieldSource)));
             }
         }

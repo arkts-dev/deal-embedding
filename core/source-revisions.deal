@@ -44,17 +44,17 @@ function edited(source: string, file: string, edits: Edit[]): string {
   for (let edit of edits) { if (edit.file === file) { left = left+1; } }
   while (left > 0) {
     let next: Edit | null = null;
-    for (let edit of edits) { if (edit.file === file && edit.start >= offset) { if (next === null) { next = edit; } else if (edit.start < (next as Edit).start) { next = edit; } } }
+    for (let edit of edits) { if (edit.file === file && edit.start >= offset) { if (next === null) { next = edit; } else if (edit.start < next.start) { next = edit; } } }
     // Defense in depth: a validated disjoint set always applies completely, so a skipped span
     // becomes a rejection instead of a silently truncated pair.
     if (next === null) { s.reject("Incomplete source edit"); }
-    let selected: Edit = next as Edit;
+    const selected = next;
     result = result+source.substring(offset,selected.start)+selected.replace; offset = selected.end; left = left-1;
   }
   return result+source.substring(offset);
 }
 export async function apply(current: Revision, response: string): Promise<Applied> {
-  let next: Source | null = null;
+  let next: Source;
   try {
     const raw: EditRequest = JSON.parse(response);
     if (raw.revision !== current.revision || raw.digest !== current.digest) { s.reject("Unissued source revision or digest"); }
@@ -74,10 +74,10 @@ export async function apply(current: Revision, response: string): Promise<Applie
     return {accepted:false,current:current,diagnostics:error.message};
   }
   // Identity/hash failures are operational; they never authorize another model edit.
-  return {accepted:true,current:await issue(next as Source),diagnostics:""};
+  return {accepted:true,current:await issue(next),diagnostics:""};
 }
 export async function applyRegions(current: RegionRevision, response: string): Promise<RegionApplied> {
-  let next: fragments.Regions | null = null;
+  let next: fragments.Regions;
   try {
     const raw: EditRequest = JSON.parse(response);
     if (raw.revision !== current.revision || raw.digest !== current.digest) { s.reject("Unissued source revision or digest"); }
@@ -97,7 +97,7 @@ export async function applyRegions(current: RegionRevision, response: string): P
     if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
     return {accepted:false,current:current,diagnostics:error.message};
   }
-  return {accepted:true,current:await issueRegions(next as fragments.Regions),diagnostics:""};
+  return {accepted:true,current:await issueRegions(next),diagnostics:""};
 }
 // Rejection changes feedback, never the issued pair. Keep the original repair goal distinct from
 // exact applier feedback so retries cannot repeat a format/search failure without seeing its cause.

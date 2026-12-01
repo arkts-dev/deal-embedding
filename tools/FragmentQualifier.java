@@ -148,9 +148,9 @@ public final class FragmentQualifier {
             }
             case VariableDeclaration v -> {
                 TypeNode declared = v.typeAnnotation().orElseGet(() -> resolved(v.initializer(),scope));
-                String initializer = expression(v.initializer(),scope,declared);
+                String initializer = v.initializer()==null ? "" : " = " + expression(v.initializer(),scope,declared);
                 scope.put(v.name(),declared);
-                yield (v.isConst()?"const ":"let ") + v.name() + v.typeAnnotation().map(t -> ": " + type(t)).orElse("") + " = " + initializer + ";\n";
+                yield (v.isConst()?"const ":"let ") + v.name() + v.typeAnnotation().map(t -> ": " + type(t)).orElse("") + initializer + ";\n";
             }
             case Block b -> block(b,scope,returns,level) + "\n";
             case ReturnStatement r -> "return" + r.expr().map(e -> " " + expression(e,scope,returns)).orElse("") + ";\n";
@@ -161,10 +161,16 @@ public final class FragmentQualifier {
             case ContinueStatement c -> "continue;\n";
             case IfStatement i -> "if (" + expression(i.condition(),scope,null) + ") " + block(i.thenBlock(),scope,returns,level) + i.elseBranch().map(e -> " else " + switch(e) { case Either.Left<IfStatement,Block> l -> statement(l.value(),scope,returns,level).strip(); case Either.Right<IfStatement,Block> r -> block(r.value(),scope,returns,level); }).orElse("") + "\n";
             case WhileStatement w -> "while (" + expression(w.condition(),scope,null) + ") " + block(w.body(),scope,returns,level) + "\n";
+            case ForStatement f -> {
+                var local = new LinkedHashMap<>(scope);
+                String initial=f.initializer()==null?"":statement(f.initializer(),local,returns,0).strip();
+                if(initial.endsWith(";"))initial=initial.substring(0,initial.length()-1);
+                yield "for ("+initial+"; "+(f.condition()==null?"":expression(f.condition(),local,null))+"; "+(f.update()==null?"":expression(f.update(),local,null))+") "+block(f.body(),local,returns,level)+"\n";
+            }
             case ForOfStatement f -> {
                 var local = new LinkedHashMap<>(scope); TypeNode sequence = unnull(resolved(f.iterable(),scope));
                 local.put(f.varName(),sequence instanceof ArrayType a ? a.elementType() : f.varType());
-                yield "for (let " + f.varName() + " of " + expression(f.iterable(),scope,null) + ") " + block(f.body(),local,returns,level) + "\n";
+                yield "for (" + (f.isConst()?"const ":"let ") + f.varName() + " of " + expression(f.iterable(),scope,null) + ") " + block(f.body(),local,returns,level) + "\n";
             }
             case TryStatement t -> {
                 var local = new LinkedHashMap<>(scope); local.put(t.catchVar(),null);

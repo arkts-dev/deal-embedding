@@ -33,7 +33,7 @@ private fun shipped(packVersion: String = "2", packDigest: String = "a1b2", cont
 
 /** The manifest the production compiler writes for one accepted pair, reduced to the identity keys. */
 private fun manifest(packVersion: String = "2", packDigest: String = "a1b2") = JSONObject()
-    .put("imports", org.json.JSONArray(listOf("std/string"))).put("providers", org.json.JSONArray())
+    .put("imports", org.json.JSONArray()).put("providers", org.json.JSONArray())
     .put("issuedPackVersion", packVersion).put("issuedPackDigest", packDigest)
     .put("packVersions", org.json.JSONArray(listOf(packVersion))).put("packDigests", org.json.JSONArray(listOf(packDigest)))
 

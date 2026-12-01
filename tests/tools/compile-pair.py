@@ -45,7 +45,7 @@ def compile_pair(root, stage, classpath, target, fresh, seconds):
     inputs = [*files, Path(__file__), ROOT / 'tests/tools/host_check.py',
               ROOT / 'tests/tools/compile-worker-client.py',
               *[Path(part) for part in classpath.split(os.pathsep)],
-              deal / 'std', ui / 'ui', root / 'ui/platform.dealui-pack',
+              ui / 'ui', root / 'ui/platform.dealui-pack',
               *[root / 'api' / name for name in ('graphics.d.deal', 'day.d.deal', 'probe.d.deal')],
               packaged / 'generation/session.d.deal',
               packaged / 'embedding/prop-constraints.json', packaged / 'embedding/card-profile.json',

@@ -17,7 +17,6 @@ import * as decoded from "./decoded";
 import * as disclosure from "./disclosure";
 import * as literals from "./source-literals";
 import * as graphics from "./graphics";
-import * as strings from "std/string";
 import * as events from "./events";
 import * as decisions from "./select-decisions";
 import * as checking from "./isolated-check";
@@ -39,7 +38,7 @@ export function repairAdmission(): null {
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }
 function rejectsPlan(raw: string): void { let rejected: boolean = false; try { plans.decode(raw,[],[],"",""); } catch (error) { rejected = true; } insist(rejected,"Invalid plan admitted"); }
 function planFailure(raw: string, original: string, facts: string): string { try { plans.decode(raw,[],[],original,facts); } catch (errorUnknown) { let error: Error = errorUnknown as Error; return error.message; } return ""; }
-function refusesPlan(raw: string, original: string, facts: string, located: string): void { let message: string = planFailure(raw,original,facts); insist(message !== "","Invalid plan admitted: "+located); insist(strings.contains(message,located),"Plan rejection "+located+" missing, got: "+message); }
+function refusesPlan(raw: string, original: string, facts: string, located: string): void { let message: string = planFailure(raw,original,facts); insist(message !== "","Invalid plan admitted: "+located); insist((message).includes(located),"Plan rejection "+located+" missing, got: "+message); }
 function unknownRecord(value: unknown): Record<string, unknown> { return value as Record<string, unknown>; }
 function numberArray(value: unknown): number[] { return value as number[]; }
 export function schemas(): null {
@@ -93,7 +92,7 @@ export function schemas(): null {
   insist(disclosure.context("[]").length === 0,"Array root admitted as context record");
   let location: string = "";
   try { decoded.records(JSON.parse("[1]")); } catch (errorUnknown) { let error: Error = errorUnknown as Error; location = error.message; }
-  insist(strings.contains(location,"record at index 0"),"Collection rejection is not located: "+location);
+  insist((location).includes("record at index 0"),"Collection rejection is not located: "+location);
   const controls: string = JSON.parse(literals.quote(typed.join(""))); insist(controls === typed.join(""),"Source literal escape round-trip");
   const projection = screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"stack\"},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]);
   insist(projection.composition.screen.instances.length === 0,"Contextual screen decoding");
@@ -176,29 +175,29 @@ export function schemas(): null {
   let slotJson: string = "{\"id\":\"remaining\",\"need\":\"remaining\",\"reads\":[],\"writes\":[],\"provider\":false,\"allowedKinds\":[],\"reason\":\"\",\"status\":\"open\",\"instance\":null}";
   let duplicateSlots: string = "";
   try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"stack\"},\"slots\":["+slotJson+","+slotJson+"],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",["remaining"]); } catch (errorUnknown) { duplicateSlots = (errorUnknown as Error).message; }
-  insist(strings.contains(duplicateSlots,"Duplicate identity: remaining"),"Two slots for one need were admitted: "+duplicateSlots);
+  insist((duplicateSlots).includes("Duplicate identity: remaining"),"Two slots for one need were admitted: "+duplicateSlots);
   duplicateSlots = "";
   try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"stack\"},\"slots\":[{\"id\":\"alias\",\"need\":\"remaining\",\"reads\":[],\"writes\":[],\"provider\":false,\"allowedKinds\":[],\"reason\":\"\",\"status\":\"open\",\"instance\":null}],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",["remaining"]); } catch (errorUnknown) { duplicateSlots = (errorUnknown as Error).message; }
-  insist(strings.contains(duplicateSlots,"Slot identity differs from its need: alias"),"A slot whose identity differs from its need was admitted: "+duplicateSlots);
+  insist((duplicateSlots).includes("Slot identity differs from its need: alias"),"A slot whose identity differs from its need was admitted: "+duplicateSlots);
   // Layout resolution: a stack carries no positions, a position is integral and in capacity, an
   // instance resolves to a declared position, and an incompatible or unknown position is resolved or
   // refused instead of assembling an unplaced instance.
   let badLayout: string = "";
   try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"stack\",\"positions\":[]},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
-  insist(strings.contains(badLayout,"Stack omits positions"),"A stack layout carrying positions was admitted: "+badLayout);
+  insist((badLayout).includes("Stack omits positions"),"A stack layout carrying positions was admitted: "+badLayout);
   badLayout = "";
   try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"positions\",\"positions\":[{\"id\":\"top\",\"allowedKinds\":[\"note\"],\"minimum\":1.5,\"maximum\":2}]},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
-  insist(strings.contains(badLayout,"Expected integral number"),"A non-integral layout capacity was admitted: "+badLayout);
+  insist((badLayout).includes("Expected integral number"),"A non-integral layout capacity was admitted: "+badLayout);
   badLayout = "";
   try { screens.decode("{\"screen\":{\"title\":\"Test\",\"target\":\"screen\",\"layout\":{\"kind\":\"positions\",\"positions\":[{\"id\":\"top\",\"allowedKinds\":[\"note\"],\"minimum\":2,\"maximum\":1}]},\"slots\":[],\"instances\":[]},\"bindings\":{},\"actions\":{},\"connections\":[]}","screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
-  insist(strings.contains(badLayout,"Invalid layout capacity"),"An invalid layout capacity was admitted: "+badLayout);
+  insist((badLayout).includes("Invalid layout capacity"),"An invalid layout capacity was admitted: "+badLayout);
   let placedInstance: screens.Instance = screens.notice("n1","Notice text");
   let placed: screens.Composition = {screen:{title:"Placed",target:"screen",layout:{kind:"positions",positions:[{id:"top",allowedKinds:["note"],minimum:1,maximum:1}]},slots:[],instances:[placedInstance]},bindings:{},actions:{},connections:[]};
   let placedProjection: screens.Projection = screens.decode(screens.encode(placed),"screen",[]);
-  insist(placedProjection.composition.screen.layout.kind === "stack" && strings.contains(placedProjection.notices[0],"Incompatible layout capacities"),"An incompatible layout capacity was not resolved to a stack: "+s.encode(placedProjection.notices));
+  insist(placedProjection.composition.screen.layout.kind === "stack" && (placedProjection.notices[0]).includes("Incompatible layout capacities"),"An incompatible layout capacity was not resolved to a stack: "+s.encode(placedProjection.notices));
   badLayout = "";
-  try { screens.decode(strings.replace(screens.encode(placed),"\"origin\":\"notice\"","\"origin\":\"notice\",\"position\":\"nowhere\""),"screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
-  insist(strings.contains(badLayout,"Unknown layout position"),"An unknown layout position was admitted: "+badLayout);
+  try { screens.decode((screens.encode(placed)).replace("\"origin\":\"notice\"","\"origin\":\"notice\",\"position\":\"nowhere\""),"screen",[]); } catch (errorUnknown) { badLayout = (errorUnknown as Error).message; }
+  insist((badLayout).includes("Unknown layout position"),"An unknown layout position was admitted: "+badLayout);
   insist(screens.catalogueKinds().length === 36,"Catalogue vocabulary");
   let ledger: coverage.Ledger = coverage.judge(plan,screen,[]);
   insist(ledger.needs[0].status === "missing" && ledger.requirements[0].status === "missing","Unimplemented requirement marked covered");
@@ -256,9 +255,9 @@ export function schemas(): null {
   // emitted policy short-circuits the right operand instead of evaluating both eagerly.
   let shortOperands: formula.Operand[] = [{id:"flag",expression:"state.flag",type:"boolean",dependency:"f_parts_flag"},{id:"other",expression:"state.other",type:"boolean",dependency:"f_parts_other"}];
   const shortCircuit: formula.Expression = formula.compile("flag && other",shortOperands);
-  insist(strings.contains(shortCircuit.source,"state.flag && state.other"),"Boolean && was not lowered to the short-circuiting host operator: "+shortCircuit.source);
+  insist((shortCircuit.source).includes("state.flag && state.other"),"Boolean && was not lowered to the short-circuiting host operator: "+shortCircuit.source);
   const shortOr: formula.Expression = formula.compile("flag || other",shortOperands);
-  insist(strings.contains(shortOr.source,"state.flag || state.other"),"Boolean || was not lowered to the short-circuiting host operator: "+shortOr.source);
+  insist((shortOr.source).includes("state.flag || state.other"),"Boolean || was not lowered to the short-circuiting host operator: "+shortOr.source);
   const comparison: formula.Expression = formula.compile("2 <= 2",[]); insist((comparison.boolean as boolean) === true,"Comparison formula");
   const floored: formula.Expression = formula.compile("floor(1.9)",[]); insist((floored.number as number) === 1,"floor formula");
   const ceiled: formula.Expression = formula.compile("ceil(1.1)",[]); insist((ceiled.number as number) === 2,"ceil formula");
@@ -557,7 +556,7 @@ export function selectDecisions(): null {
   insist(decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","unavailable",true)]) === null,"An unavailable binding still bound an operation");
   let unissued: string = "";
   try { decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_absent_write",true)]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unissued = error.message; }
-  insist(strings.contains(unissued,"Ineligible issued binding alternative"),"An unissued binding alternative was admitted: "+unissued);
+  insist((unissued).includes("Ineligible issued binding alternative"),"An unissued binding alternative was admitted: "+unissued);
   // A scheduled operation carries the issued instant as its deadline, at the 0.4 deadline row. A button
   // operation has no deadline to confirm.
   let scheduled: plans.Plan = callPlan("write","time","when");
@@ -570,14 +569,14 @@ export function selectDecisions(): null {
   insist(!decisions.deadlineAccepted("submit",[decided("deadline_submit","preserve",false)]),"A below-threshold deadline was accepted");
   insist(!decisions.deadlineAccepted("submit",[decided("deadline_submit","unavailable",true)]),"A refused deadline was accepted");
   insist(decisions.deadlineAccepted("other",[]),"A need with no deadline question was gated");
-  insist(strings.contains(decisions.deadlineReason("submit",[decided("deadline_submit","unavailable",true)]),"not the requested deadline"),"The refused deadline kept no located reason");
+  insist((decisions.deadlineReason("submit",[decided("deadline_submit","unavailable",true)])).includes("not the requested deadline"),"The refused deadline kept no located reason");
   // A figure that reads another figure is a multistep calculation, at the 0.5 multistep row; a single
   // step carries no such question and is not gated.
   let chain: plans.Plan = plans.decode("{\"title\":\"Chain\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"base\",\"type\":\"figure\",\"words\":\"Double\",\"reads\":[\"value\"],\"spec\":"+figureSpec("Double","value * 2","value",3,6)+"},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Double again\",\"reads\":[\"base\"],\"spec\":"+figureSpec("Total","base * 2","base",6,12)+"}],\"questions\":[]}",[],[],"Double twice","{\"facts\":[]}");
   let chains: selection.Question[] = decisions.multistepQuestions(chain);
   insist(chains.length === 1 && chains[0].id === "multistep_total","One multistep question for the chained figure: "+s.encode(chains.length));
   insist(chains[0].decision === "multistep" && chains[0].threshold === 0.5,"Multistep copies the 0.5 row: "+String(chains[0].threshold));
-  insist(strings.contains(chains[0].instructions,"base"),"The multistep question does not name its issued step");
+  insist((chains[0].instructions).includes("base"),"The multistep question does not name its issued step");
   insist(decisions.multistepQuestions(uncoveredPlan()).length === 0,"A single-step figure was asked a multistep question");
   insist(decisions.multistepAccepted("total",[decided("multistep_total","preserve",true)]),"An accepted multistep chain was not applied");
   insist(!decisions.multistepAccepted("total",[decided("multistep_total","preserve",false)]),"A below-threshold multistep chain was accepted");
@@ -600,7 +599,7 @@ export function selectDecisions(): null {
   insist(!decisions.additionAccepted("raw",[decided("addition_raw","added",false)]),"A below-threshold addition was authorized");
   insist(!decisions.additionAccepted("raw",[decided("addition_raw","unavailable",true)]),"An unavailable addition was authorized");
   insist(decisions.additionAccepted("settled",[]),"A need with no addition question was gated");
-  insist(strings.contains(decisions.additionReason(additions,"raw",[decided("addition_raw","unavailable",true)]),"added-input"),"The refused addition kept no located category");
+  insist((decisions.additionReason(additions,"raw",[decided("addition_raw","unavailable",true)])).includes("added-input"),"The refused addition kept no located category");
   // A scene need is owned by its scene contract and carries no addition decision.
   let scenePlan: plans.Plan = plans.decode("{\"title\":\"Scene\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"scene\",\"type\":\"scene\",\"words\":\"Draw the value\",\"reads\":[\"value\"],\"spec\":{}}],\"questions\":[]}",[],[],"Draw the value","{\"facts\":[]}");
   insist(decisions.additionQuestions(scenePlan,[]).length === 0,"A scene need carried an addition decision");
@@ -708,7 +707,7 @@ export function planValues(): null {
     try { plans.decode(malformed,[],[],"",""); }
     catch (errorUnknown) { let error: Error = errorUnknown as Error; name = error.name; message = error.message; }
     insist(name === "CONSTRUCTION_SCHEMA","Unclassified plan document rejection: "+name+" "+message);
-    insist(strings.contains(message,"plan:"),"Plan document rejection is not located: "+message);
+    insist((message).includes("plan:"),"Plan document rejection is not located: "+message);
   }
   refusesPlan("```json\n{\"title\":\"t\"}\n```","","","plan: not a JSON document");
   refusesPlan("{\"title\":","","","plan: not a JSON document");
@@ -811,7 +810,7 @@ export function planValues(): null {
   let reservedField: string = "{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"spec\":{\"label\":\"Log\",\"fields\":[{\"id\":\"constructor\",\"label\":\"Constructor\",\"kind\":\"text\",\"initial\":\"\",\"measure\":\"number\"}]}}],\"questions\":[]}";
   refusesPlan(reservedField,"","","need log: field constructor.id: not representable as a DEAL class field");
   // Only the member name DEAL cannot declare rejects: the same alphabet stays admitted.
-  let nearName: string = strings.replace(reservedField,"\"id\":\"constructor\"","\"id\":\"constructors\"");
+  let nearName: string = (reservedField).replace("\"id\":\"constructor\"","\"id\":\"constructors\"");
   insist(s.records(plans.decode(nearName,[],[],"","").needs[0].spec,"fields").length === 1,"a legal entry field identifier was refused as a DEAL class field");
   // A figure value type follows its format: a yes_no example is judged exactly.
   refusesPlan(yesNoPlan("2"),"","","yes_no example result must be 0 or 1");
@@ -839,13 +838,13 @@ export function planValues(): null {
   insist(plans.milliseconds(minutes.needs[0].duration as plans.DurationSource,5,"cook") === 300000,"Minutes duration conversion");
   refusesPlan("{\"title\":\"t\",\"inputs\":[{\"id\":\"cost\",\"label\":\"Cost\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":5}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"cook\",\"type\":\"countdown\",\"words\":\"Cook\",\"reads\":[\"cost\"],\"spec\":{\"label\":\"Cook\",\"length\":\"cost\"}}],\"questions\":[]}","","","cook: length source is not a duration");
   refusesPlan("{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"cook\",\"type\":\"countdown\",\"words\":\"Cook\",\"reads\":[],\"spec\":{\"label\":\"Cook\",\"length\":\"timer\"}}],\"questions\":[]}","","","cook: unissued duration source timer");
-  let negative: string = ""; try { plans.milliseconds(seconds,-1,"cook"); } catch(errorUnknown) { negative = (errorUnknown as Error).message; } insist(strings.contains(negative,"duration value is negative"),"Negative duration converted: "+negative);
-  let overflow: string = ""; try { plans.milliseconds(seconds,1e308,"cook"); } catch(errorUnknown) { overflow = (errorUnknown as Error).message; } insist(strings.contains(overflow,"duration conversion overflowed"),"Duration overflow converted: "+overflow);
+  let negative: string = ""; try { plans.milliseconds(seconds,-1,"cook"); } catch(errorUnknown) { negative = (errorUnknown as Error).message; } insist((negative).includes("duration value is negative"),"Negative duration converted: "+negative);
+  let overflow: string = ""; try { plans.milliseconds(seconds,1e308,"cook"); } catch(errorUnknown) { overflow = (errorUnknown as Error).message; } insist((overflow).includes("duration conversion overflowed"),"Duration overflow converted: "+overflow);
   // A nonfinite value is refused by the finite check of the conversion itself, before any scaling, so
   // the located reason is the finite one and not the overflow the multiplication would raise.
   let nonfinite: string = "";
   try { plans.milliseconds(seconds,Number("Infinity"),"cook"); } catch(errorUnknown) { nonfinite = (errorUnknown as Error).message; }
-  insist(strings.contains(nonfinite,"duration value is not finite"),"Nonfinite duration conversion: "+nonfinite);
+  insist((nonfinite).includes("duration value is not finite"),"Nonfinite duration conversion: "+nonfinite);
   // One shared disclosure predicate decides every seed.
   let request: string = "I bought coffee for amount 3 and marked it true.";
   let admitted: plans.Plan = plans.decode(seedPlan("{\"values\":{\"what\":\"coffee\",\"done\":true,\"amount\":3}}"),[],[],request,"");
@@ -911,33 +910,33 @@ export function planValues(): null {
   let countdownNeed: string = "{\"id\":\"cook\",\"type\":\"countdown\",\"words\":\"Cook\",\"reads\":[\"timer\"],\"spec\":{\"label\":\"Cook\",\"length\":\"timer\"}}";
   let logNeed: string = "{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"spec\":{\"label\":\"Log\",\"fields\":[]}}";
   let clockAction: string = "{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"cook\",\"operation\":\"log completion\"}}";
-  plans.decode(strings.replace(triggerPlan,"%NEEDS%",countdownNeed+","+clockAction),[],[],"","");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%",logNeed+",{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"log\",\"operation\":\"log completion\"}}"),"","","done: countdown_end target is not a countdown");
+  plans.decode((triggerPlan).replace("%NEEDS%",countdownNeed+","+clockAction),[],[],"","");
+  refusesPlan((triggerPlan).replace("%NEEDS%",logNeed+",{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"log\",\"operation\":\"log completion\"}}"),"","","done: countdown_end target is not a countdown");
   // A stopwatch counts up and never completes, so the same predicate the events question reads refuses
   // the pairing at decode: decode and the selection stage never hold two rules for one trigger.
   let watchNeed: string = "{\"id\":\"watch\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Watch\"}}";
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%",watchNeed+",{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"watch\",\"operation\":\"log completion\"}}"),"","","done: countdown_end target is not a countdown");
-  plans.decode(strings.replace(triggerPlan,"%NEEDS%",logNeed+",{\"id\":\"added\",\"type\":\"action\",\"words\":\"Added\",\"reads\":[],\"spec\":{\"on\":\"entry_added\",\"at\":\"log\",\"operation\":\"refresh\"}}"),[],[],"","");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%",countdownNeed+",{\"id\":\"added\",\"type\":\"action\",\"words\":\"Added\",\"reads\":[],\"spec\":{\"on\":\"entry_added\",\"at\":\"cook\",\"operation\":\"refresh\"}}"),"","","added: entry_added target is not an entries need");
-  plans.decode(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}"),[],[],"","");
+  refusesPlan((triggerPlan).replace("%NEEDS%",watchNeed+",{\"id\":\"done\",\"type\":\"action\",\"words\":\"Done\",\"reads\":[],\"spec\":{\"on\":\"countdown_end\",\"at\":\"watch\",\"operation\":\"log completion\"}}"),"","","done: countdown_end target is not a countdown");
+  plans.decode((triggerPlan).replace("%NEEDS%",logNeed+",{\"id\":\"added\",\"type\":\"action\",\"words\":\"Added\",\"reads\":[],\"spec\":{\"on\":\"entry_added\",\"at\":\"log\",\"operation\":\"refresh\"}}"),[],[],"","");
+  refusesPlan((triggerPlan).replace("%NEEDS%",countdownNeed+",{\"id\":\"added\",\"type\":\"action\",\"words\":\"Added\",\"reads\":[],\"spec\":{\"on\":\"entry_added\",\"at\":\"cook\",\"operation\":\"refresh\"}}"),"","","added: entry_added target is not an entries need");
+  plans.decode((triggerPlan).replace("%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}"),[],[],"","");
   // A duration is not a time of day: a seconds measured input cannot raise a scheduled trigger.
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"timer\",\"operation\":\"refresh\"}}"),"","","tick: time target is not a time source");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"spend\",\"operation\":\"refresh\"}}"),"","","tick: time target is not a time source");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"missing\",\"operation\":\"refresh\"}}"),"","","tick: unissued trigger target missing");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"tap\",\"type\":\"action\",\"words\":\"Tap\",\"reads\":[],\"spec\":{\"on\":\"button\",\"at\":\"timer\",\"operation\":\"refresh\"}}"),"","","a button action omits its trigger source");
+  refusesPlan((triggerPlan).replace("%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"timer\",\"operation\":\"refresh\"}}"),"","","tick: time target is not a time source");
+  refusesPlan((triggerPlan).replace("%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"spend\",\"operation\":\"refresh\"}}"),"","","tick: time target is not a time source");
+  refusesPlan((triggerPlan).replace("%NEEDS%","{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"missing\",\"operation\":\"refresh\"}}"),"","","tick: unissued trigger target missing");
+  refusesPlan((triggerPlan).replace("%NEEDS%","{\"id\":\"tap\",\"type\":\"action\",\"words\":\"Tap\",\"reads\":[],\"spec\":{\"on\":\"button\",\"at\":\"timer\",\"operation\":\"refresh\"}}"),"","","a button action omits its trigger source");
   // A duration bearing publication is not a time of day, so it cannot raise a scheduled trigger; a
   // row_tap trigger names a list need.
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"watch\",\"type\":\"live\",\"words\":\"Watch\",\"reads\":[],\"spec\":{\"label\":\"Watch\",\"measure\":\"seconds\",\"unit\":\"s\",\"query\":\"elapsed\"}},{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"watch\",\"operation\":\"refresh\"}}"),"","","tick: time target is not a time source");
-  plans.decode(strings.replace(triggerPlan,"%NEEDS%",logNeed+",{\"id\":\"tap\",\"type\":\"action\",\"words\":\"Tap\",\"reads\":[],\"spec\":{\"on\":\"row_tap\",\"at\":\"log\",\"operation\":\"remove\"}},{\"id\":\"custom\",\"type\":\"action\",\"words\":\"Custom\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":\"log\",\"operation\":\"custom\"}}"),[],[],"","");
+  refusesPlan((triggerPlan).replace("%NEEDS%","{\"id\":\"watch\",\"type\":\"live\",\"words\":\"Watch\",\"reads\":[],\"spec\":{\"label\":\"Watch\",\"measure\":\"seconds\",\"unit\":\"s\",\"query\":\"elapsed\"}},{\"id\":\"tick\",\"type\":\"action\",\"words\":\"Tick\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"watch\",\"operation\":\"refresh\"}}"),"","","tick: time target is not a time source");
+  plans.decode((triggerPlan).replace("%NEEDS%",logNeed+",{\"id\":\"tap\",\"type\":\"action\",\"words\":\"Tap\",\"reads\":[],\"spec\":{\"on\":\"row_tap\",\"at\":\"log\",\"operation\":\"remove\"}},{\"id\":\"custom\",\"type\":\"action\",\"words\":\"Custom\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":\"log\",\"operation\":\"custom\"}}"),[],[],"","");
   // An `other` action stays open for custom writing: its `at` is the written declaration of the custom
   // action, so prose there is accepted as data and issues no trigger slot. A non-string target is
   // still a located rejection of the field that carries it.
-  let customPlan: string = strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"custom\",\"type\":\"action\",\"words\":\"Custom\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":\"after the timer ends\",\"operation\":\"custom\"}}");
+  let customPlan: string = (triggerPlan).replace("%NEEDS%","{\"id\":\"custom\",\"type\":\"action\",\"words\":\"Custom\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":\"after the timer ends\",\"operation\":\"custom\"}}");
   let custom: plans.Plan = plans.decode(customPlan,[],[],"","");
   insist(s.text(custom.needs[0].spec.at) === "after the timer ends","an other action lost its written target");
   insist(!Object.hasOwn(custom.needs[0],"trigger"),"an other action issued a trigger slot");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%","{\"id\":\"custom\",\"type\":\"action\",\"words\":\"Custom\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":7,\"operation\":\"custom\"}}"),"","","custom.at");
-  refusesPlan(strings.replace(triggerPlan,"%NEEDS%",countdownNeed+",{\"id\":\"tap\",\"type\":\"action\",\"words\":\"Tap\",\"reads\":[],\"spec\":{\"on\":\"row_tap\",\"at\":\"cook\",\"operation\":\"remove\"}}"),"","","tap: row_tap target is not a list need");
+  refusesPlan((triggerPlan).replace("%NEEDS%","{\"id\":\"custom\",\"type\":\"action\",\"words\":\"Custom\",\"reads\":[],\"spec\":{\"on\":\"other\",\"at\":7,\"operation\":\"custom\"}}"),"","","custom.at");
+  refusesPlan((triggerPlan).replace("%NEEDS%",countdownNeed+",{\"id\":\"tap\",\"type\":\"action\",\"words\":\"Tap\",\"reads\":[],\"spec\":{\"on\":\"row_tap\",\"at\":\"cook\",\"operation\":\"remove\"}}"),"","","tap: row_tap target is not a list need");
   // The alternative bound and the written formula bound are different bounds.
   let bounded: formula.Enumeration = formula.enumerate(operandIds(6),aggregateIds(62));
   insist(!bounded.overCap && bounded.count === 255 && bounded.alternatives.length === 255,"A 255 alternative set was not enumerated");
@@ -953,9 +952,9 @@ export function planValues(): null {
   let filtered: formula.Enumeration = formula.enumerate(mixed,aggregateIds(62));
   insist(!filtered.overCap && filtered.count === 255,"A boolean operand entered the numeric alternative set");
   // A written formula over its own 300 code unit bound rejects; the source otherwise parses.
-  let overBound: string = "1"; while (strings.length(overBound) < 301) { overBound = overBound+"+1"; }
+  let overBound: string = "1"; while ((overBound).length < 301) { overBound = overBound+"+1"; }
   let rejected: string = ""; try { formula.compile(overBound,[]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.message; }
-  insist(strings.contains(rejected,"Formula length"),"A written formula over 300 code units admitted: "+rejected);
+  insist((rejected).includes("Formula length"),"A written formula over 300 code units admitted: "+rejected);
   return null;
 }
 // A dynamic array that carries a hole leaves the invariant element type, so the checked decoders refuse
@@ -969,8 +968,9 @@ export function admissionSurface(): null {
   let providers: string[] = ["host/probe"];
   // The permitted surface is one policy: checked standard modules, the nominal graphics
   // declarations, the per-Experience store and each disclosed provider module.
-  insist(admission.modules(["std/math","std/string","std/table","std/time","embedding/graphics","host/storage","host/probe"],providers).code === "","A permitted import was rejected");
+  insist(admission.modules(["embedding/graphics","host/storage","host/probe"],providers).code === "","A permitted import was rejected");
   // Every excluded class is located by its module, never by a generic message.
+  insist(admission.modules(["std/math"],providers).message === "ADMISSION_IMPORT: std/math","Removed compiler module was admitted");
   insist(admission.modules(["std/console"],providers).message === "ADMISSION_IMPORT: std/console","The administration console module was admitted");
   insist(admission.modules(["test/checker"],providers).message === "ADMISSION_IMPORT: test/checker","A test module was admitted");
   insist(admission.modules(["host/admin-console"],providers).message === "ADMISSION_IMPORT: host/admin-console","An administrative mechanism module was admitted");
@@ -1020,7 +1020,7 @@ export async function admissionFragments(): Promise<null> {
   let allowed: admission.Verdict = await admission.instance(fragment("import * as storage from \"host/storage\"; export class Save { value: string; } export class Saved { value: string; }","export async function persist(state: AppState, action: Save): Promise<Saved> { let value: string = await storage.save(\"k\", \"v\"); return {value: value}; }",[{name:"value",type:"string",role:"authoritative",dependencies:[],initial:"\"draft\"",owner:"gap"}],[effect]),[]);
   insist(allowed.code === "","An effect-position store call was rejected: "+allowed.message);
   // A disclosed provider module and the checked standard modules are inside the surface.
-  let permittedFragment: admission.Verdict = await admission.instance(fragment("import * as tables from \"std/table\"; import * as probe from \"host/probe\"; export class Change { value: number; }","export function change(state: AppState, action: Change): AppState { return {value: action.value}; }",[],[]),["host/probe"]);
+  let permittedFragment: admission.Verdict = await admission.instance(fragment("import * as probe from \"host/probe\"; export class Change { value: number; }","export function change(state: AppState, action: Change): AppState { return {value: action.value}; }",[],[]),["host/probe"]);
   insist(permittedFragment.code === "","A permitted import was rejected: "+permittedFragment.message);
   let excluded: admission.Verdict = await admission.instance(fragment("import * as console from \"std/console\"; export class Change { value: number; }","export function change(state: AppState, action: Change): AppState { return {value: action.value}; }",[],[]),[]);
   insist(excluded.message === "ADMISSION_IMPORT: std/console","Authored import verdict: "+excluded.message);

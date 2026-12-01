@@ -50,12 +50,19 @@ class GuidanceTest(unittest.TestCase):
         self.assertEqual(values['pack'], (ROOT / 'ui/platform.dealui-pack').read_text())
         language_spec = (ROOT / 'dependencies/deal/docs/spec-v1.6.md').read_text()
         passages = ''.join(language_spec[language_spec.index(start):language_spec.index(end, language_spec.index(start))] + '\n'
-                           for start, end in [('### Narrowing and checked assertions\n', '### Type compatibility\n'),
-                                              ('### Inference rules\n', '### Redeclaration\n'),
-                                              ('### Array literals\n', '### Indexing\n')])
-        self.assertEqual(values['language'], (ROOT / 'dependencies/deal/skills/write-deal/references/language.md').read_text()
-                         + '\nAUTHORITATIVE TYPE REFINEMENT AND LITERAL RULES\n' + passages)
-        self.assertIn('Retain remaining binding refinements across iterations', values['language'])
+                           for start, end in [('### String escapes and Unicode\n', '### Numbers\n'),
+                                              ('### Semicolon rules\n', '## Type system\n'),
+                                              ('### Narrowing and checked assertions\n', '### Equality and comparison operand rules\n'),
+                                              ('## Classes\n', '## Functions\n'),
+                                              ('## Functions\n', '## Records\n'),
+                                              ('## Records\n', '## Arrays\n'),
+                                              ('## Arrays\n', '## Async/Await\n'),
+                                              ('## Async/Await\n', '## Modules, declarations, standard library, and host ABI\n'),
+                                              ('### Standard library builtins\n', '### Host APIs\n')])
+        self.assertEqual(values['language'], passages)
+        self.assertIn('Unbraced bodies exclude declarations', values['language'])
+        self.assertIn('Declarations without initializers require annotation', values['language'])
+        self.assertIn('Local `const` booleans retain true/false refinements', values['language'])
         self.assertIn('Under contextual `unknown`, object literals infer', values['language'])
         self.assertLess(len(planning), 11000)
         self.assertLess(len(selection), 1500)

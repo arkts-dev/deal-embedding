@@ -2,7 +2,6 @@ import * as plans from "./plan";
 import * as screens from "./screen";
 import * as selections from "./selection";
 import * as s from "./construction-schema";
-import * as tables from "std/table";
 
 // The trigger of an action need is a second-batch Select decision, never a choice the writer makes
 // (docs/spec-v0.8.md:260). `at` names the clock, entries/list or time source of its trigger;
@@ -136,7 +135,7 @@ export function settle(plan: plans.Plan, answers: selections.Answer[]): Settleme
     if (!issued) { s.reject("Ineligible issued trigger alternative: "+answer.selected); }
     // The settled trigger replaces the spec fields atomically: a button spec carries no source.
     let next: Record<string, unknown> = {};
-    for (let key of tables.keys(need.spec)) { if (key !== "at") { next[key] = need.spec[key]; } }
+    for (let key of Object.keys(need.spec)) { if (key !== "at") { next[key] = need.spec[key]; } }
     next.on = on;
     if (on !== "button") { next.at = at; }
     need.spec = next;

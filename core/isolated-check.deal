@@ -3,7 +3,6 @@ import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as graphics from "./graphics";
 import * as admission from "./admission";
-import * as tables from "std/table";
 
 export class Result { accepted: boolean; candidateId: string; diagnostics: string; }
 function tree(report: Record<string, unknown>): Record<string, unknown> { return JSON.parse(report.tree as string); }
@@ -423,7 +422,7 @@ function inspect(manifest: Record<string, unknown>, fresh: boolean): string {
       if (Object.hasOwn(value,"arguments")) { constructed = value.arguments as Record<string, unknown>; }
       let dependencies: string[] = [];
       if (Object.hasOwn(value,"dependencies")) { dependencies = decoded.strings(value.dependencies); }
-      if (tables.keys(constructed).length > 0 && dependencies.length === 0) { return "ADMISSION_OWNERSHIP: operation without a dependency set constructs arguments from state: "+id; }
+      if (Object.keys(constructed).length > 0 && dependencies.length === 0) { return "ADMISSION_OWNERSHIP: operation without a dependency set constructs arguments from state: "+id; }
       for (let dependency of dependencies) { if (!s.contains(declared,dependency)) { return "ADMISSION_OWNERSHIP: operation dependency outside the compiled declarations: "+id+" "+dependency; } }
       // The expiry prerequisite is a carried fact derived from the operation identity: the recorded
       // instant and the unexpired flag the currentness hook reads. A renamed, dropped or undeclared one

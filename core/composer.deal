@@ -4,7 +4,6 @@ import * as embedding from "embedding";
 import * as bodies from "./hole-body";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
-import * as tables from "std/table";
 import * as literals from "./source-literals";
 import * as syntax from "embedding/fragment-syntax";
 import * as policy from "./computation-policy";
@@ -209,7 +208,7 @@ async function expression(value: string, expected: string, instance: Prepared, n
 // The permitted module surface of generated source. Assembly admits it before emitting anything;
 // checking admission re-derives the same decision from the compiled manifest.
 function permitted(registry: bindings.Registry, module: string): boolean {
-  if (s.contains(["std/math","std/string","std/table","std/time","embedding/graphics","embedding/day","embedding/probe","embedding/session","./experience","./platform.dealui-pack","host/storage"],module)) { return true; }
+  if (s.contains(["embedding/graphics","embedding/day","embedding/probe","embedding/session","./experience","./platform.dealui-pack","host/storage"],module)) { return true; }
   for (let contract of registry.contracts) { if (contract.module === module) { return true; } }
   return false;
 }
@@ -227,7 +226,7 @@ async function storageConfined(instance: screens.Instance, aliases: Record<strin
   for (let alias of Object.keys(aliases)) { if ((aliases[alias] as string) === "host/storage") { storage = alias; } }
   if (storage === "") { return; }
   let effects: string[] = effectNames(instance);
-  for (let name of tables.keys(facts)) {
+  for (let name of Object.keys(facts)) {
     let fact: Record<string, unknown> = facts[name] as Record<string, unknown>;
     if (s.contains(effects,name)) { continue; }
     for (let call of decoded.strings(fact.calls)) { if (call.startsWith(storage+".")) { s.reject("effect-bound storage: "+instance.id+"."+name); } }
@@ -253,7 +252,7 @@ async function storageConfined(instance: screens.Instance, aliases: Record<strin
 // implementation, never from the need type: a local implementation of a live need performs no
 // provider call and a custom implementation that calls a frozen contract does.
 function providerCalls(facts: Record<string, unknown>, modules: Record<string, string>, registry: bindings.Registry): boolean {
-  for (let name of tables.keys(facts)) {
+  for (let name of Object.keys(facts)) {
     let fact: Record<string, unknown> = facts[name] as Record<string, unknown>;
     for (let call of decoded.strings(fact.calls)) {
       let parts: string[] = call.split(".");
@@ -315,7 +314,7 @@ function issuedReads(reads: string[], sources: string[], needs: string[]): strin
   return result;
 }
 export async function assembleWith(composition: screens.Composition, computations: Computation[], registry: bindings.Registry, chatRoot: ChatRoot | null): Promise<Result> {
-  let imports: Import[] = [{module:"std/time",alias:"embeddingClock"}];
+  let imports: Import[] = [];
   let prepared: Prepared[] = []; let allFields: Field[] = []; let namesByInstance: Record<string, unknown> = {}; let fieldsByInstance: Record<string, unknown> = {}; let typesByInstance: Record<string, unknown> = {}; let factsByInstance: Record<string, unknown> = {}; let modulesByInstance: Record<string, unknown> = {}; let dispatchesByInstance: Record<string, unknown> = {}; let completionsByInstance: Record<string, unknown> = {}; let exportedByInstance: Record<string, unknown> = {};
   // A descriptor's seeded draft is composition state that the panel naming that descriptor edits, so its
   // visible name and type join exactly that panel's resource map before any fragment is qualified. The
@@ -1910,7 +1909,7 @@ function triggerRoute(route: RouteRecord, fields: Field[]): string {
     +"}\n";
 }
 function initialStateSource(fields: Field[], initial: Record<string, string>): string {
-  return "export function initialState(): AppState {\n  let capturedTime: number = embeddingClock.nowMillis();\n  let candidate: AppState = "+copyExpression(fields,initial,"")+";\n  return recompute(candidate);\n}\n";
+  return "export function initialState(): AppState {\n  let capturedTime: number = Date.now();\n  let candidate: AppState = "+copyExpression(fields,initial,"")+";\n  return recompute(candidate);\n}\n";
 }
 export async function assemble(composition: screens.Composition, computations: Computation[]): Promise<Result> {
   return await assembleWith(composition,computations,bindings.create([]),null);

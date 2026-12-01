@@ -1,4 +1,3 @@
-import * as tables from "std/table";
 import * as s from "./construction-schema";
 import * as decoded from "./decoded";
 import * as plans from "./plan";
@@ -391,13 +390,13 @@ export function decode(raw: string, frozenTarget: string, needIds: string[]): Pr
   const value: WireComposition = JSON.parse(raw);
   let result: Composition = {screen:screen(value.screen,frozenTarget,needIds),bindings:{},actions:{},connections:[],composites:[]}; let notices: string[] = [];
   let bindings: Record<string, unknown> = value.bindings as Record<string, unknown>;
-  for (let id of tables.keys(bindings)) {
+  for (let id of Object.keys(bindings)) {
     s.identifier(id); let rawBinding: Record<string, unknown> = bindings[id] as Record<string, unknown>; s.closed(rawBinding,["module","function","arguments"],[]);
     let args: Record<string, string> = decoded.stringRecord(rawBinding.arguments); for (let name of Object.keys(args)) { s.identifier(name); s.identifier(args[name]); }
     let binding: ActionBinding = {module:s.nonblank(rawBinding.module),function:s.identifier(rawBinding.function),arguments:args}; result.bindings[id] = binding;
   }
   let actions: Record<string, unknown> = value.actions as Record<string, unknown>;
-  for (let id of tables.keys(actions)) {
+  for (let id of Object.keys(actions)) {
     s.identifier(id); let rawAction: Record<string, unknown> = actions[id] as Record<string, unknown>; s.closed(rawAction,["id","label","binding"],["input"]);
     let action: ActionDescriptor = {id:s.identifier(rawAction.id),label:s.nonblank(rawAction.label),binding:s.identifier(rawAction.binding)};
     if (action.id !== id || !Object.hasOwn(result.bindings,action.binding)) { s.reject("Descriptor identity/binding"); }

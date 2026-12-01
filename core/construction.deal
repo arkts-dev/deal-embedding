@@ -24,7 +24,6 @@ import * as revisions from "./source-revisions";
 import * as editing from "./editing";
 import * as inference from "./inference";
 import * as identity from "embedding/construction-identity";
-import * as tables from "std/table";
 
 export class Result { candidateId: string; attempts: number; diagnostics: string; runnable: boolean; }
 // A catalogue body that reverted to its default or was abandoned is disclosed on its need.
@@ -400,7 +399,7 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
     if (matches === 1 && !decisions.deadlineAccepted(need.id,answers)) { reasons[reasons.length] = need.id+": "+decisions.deadlineReason(need.id,answers); continue; }
     if (matches !== 1) { reasons[reasons.length] = need.id+": operation "+operation+" resolves to "+String(matches)+" frozen contract function(s)"; continue; }
     let args: Record<string, unknown> = {};
-    if (Object.hasOwn(need.spec,"arguments")) { let raw: Record<string, unknown> = need.spec.arguments as Record<string, unknown>; for (let key of tables.keys(raw)) { args[key] = s.identifier(raw[key]); } }
+    if (Object.hasOwn(need.spec,"arguments")) { let raw: Record<string, unknown> = need.spec.arguments as Record<string, unknown>; for (let key of Object.keys(raw)) { args[key] = s.identifier(raw[key]); } }
     result[need.id] = {module:module,function:operation,arguments:args};
   }
   return {bindings:result,reasons:reasons};

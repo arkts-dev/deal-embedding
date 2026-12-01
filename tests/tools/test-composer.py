@@ -77,7 +77,7 @@ else:
     # Java one, so an unnamed DEAL compile would die at 30 s as an unnamed stage timeout on a loaded host.
     compile_artifact(root,'composer-java',[*java_sources,cp,root/'tests/tools/host_check.py',pathlib.Path(shutil.which('javac')).resolve().parents[1]/'release'],[classes],
         ['bash','-euc','rm -rf "$1"; mkdir -p "$1"; shift; exec "$@"','compile',str(classes),'javac','--release','21','-cp',cp,'-d',str(classes),*map(str,java_sources)],timeout=lane_bounds.JAVA)
-    compile_artifact(root,'composer-deal',[source,stage/'ui',*stage.glob('*.d.deal'),stage/'deal.json',deal/'std',cp,pathlib.Path(shutil.which('java')).resolve().parents[1]/'release'],[stage/'js'],
+    compile_artifact(root,'composer-deal',[source,stage/'ui',*stage.glob('*.d.deal'),stage/'deal.json',cp,pathlib.Path(shutil.which('java')).resolve().parents[1]/'release'],[stage/'js'],
         ['bash','-euc','rm -rf "$1"; shift; exec "$@"','compile',str(stage/'js'),'java','-Ddeal.home='+str(deal),'-cp',cp,'deal.Main','compile',str(source/'checks.deal'),'--backend','js','--output',str(stage/'js')],timeout=lane_bounds.DEAL)
     if args.prepare_only:
         print('composer preparation only; assertions and contracts snapshot NOT produced',flush=True)
@@ -149,7 +149,7 @@ def compile_pair(name,target='screen'):
     # The input set is the pair's own compile inputs plus every packaged section CompileComposer copies
     # (the pack, the frozen host declarations, the shipped projections) and the compiler classpath.
     compile_artifact(root,'composer-pair-'+name,
-        [directory,classes,pathlib.Path(cp),deal/'std',root/'ui',root/'api/graphics.d.deal',deal_ui/'ui',
+        [directory,classes,pathlib.Path(cp),root/'ui',root/'api/graphics.d.deal',deal_ui/'ui',
          root/'build/embedding-consumer/assets',root/'build/embedding-library/classes',
          root/'build/embedding-library/generated',pathlib.Path(shutil.which('javac')).resolve().parents[1]/'release'],
         [directory.parent/'composed-executable'],

@@ -23,7 +23,7 @@ run(['javac', '--release', '21', '-cp', str(compiler), '-d', str(classes),
 source = stage / 'src'
 run(['java', '-cp', str(classes) + ':' + str(compiler), 'FragmentSemanticsTest', str(source)], check=True)
 (stage / 'deal.json').write_text(json.dumps({'languageVersion': '1.6', 'backend': 'js', 'moduleRoots': ['src']}))
-for case, expected in [('templates', 'value 4  `:outer inner 3 😀:'),
+for case, expected in [('current', '15:5:3'), ('templates', 'value 4  `:outer inner 3 😀:'),
                        ('updates', '😀 1:1:3:3:1:10:2:11:24:9:value 4'),
                        ('inferred', '3:1:3:row:2:true'),
                        # An array of functions keeps its grouping in both printers, so the element type is

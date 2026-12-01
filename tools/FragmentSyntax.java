@@ -92,13 +92,18 @@ public final class FragmentSyntax {
             case ImportDeclaration i->"import * as "+name(i.alias())+" from "+quote(i.modulePath())+";\n";
             case ClassDeclaration c->"class "+name(c.name())+" {\n"+c.fields().stream().map(f->(f.readonly()?"readonly ":"")+name(f.name())+(f.optional()?"?":"")+": "+type(f.type())+";\n").collect(Collectors.joining())+"}\n";
             case Block b->block(b);
-            case VariableDeclaration v->(v.isConst()?"const ":"let ")+name(v.name())+v.typeAnnotation().map(t->":"+type(t)).orElse("")+"="+expression(v.initializer())+";\n";
+            case VariableDeclaration v->(v.isConst()?"const ":"let ")+name(v.name())+v.typeAnnotation().map(t->":"+type(t)).orElse("")+(v.initializer()==null?"":"="+expression(v.initializer()))+";\n";
             case ReturnStatement r->"return"+r.expr().map(e->" "+expression(e)).orElse("")+";\n";
             case ExpressionStatement e->e.expr() instanceof CallExpr c && c.callee() instanceof IdentifierExpr i && statements.containsKey(i.name())
                 ?statements.get(i.name()).stream().map(s->new Printer(Map.of(),Map.of(),statementSources.get(i.name())).statement(s)).collect(Collectors.joining()):expression(e.expr())+";\n";
             case IfStatement i->"if ("+expression(i.condition())+")"+block(i.thenBlock())+i.elseBranch().map(e->"else "+switch(e){case Either.Left<IfStatement,Block> l->statement(l.value());case Either.Right<IfStatement,Block> r->block(r.value());}).orElse("");
             case WhileStatement w->"while ("+expression(w.condition())+")"+block(w.body());
-            case ForOfStatement f->"for (let "+name(f.varName())+" of "+expression(f.iterable())+")"+block(f.body());
+            case ForStatement f->{
+                String initial=f.initializer()==null?"":statement(f.initializer()).strip();
+                if(initial.endsWith(";"))initial=initial.substring(0,initial.length()-1);
+                yield "for ("+initial+";"+(f.condition()==null?"":expression(f.condition()))+";"+(f.update()==null?"":expression(f.update()))+")"+block(f.body());
+            }
+            case ForOfStatement f->"for ("+(f.isConst()?"const ":"let ")+name(f.varName())+" of "+expression(f.iterable())+")"+block(f.body());
             case TryStatement t->"try "+block(t.tryBlock())+"catch ("+name(t.catchVar())+")"+block(t.catchBlock());
             case ThrowStatement t->"throw "+expression(t.expr())+";\n";
             case BreakStatement b->"break;\n";
@@ -145,19 +150,9 @@ public final class FragmentSyntax {
     }
     /** Preserve parsed assignment/update spelling and target evaluation, without lowering it. */
     static String assignment(AssignmentExpr node, String target, java.util.function.Supplier<String> value, String source) {
-        if(source.isEmpty())throw new IllegalArgumentException("Assignment printing requires originating source");
-        // Compiler spans are half-open UTF-16 offsets, as are Java substring indices.
-        int start=node.span().startScalarOffset();
-        int targetStart=node.target().span().startScalarOffset();
-        int targetEnd=node.target().span().endScalarOffset();
-        int end=node.span().endScalarOffset();
-        var before=new Lexer(source.substring(start,targetStart),"assignment.deal").tokenize().tokens().stream().filter(t->t.type()!=TokenType.EOF).toList();
-        var after=new Lexer(source.substring(targetEnd,end),"assignment.deal").tokenize().tokens().stream().filter(t->t.type()!=TokenType.EOF).toList();
-        var prefix=before.stream().map(t->t.lexeme()).filter(t->t.equals("++") || t.equals("--")).findFirst();
-        if(prefix.isPresent())return "("+prefix.get()+target+")";
-        String operator=after.stream().map(t->t.lexeme()).filter(t->Set.of("=","+=","-=","*=","/=","%=","**=","++","--").contains(t)).findFirst().orElseThrow(()->new IllegalArgumentException("Missing assignment operator"));
-        if(operator.equals("++") || operator.equals("--"))return "("+target+operator+")";
-        return "("+target+" "+operator+" "+value.get()+")";
+        var operator=node.operator();
+        if(operator.update())return "("+(operator.postfix()?target+operator.text():operator.text()+target)+")";
+        return "("+target+" "+operator.text()+" "+value.get()+")";
     }
     private static String quote(String source){return "\""+deal.codegen.jvm.JvmJson.escapeString(source)+"\"";}
 }

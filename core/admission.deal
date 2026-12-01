@@ -1,7 +1,6 @@
 import * as screens from "./screen";
 import * as decoded from "./decoded";
 import * as syntax from "embedding/fragment-syntax";
-import * as tables from "std/table";
 import * as s from "./construction-schema";
 
 // One admission policy for emitted source: the permitted import surface and effect-only private
@@ -19,7 +18,7 @@ function refused(code: string, message: string): Verdict { return {code:code,mes
 // contract surface. The Session facts module carries facts only: the emitted admission that consumes
 // them, not the model, decides with them.
 function permitted(providers: string[]): string[] {
-  let result: string[] = ["std/math","std/string","std/table","std/time","embedding/graphics","embedding/day","embedding/probe","embedding/session","host/storage"];
+  let result: string[] = ["embedding/graphics","embedding/day","embedding/probe","embedding/session","host/storage"];
   for (let module of providers) { if (!s.contains(result,module)) { result[result.length] = module; } }
   return result;
 }
@@ -107,11 +106,11 @@ function enters(facts: Record<string, unknown>, name: string, users: string[]): 
 export function stores(facts: Record<string, unknown>, effects: string[], updates: string[], aliases: string[]): Verdict {
   if (aliases.length === 0) { return accepted(); }
   let users: string[] = [];
-  for (let name of tables.keys(facts)) { if (storeUse(facts[name] as Record<string, unknown>,aliases) !== "") { users[users.length] = name; } }
+  for (let name of Object.keys(facts)) { if (storeUse(facts[name] as Record<string, unknown>,aliases) !== "") { users[users.length] = name; } }
   if (users.length === 0) { return accepted(); }
   let byEffect: string[] = reached(facts,effects);
   let byReducer: string[] = reached(facts,updates);
-  for (let name of tables.keys(facts)) {
+  for (let name of Object.keys(facts)) {
     let fact: Record<string, unknown> = facts[name] as Record<string, unknown>;
     let use: string = storeUse(fact,aliases);
     if (use === "") { use = enters(facts,name,users); }

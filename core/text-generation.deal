@@ -44,7 +44,7 @@ import * as literals from "./source-literals";
 // the consent moved. No bound crosses into another Experience.
 //
 // Both windows are measured on the host's millisecond wall reading, never on the truncated whole-second
-// reading of std/time: the reuse window is 3000 ms wide to the millisecond and the rolling window is
+// reading of Date.now(): the reuse window is 3000 ms wide to the millisecond and the rolling window is
 // 60 000 ms wide to the millisecond, exactly as core/execution.deal's admitText decides them. The
 // Session binding publishes that reading into one composition-scope runtime field (`textNow`) before
 // every dispatched action and before every delivered completion, so the press's admission and the

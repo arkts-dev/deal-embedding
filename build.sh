@@ -152,11 +152,10 @@ package_aar() {
     cp -r "$ROOT/ui" "$OUTPUT_DIR/aar/assets/"
     cp "$DEAL_UI_ROOT/runtime-js/session.js" "$OUTPUT_DIR/aar/assets/embedding/bindings/dealui-session.js"
     cp "$DEAL_UI_ROOT/runtime-js/checkpoint.js" "$OUTPUT_DIR/aar/assets/embedding/bindings/checkpoint.js"
-    mkdir -p "$OUTPUT_DIR/aar/assets/distribution/deal" "$OUTPUT_DIR/aar/assets/distribution/std" "$OUTPUT_DIR/aar/assets/protocol"
+    mkdir -p "$OUTPUT_DIR/aar/assets/distribution/deal" "$OUTPUT_DIR/aar/assets/protocol"
     cp -r "$DEAL_UI_ROOT/ui" "$OUTPUT_DIR/aar/assets/distribution/"
     cp "$ROOT/api/"*.d.deal "$OUTPUT_DIR/aar/assets/protocol/"
     cp "$DEAL_ROOT/deal/runtime.js" "$OUTPUT_DIR/aar/assets/distribution/deal/"
-    cp "$DEAL_ROOT/std/"*.d.deal "$DEAL_ROOT/std/"*.js "$OUTPUT_DIR/aar/assets/distribution/std/"
     cp "$ROOT/android/AndroidManifest.xml" "$OUTPUT_DIR/aar/"
     mkdir -p "$OUTPUT_DIR/aar/META-INF/com/android/build/gradle"
     printf 'aarFormatVersion=1.0\naarMetadataVersion=1.0\nminCompileSdk=37\n' > "$OUTPUT_DIR/aar/META-INF/com/android/build/gradle/aar-metadata.properties"
@@ -172,16 +171,16 @@ OUTPUTS=("$OUTPUT_DIR/mechanism-classes"); stage mechanisms
 IFS=: read -ra RUNTIME_INPUTS <<< "$RUNTIME_CP"
 INPUTS=("$OUTPUT_DIR/java-classes" "$OUTPUT_DIR/mechanism-classes" "$OUTPUT_DIR/generated/PackProjections.kt" "$ROOT/android/src" "$ROOT/tools/CapabilityApi.java" "$ROOT/api/embedding.d.deal" "$ROOT/tools/theme-build.py" "$ROOT/ui/theme.json" "$ANDROID_JAR" "${RUNTIME_INPUTS[@]}" "$KOTLIN_HOME/bin/kotlinc" "$KOTLIN_HOME/lib")
 OUTPUTS=("$OUTPUT_DIR/kotlin-classes" "$OUTPUT_DIR/native-tools/CapabilityApi.kt" "$OUTPUT_DIR/native-tools/PackTheme.kt"); stage kotlin
-INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/core" "$ROOT/tools/GenerationGuidance.java" "$ROOT/docs/spec-v0.8.md" "$DEAL_ROOT/docs/spec-v1.6.md" "$ROOT/ui" "$DEAL_ROOT/std" "$DEAL_ROOT/skills/write-deal/references" "$DEAL_UI_ROOT/ui")
+INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/core" "$ROOT/tools/GenerationGuidance.java" "$ROOT/docs/spec-v0.8.md" "$DEAL_ROOT/docs/spec-v1.6.md" "$ROOT/ui" "$DEAL_UI_ROOT/ui")
 OUTPUTS=("$OUTPUT_DIR/generation" "$OUTPUT_DIR/bundles/generation"); stage generation
 INPUTS=("$OUTPUT_DIR/java-classes" "$OUTPUT_DIR/generation"); OUTPUTS=("$OUTPUT_DIR/bundles/discovery"); stage discovery
 for name in assistance_policy logging; do
-    file=${name//_/-}; INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/core/$file.deal" "$DEAL_ROOT/std")
+    file=${name//_/-}; INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/core/$file.deal")
     OUTPUTS=("$OUTPUT_DIR/bundles/$file"); stage "$name"
 done
-INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/tools/protocol-build.py" "$ROOT/tools/controller-mechanisms.d.deal" "$ROOT/api" "$ROOT/core/host" "$ROOT/core/controller.deal" "$ROOT/tools/application-consumer.deal" "$ROOT/tools/protocol-consumer.deal" "$DEAL_UI_ROOT/ui" "$DEAL_ROOT/std")
+INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/tools/protocol-build.py" "$ROOT/tools/controller-mechanisms.d.deal" "$ROOT/api" "$ROOT/core/host" "$ROOT/core/controller.deal" "$ROOT/tools/application-consumer.deal" "$ROOT/tools/protocol-consumer.deal" "$DEAL_UI_ROOT/ui")
 OUTPUTS=("$OUTPUT_DIR/protocol-build/aar/assets"); stage protocol
-INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/tools/AssistanceUi.java" "$ROOT/ui/assistance" "$ROOT/core/assistance.deal" "$ROOT/ui/platform.dealui-pack" "$ROOT/api/graphics.d.deal" "$DEAL_UI_ROOT/ui" "$DEAL_ROOT/std")
+INPUTS=("$OUTPUT_DIR/java-classes" "$ROOT/tools/AssistanceUi.java" "$ROOT/ui/assistance" "$ROOT/core/assistance.deal" "$ROOT/ui/platform.dealui-pack" "$ROOT/api/graphics.d.deal" "$DEAL_UI_ROOT/ui")
 OUTPUTS=("$OUTPUT_DIR/bundles/assistance"); stage assistance
 if [[ ${DEAL_BUILD_PLAN:-0} != 1 && ( -z ${DEAL_BUILD_STAGE:-} || ${DEAL_BUILD_STAGE:-} == kotlin || ${DEAL_BUILD_STAGE:-} == package_aar ) ]]; then
     # Conformance is an assertion, not a cached stage, so its bound must be wide enough that a slower
@@ -191,5 +190,5 @@ if [[ ${DEAL_BUILD_PLAN:-0} != 1 && ( -z ${DEAL_BUILD_STAGE:-} || ${DEAL_BUILD_S
     # one-stage preparation), because this assertion runs in the same command tree as `kotlin`/`package_aar`.
     timeout --kill-after=2s 25s java -cp "$OUTPUT_DIR/java-classes:$OUTPUT_DIR/mechanism-classes:$OUTPUT_DIR/kotlin-classes:$KOTLIN_HOME/lib/kotlin-stdlib.jar" dev.deal.embedding.RendererConformance "$ROOT/ui/platform.dealui-pack"
 fi
-INPUTS=("$OUTPUT_DIR/java-classes" "$OUTPUT_DIR/mechanism-classes" "$OUTPUT_DIR/kotlin-classes" "$OUTPUT_DIR/bundles" "$OUTPUT_DIR/projections" "$OUTPUT_DIR/protocol-build/aar/assets" "$ROOT/android/assets" "$ROOT/android/AndroidManifest.xml" "$ROOT/ui" "$ROOT/api" "$ROOT/core/host" "$ROOT/tools/GenerationBindings.java" "$DEAL_UI_ROOT/runtime-js" "$DEAL_UI_ROOT/ui" "$DEAL_ROOT/std" "$DEAL_ROOT/deal/runtime.js")
+INPUTS=("$OUTPUT_DIR/java-classes" "$OUTPUT_DIR/mechanism-classes" "$OUTPUT_DIR/kotlin-classes" "$OUTPUT_DIR/bundles" "$OUTPUT_DIR/projections" "$OUTPUT_DIR/protocol-build/aar/assets" "$ROOT/android/assets" "$ROOT/android/AndroidManifest.xml" "$ROOT/ui" "$ROOT/api" "$ROOT/core/host" "$ROOT/tools/GenerationBindings.java" "$DEAL_UI_ROOT/runtime-js" "$DEAL_UI_ROOT/ui" "$DEAL_ROOT/deal/runtime.js")
 OUTPUTS=("$OUTPUT_DIR/deal-embedding.aar" "$OUTPUT_DIR/classes" "$OUTPUT_DIR/aar" "$OUTPUT_DIR/generated/CapabilityApi.kt" "$OUTPUT_DIR/generated/PackTheme.kt"); stage package_aar

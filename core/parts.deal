@@ -8,7 +8,6 @@ import * as composer from "./composer";
 import * as formula from "./formula";
 import * as s from "./construction-schema";
 import * as literals from "./source-literals";
-import * as tables from "std/table";
 import * as scalar from "./scalar-read";
 import * as textgen from "./text-generation";
 import * as disclosure from "./disclosure";
@@ -314,7 +313,7 @@ export function defineWithProviders(plan: plans.Plan, providerOperands: formula.
           let example: Record<string, unknown> = need.spec.example as Record<string, unknown>; let examples: Record<string, unknown> = example.inputs as Record<string, unknown>;
           let testOperands: formula.Operand[] = [];
           for (let operand of issued) { if (Object.hasOwn(examples,operand.id)) { testOperands[testOperands.length] = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency,value:s.finite(examples[operand.id])}; } }
-          for (let key of tables.keys(examples)) { let known: boolean = false; for (let operand of issued) { if (operand.id === key) { known = true; } } if (!known) { s.reject("Unissued example operand: "+key); } }
+          for (let key of Object.keys(examples)) { let known: boolean = false; for (let operand of issued) { if (operand.id === key) { known = true; } } if (!known) { s.reject("Unissued example operand: "+key); } }
           let tested: formula.Expression = exampleExpression(s.text(need.spec.formula),testOperands); let expected: number = s.finite(example.result);
           if (booleanValue) {
             // A boolean example is judged exactly: the encoded 0 is false and 1 is true.
@@ -508,7 +507,6 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
   // already refused keeps that located reason here too.
   let unavailable: string[] = [];
   for (let known of definitions.unavailable) { unavailable[unavailable.length] = known.need+": "+known.reason; }
-  declarations = declarations+"import * as entriesClock from \"std/time\";";
   helpers = helpers+"export function decimalDraft(text: string): boolean { let digits: number = 0; let dot: boolean = false; let index: number = 0; for (let ch of text) { if ((ch === \"+\" || ch === \"-\") && index === 0) {} else if (ch === \".\" && !dot) {dot = true;} else if ((ch >= \"0\" && ch <= \"9\")) {digits = digits+1;} else {return false;} index = index+1; } return digits > 0; } export function parseDraft(text: string): number { let negative: boolean = false; let whole: number = 0; let fraction: number = 0; let scale: number = 1; let places: number = 0; let dot: boolean = false; for (let ch of text) { if (ch === \"-\") {negative = true;} else if (ch === \".\") {dot = true;} else if (ch !== \"+\") { let digit: number = 0; for (let n of [0,1,2,3,4,5,6,7,8,9]) { if (String(n) === ch) {digit = n;} } if (dot) { if (fraction === 0 && digit === 0) { scale = scale*10; } else if (places < 17) { fraction = fraction*10+digit; scale = scale*10; places = places+1; } } else { whole = whole*10+digit; } } } let scaled: number = whole*scale; let value: number = whole+fraction/scale; if (Number.isFinite(scaled)) { value = (scaled+fraction)/scale; } if(negative) {return -value;} return value; }";
   for (let input of plan.inputs) {
     if (!handled(input.kind)) { continue; }
@@ -1026,7 +1024,7 @@ export function entriesPart(need: plans.Need): EntriesPart {
   // One tap is one record: the timestamp is captured once by the add action, the key is the next
   // issued counter, `values` is the closed record of every declared field, the matching prepared row is
   // appended, and only text-kind drafts are cleared. The record carries no display text and no index.
-  helpersText = helpersText+"export function add_"+id+"(state: AppState, action: Add_"+id+"): AppState { if (!("+allValid+")) { return {notice_"+id+": \"Enter a valid value in every field before adding\"}; } let nextKey: number = state.nextKey_"+id+"; "+valuesConstruct+" let record: "+recordClass+" = {key: \"k\"+String(nextKey), timestamp: entriesClock.nowMillis(), values: values}; let records: "+recordClass+"[] = []; for (let row of state.records_"+id+") { records[records.length] = row; } records[records.length] = record; let rows: "+rowClass+"[] = []; for (let row of state.rows_"+id+") { rows[rows.length] = row; } rows[rows.length] = rowOf_"+id+"(record); return {records_"+id+": records, rows_"+id+": rows, nextKey_"+id+": nextKey+1, removed_"+id+": null, notice_"+id+": \"\""+(clearedText === "" ? "" : ", "+clearedText)+"}; } ";
+  helpersText = helpersText+"export function add_"+id+"(state: AppState, action: Add_"+id+"): AppState { if (!("+allValid+")) { return {notice_"+id+": \"Enter a valid value in every field before adding\"}; } let nextKey: number = state.nextKey_"+id+"; "+valuesConstruct+" let record: "+recordClass+" = {key: \"k\"+String(nextKey), timestamp: Date.now(), values: values}; let records: "+recordClass+"[] = []; for (let row of state.records_"+id+") { records[records.length] = row; } records[records.length] = record; let rows: "+rowClass+"[] = []; for (let row of state.rows_"+id+") { rows[rows.length] = row; } rows[rows.length] = rowOf_"+id+"(record); return {records_"+id+": records, rows_"+id+": rows, nextKey_"+id+": nextKey+1, removed_"+id+": null, notice_"+id+": \"\""+(clearedText === "" ? "" : ", "+clearedText)+"}; } ";
   // Removal is addressed by the record key and consumes the pack's numeric row payload. Both the stable
   // key and the exact numeric identity issued with it are validated against the current record mapping
   // before anything is removed: finite alone is insufficient, so a stale or tampered payload rejects

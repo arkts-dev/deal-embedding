@@ -63,7 +63,7 @@ def compile_fixture(root, stage, deal, java_sources, *, deal_timeout=DEAL_FIXTUR
              'compile', str(output), *map(str, command)], timeout=seconds)
     cached('fixture-java', [*java_sources, library], classes,
            ['javac', '--release', '21', '-proc:none', '-cp', library, '-d', classes, *java_sources])
-    cached('fixture-deal', [stage/'src', stage/'ui', *stage.glob('*.d.deal'), stage/'deal.json', deal/'std', library], stage/'js',
+    cached('fixture-deal', [stage/'src', stage/'ui', *stage.glob('*.d.deal'), stage/'deal.json', library], stage/'js',
            ['java', '-Ddeal.home='+str(deal), '-cp', library, 'deal.Main', 'compile', stage/'src/checks.deal',
             '--backend', 'js', '--output', stage/'js'], deal_timeout)
 

@@ -22,11 +22,15 @@ public final class GenerationGuidance {
                 +between(specification,"### Constructive calculations\n","## Custom writing and recovery\n")
                 +between(specification,"TextField feedback never replaces","## Source, checking and observation\n")
                 +between(specification,"### Source edits\n","### Structural editing\n"))
-            +function("language",Files.readString(deal.resolve("skills/write-deal/references/language.md"))
-                +"\nAUTHORITATIVE TYPE REFINEMENT AND LITERAL RULES\n"
-                +between(languageSpecification,"### Narrowing and checked assertions\n","### Type compatibility\n")
-                +between(languageSpecification,"### Inference rules\n","### Redeclaration\n")
-                +between(languageSpecification,"### Array literals\n","### Indexing\n"))
+            +function("language",between(languageSpecification,"### String escapes and Unicode\n","### Numbers\n")
+                +between(languageSpecification,"### Semicolon rules\n","## Type system\n")
+                +between(languageSpecification,"### Narrowing and checked assertions\n","### Equality and comparison operand rules\n")
+                +between(languageSpecification,"## Classes\n","## Functions\n")
+                +between(languageSpecification,"## Functions\n","## Records\n")
+                +between(languageSpecification,"## Records\n","## Arrays\n")
+                +between(languageSpecification,"## Arrays\n","## Async/Await\n")
+                +between(languageSpecification,"## Async/Await\n","## Modules, declarations, standard library, and host ABI\n")
+                +between(languageSpecification,"### Standard library builtins\n","### Host APIs\n"))
             +function("pack",Files.readString(root.resolve("ui/platform.dealui-pack"))));
     }
     /** Exact stage-relevant passages, never a competing schema/policy summary.

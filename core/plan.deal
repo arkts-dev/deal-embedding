@@ -1,4 +1,3 @@
-import * as tables from "std/table";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as disclosure from "./disclosure";
@@ -50,14 +49,14 @@ function record(value: unknown, owner: string): Record<string, unknown> {
 // optional array defaults to empty, and a default never replaces an invalid value. The plan-level
 // closed check runs in decode before any element is inspected.
 function requiredRequirement(value: Record<string, unknown>, position: number): void {
-  let id: string = ""; if (typeof value.id === "string") { id = value.id as string; }
+  let id: string = ""; if (typeof value.id === "string") { id = value.id; }
   let owner: string = "requirement "+id; if (id === "") { owner = "plan requirement #"+String(position); }
   closedAt(value,["id","text","sources","needs"],[],owner);
 }
 // A human question declares its options without an omission default: an absent list is the named
 // missing field of that question, never an empty choice set.
 function requiredQuestion(value: Record<string, unknown>, position: number): void {
-  let id: string = ""; if (typeof value.id === "string") { id = value.id as string; }
+  let id: string = ""; if (typeof value.id === "string") { id = value.id; }
   let owner: string = "question "+id+": "; if (id === "") { owner = "plan question #"+String(position)+": "; }
   if (!Object.hasOwn(value,"options")) { s.reject(owner+"Missing field: options"); }
   let typed: boolean = false;
@@ -68,7 +67,7 @@ function requiredQuestion(value: Record<string, unknown>, position: number): voi
 // omission default, so their absence is the named missing field rather than an empty list. Only the
 // optional seed list and the other declared optional fields keep their absence defaults.
 function requiredNeed(value: Record<string, unknown>, position: number): void {
-  let id: string = ""; if (typeof value.id === "string") { id = value.id as string; }
+  let id: string = ""; if (typeof value.id === "string") { id = value.id; }
   let owner: string = "need "+id+": "; if (id === "") { owner = "plan need #"+String(position)+": "; }
   if (!Object.hasOwn(value,"reads")) { s.reject(owner+"Missing field: reads"); }
   // A declared required array is an array of its element type: a present but null or wrongly typed
@@ -76,7 +75,7 @@ function requiredNeed(value: Record<string, unknown>, position: number): void {
   let readsTyped: boolean = false;
   try { decoded.strings(value.reads); readsTyped = true; } catch (unknownError) { readsTyped = false; }
   if (!readsTyped) { s.reject(owner+"reads must be an array of source identifiers"); }
-  if (typeof value.type === "string" && (value.type as string) === "entries") {
+  if (typeof value.type === "string" && value.type === "entries") {
     let spec: unknown = value.spec; if (typeof spec !== "object" || spec === null) { s.reject(owner+"spec: expected a record"); }
     let declared: Record<string, unknown> = spec as Record<string, unknown>;
     if (!Object.hasOwn(declared,"fields")) { s.reject(owner+"Missing field: fields"); }
@@ -104,7 +103,7 @@ function rows(value: unknown, owner: string): Record<string, unknown>[] {
 // same closedness, but only this check can name the input, need or constant the planner can correct.
 function closedAt(value: Record<string, unknown>, required: string[], optional: string[], owner: string): void {
   for (let key of required) { if (!Object.hasOwn(value,key)) { s.reject(owner+": Missing field: "+key); } }
-  for (let key of tables.keys(value)) { if (!s.contains(required,key) && !s.contains(optional,key)) { s.reject(owner+": Unknown field: "+key); } }
+  for (let key of Object.keys(value)) { if (!s.contains(required,key) && !s.contains(optional,key)) { s.reject(owner+": Unknown field: "+key); } }
 }
 function optionalText(value: unknown, present: boolean, owner: string): string { if (!present) { return ""; } return text(value,owner); }
 // A declared name is reported against the field that carries it, so a missing, blank or wrongly typed
@@ -114,7 +113,7 @@ function namedText(value: unknown, owner: string): string {
   catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } s.reject(owner+": "+error.message); }
   return "";
 }
-function entryFieldId(field: Record<string, unknown>): string { if (typeof field.id === "string") { return field.id as string; } return ""; }
+function entryFieldId(field: Record<string, unknown>): string { if (typeof field.id === "string") { return field.id; } return ""; }
 // A nested record's owner names the identity it carries when that identity is a declared spelling, so a
 // missing or wrongly typed identity is reported against the record that holds it.
 function nestedOwner(owner: string, value: Record<string, unknown>): string { let id: string = entryFieldId(value); if (id === "") { return owner; } return owner+" "+id; }
@@ -214,7 +213,7 @@ function need(raw: WireNeed): Need {
     let expected: number = number(example.result,owner+".example.result");
     // A yes_no example judges exactly: the encoded 0 is false and 1 is true. Every other format is numeric.
     if (format === "yes_no" && expected !== 0 && expected !== 1) { s.reject(owner+": yes_no example result must be 0 or 1"); }
-    let operands: Record<string, unknown> = record(example.inputs,owner+".example.inputs"); for (let key of tables.keys(operands)) { namedIdentifier(key,owner+".example.inputs"); number(operands[key],owner+".example."+key); }
+    let operands: Record<string, unknown> = record(example.inputs,owner+".example.inputs"); for (let key of Object.keys(operands)) { namedIdentifier(key,owner+".example.inputs"); number(operands[key],owner+".example."+key); }
   } else if (kind === "live") { closedAt(spec,["label","measure","unit","query"],[],owner); namedText(spec.label,owner+".label"); measure(spec.measure,owner); text(spec.unit,owner+".unit"); namedText(spec.query,owner+".query"); }
   else if (kind === "countdown") { closedAt(spec,["label","length"],[],owner); namedText(spec.label,owner+".label"); namedIdentifier(spec.length,owner+".length"); }
   else if (kind === "stopwatch") { closedAt(spec,["label"],[],owner); namedText(spec.label,owner+".label"); }
@@ -225,7 +224,7 @@ function need(raw: WireNeed): Need {
     // An `other` action stays open for custom writing, so its `at` is a written declaration rather
     // than an issued identifier: it is checked as text and never resolved as a trigger target.
     if (on === "other" && Object.hasOwn(spec,"at")) { text(spec.at,owner+".at"); }
-    if (Object.hasOwn(spec,"arguments")) { let bindings: Record<string, unknown> = record(spec.arguments,owner+".arguments"); for (let key of tables.keys(bindings)) { namedIdentifier(key,owner+".arguments"); namedIdentifier(bindings[key],owner+".arguments."+key); } }
+    if (Object.hasOwn(spec,"arguments")) { let bindings: Record<string, unknown> = record(spec.arguments,owner+".arguments"); for (let key of Object.keys(bindings)) { namedIdentifier(key,owner+".arguments"); namedIdentifier(bindings[key],owner+".arguments."+key); } }
   } else if (kind === "entries") {
     closedAt(spec,["label","fields"],["seeds"],owner); namedText(spec.label,owner+".label"); let fields: Record<string, unknown>[] = rows(spec.fields,owner+".fields"); if (fields.length > 4) { s.reject(owner+": too many entry fields"); }
     let ids: string[] = [];
@@ -457,7 +456,7 @@ export function decode(raw: string, factIds: string[], issuedSourceIds: string[]
   for (let entry of result.needs) {
     if (entry.type !== "action" || !Object.hasOwn(entry.spec,"arguments")) { continue; }
     let argumentsByName: Record<string, unknown> = record(entry.spec.arguments,"need "+entry.id+".arguments");
-    for (let key of tables.keys(argumentsByName)) {
+    for (let key of Object.keys(argumentsByName)) {
       let target: string = s.identifier(argumentsByName[key]);
       if (!s.contains(sourceIds,target)) { s.reject("need "+entry.id+".arguments."+key+": unissued source "+target); }
     }
@@ -491,7 +490,7 @@ export function decode(raw: string, factIds: string[], issuedSourceIds: string[]
     let example: Record<string, unknown> = record(entry.spec.example,"need "+entry.id+".example");
     if (!Object.hasOwn(example,"inputs")) { continue; }
     let operands: Record<string, unknown> = record(example.inputs,"need "+entry.id+".example.inputs");
-    for (let key of tables.keys(operands)) { if (!s.contains(valueIds,key)) { s.reject("need "+entry.id+".example."+key+": unissued example operand"); } }
+    for (let key of Object.keys(operands)) { if (!s.contains(valueIds,key)) { s.reject("need "+entry.id+".example."+key+": unissued example operand"); } }
   }
   return result;
 }

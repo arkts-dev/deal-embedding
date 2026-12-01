@@ -18,10 +18,7 @@ import * as disclosure from "./disclosure";
 import * as eventTriggers from "./events";
 import * as checking from "./isolated-check";
 import * as embedding from "embedding";
-import * as strings from "std/string";
-
-// The accepted composition binds every migrated spec component the items name: a numeric field,
-// a guarded numeric text, a boolean toggle, a value-carrying button and an authored text.
+// The accepted composition binds numeric, boolean and authored-text controls.
 function panelView(): string { return "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Text(text: \"Authored text 😀\") ui.NumberField(label: \"Value\", value: state.value, minimum: 0, maximum: 999, step: 1, onChange: action app.Change {value: payload}) When(state.double_ready) { ui.NumberText(value: state.double_display) } ui.Toggle(label: \"Flag\", checked: state.flag, onChange: action app.Switch {value: payload}) ui.Button(text: \"Load\", value: state.value, onClick: action app.Load {sequence: payload}) ui.Button(text: \"Link\", value: state.value, onClick: action app.Link {value: payload}) } }"; }
 function fragment(id: string, initial: string): screens.Instance {
   let fields: screens.Field[] = [
@@ -55,11 +52,11 @@ export async function rejects(): Promise<null> {
   calculation.value = "Array.isArray(state.value) ? 0 : state.value * 2";
   let inspected: composer.Result = await composer.assemble(composition([instance]),[calculation]);
   insist(inspected.source.deal.includes("Array.isArray"),"Pure array inspection was not emitted");
-  calculation.value = "clock.nowMillis()"; instance.fragment.declarations = instance.fragment.declarations+" import * as clock from \"std/time\";";
+  calculation.value = "Date.now()";
   rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Clock admitted in recompute");
-  calculation.value = "Array.isArray(clock.nowMillis()) ? 1 : 0";
+  calculation.value = "Array.isArray(Date.now()) ? 1 : 0";
   rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Array inspection hid an effectful argument");
-  instance.fragment.helpers = instance.fragment.helpers+" export function indirect(candidate: AppState): number { return clock.nowMillis() + candidate.value; }"; calculation.value = "indirect(state)";
+  instance.fragment.helpers = instance.fragment.helpers+" export function indirect(candidate: AppState): number { return Date.now() + candidate.value; }"; calculation.value = "indirect(state)";
   rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Transitive clock read admitted");
   calculation.value = "state.value * 2";
   // A call reads the value it is invoked on, and a local that borrows the state parameter names the state
@@ -69,12 +66,12 @@ export async function rejects(): Promise<null> {
   instance.fragment.helpers = instance.fragment.helpers+" export function aliasRead(state: AppState): number { let own = state; return own.steps.length; }";
   let reading: composer.Computation = {instance:"calculation",field:"double",value:"state.steps.slice().length",ready:"true",reason:"\"Unavailable\"",dependencies:[]};
   let located: string = "";
-  rejected = false; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && strings.contains(located,"Undeclared computation read: state.steps"),"A method receiver read escaped the declared dependencies: "+located);
+  rejected = false; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && (located).includes("Undeclared computation read: state.steps"),"A method receiver read escaped the declared dependencies: "+located);
   reading.dependencies = ["f_calculation_steps"];
   let declared: composer.Result = await composer.assemble(composition([instance]),[reading]);
   insist(declared.source.deal.includes("export function recompute(candidate: AppState): AppState"),"The declared receiver read emitted no recomputation");
   reading.value = "aliasRead(state)"; reading.dependencies = [];
-  rejected = false; located = ""; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && strings.contains(located,"Undeclared computation read: state.steps.length"),"A read through a state alias escaped the declared dependencies: "+located);
+  rejected = false; located = ""; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && (located).includes("Undeclared computation read: state.steps.length"),"A read through a state alias escaped the declared dependencies: "+located);
   reading.dependencies = ["f_calculation_steps"];
   declared = await composer.assemble(composition([instance]),[reading]);
   insist(declared.source.deal.includes("export function recompute(candidate: AppState): AppState"),"The declared alias read emitted no recomputation");
@@ -105,8 +102,8 @@ export async function construct(): Promise<string> {
   let calculations: composer.Computation[] = [{instance:"calculation",field:"double",value:"state.value * 2",ready:"state.value >= 0",reason:"\"Value must be nonnegative\"",dependencies:["f_calculation_value"]}];
   calculations[calculations.length] = {instance:instance.id,field:"triple",value:"(state.double as number) * 3",ready:"true",reason:"\"Upstream unavailable\"",dependencies:["f_calculation_double"]};
   let result: composer.Result = await composer.assemble(record,calculations);
-  insist(strings.contains(result.source.deal,"let state: AppState = {f_calculation_value: candidate.f_calculation_value"),"recompute must own a fresh shallow copy before changing derived values");
-  insist(strings.contains(result.source.deal,"state.f_calculation_double = value;") && !strings.contains(result.source.deal,"state = {"),"recompute expanded a full-state copy per derived branch");
+  insist((result.source.deal).includes("let state: AppState = {f_calculation_value: candidate.f_calculation_value"),"recompute must own a fresh shallow copy before changing derived values");
+  insist((result.source.deal).includes("state.f_calculation_double = value;") && !(result.source.deal).includes("state = {"),"recompute expanded a full-state copy per derived branch");
   return s.encode(result);
 }
 // The clock part issues a monotone countdown: an authoritative elapsed/running/completed trio, a
@@ -120,8 +117,8 @@ export async function clockPart(): Promise<string> {
   // monotone delta always counts and only a wall reading departing from it invalidates trust, so nobody
   // selects this clock against a bounded catch-up rule it does not have.
   let clockCriteria: string = definitions.alternatives[0].criteria;
-  insist(strings.contains(clockCriteria,"the admitted monotone delta always counts"),"the clock criteria omit the emitted advance rule: "+clockCriteria);
-  insist(!strings.contains(clockCriteria,"driver bound") && !strings.contains(clockCriteria,"advances by one interval"),"the clock criteria advertise a bounded catch-up the part does not implement: "+clockCriteria);
+  insist((clockCriteria).includes("the admitted monotone delta always counts"),"the clock criteria omit the emitted advance rule: "+clockCriteria);
+  insist(!(clockCriteria).includes("driver bound") && !(clockCriteria).includes("advances by one interval"),"the clock criteria advertise a bounded catch-up the part does not implement: "+clockCriteria);
   let registry: bindings.Registry = bindings.create([]);
   let choices: constructionSelection.Choice[] = [{need:"focus",alternative:"clock_focus",status:"selected",reason:""}];
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
@@ -129,8 +126,8 @@ export async function clockPart(): Promise<string> {
   let focusSlot: screens.Slot = {id:"focus",need:"focus",reads:["span"],writes:[],provider:false,allowedKinds:["clock"],valueType:"number",status:"filled",instance:"parts",reason:""};
   let result: composer.Result = await composer.assemble({screen:{title:"Focus",target:"screen",layout:{kind:"stack",positions:[]},slots:[focusSlot],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
   // The constant length converts to exactly 60000 checked milliseconds of this part's duration.
-  insist(strings.contains(result.source.deal,"let value: number = 60000.0;"),"Constant countdown duration was not converted to 60000 milliseconds");
-  insist(strings.contains(result.source.deal,"export class f_parts_Tick_focus") && strings.contains(result.source.deal,"export class f_parts_Ready_focus"),"Clock driver actions missing");
+  insist((result.source.deal).includes("let value: number = 60000.0;"),"Constant countdown duration was not converted to 60000 milliseconds");
+  insist((result.source.deal).includes("export class f_parts_Tick_focus") && (result.source.deal).includes("export class f_parts_Ready_focus"),"Clock driver actions missing");
   // The private driver identities are compiler metadata, including the qualified runtime fields it
   // reads and the host interval; generated source only carries the issued carriers.
   insist(result.metadata.clockDrivers.length === 1,"Clock driver metadata missing");
@@ -141,48 +138,48 @@ export async function clockPart(): Promise<string> {
   // A Session resume is a lifecycle event the private driver publishes: the issued carrier advances the
   // Session epoch and clears the sampling anchors while the authoritative run is retained.
   insist(issuedDriver.resume === "clock_resume","Clock driver resume identity is not issued: "+issuedDriver.resume);
-  insist(strings.contains(result.source.deal,"export class f_parts_ResumeClock") && strings.contains(result.source.deal,"export function f_parts_resumeClock"),"The issued clock resume carrier is missing");
-  insist(strings.contains(result.source.dealui,"id: \"clock_resume\""),"The clock resume carrier is not emitted");
+  insist((result.source.deal).includes("export class f_parts_ResumeClock") && (result.source.deal).includes("export function f_parts_resumeClock"),"The issued clock resume carrier is missing");
+  insist((result.source.dealui).includes("id: \"clock_resume\""),"The clock resume carrier is not emitted");
   // The Session-local clock epoch and its trust are issued runtime state the expiry driver reads; the
   // driver metadata names exactly those compiled fields.
   insist(result.metadata.sessionClock.epoch === "f_parts_clockEpoch" && result.metadata.sessionClock.trust === "f_parts_clockTrust","the Session clock identity is not issued metadata");
   insist(result.metadata.sessionClock.resume === "clock_resume" && issuedDriver.resume === result.metadata.sessionClock.resume,"the Session resume identity is not issued metadata");
   insist(issuedDriver.epoch === "f_parts_clockEpoch" && issuedDriver.trust === "f_parts_clockTrust","Clock driver does not name the Session clock epoch fields: "+issuedDriver.epoch+" "+issuedDriver.trust);
-  insist(strings.contains(result.source.deal,"f_parts_clockEpoch: number;") && strings.contains(result.source.deal,"f_parts_clockTrust: boolean;"),"the Session clock epoch is not emitted runtime state");
+  insist((result.source.deal).includes("f_parts_clockEpoch: number;") && (result.source.deal).includes("f_parts_clockTrust: boolean;"),"the Session clock epoch is not emitted runtime state");
   // Every admitted press compares its own paired reading exactly as the tick does; no press keeps a
   // monotone-only trust rule of its own.
-  insist(strings.contains(result.source.deal,"clockEpochNext") && strings.contains(result.source.deal,"clockTrustNext") && strings.contains(result.source.deal,"clockNoticeNow"),"the Session trust epoch has no paired comparison");
-  insist(!strings.contains(result.source.deal,"clockEpochPress") && !strings.contains(result.source.deal,"clockTrustPress"),"a press kept a monotone-only trust rule");
+  insist((result.source.deal).includes("clockEpochNext") && (result.source.deal).includes("clockTrustNext") && (result.source.deal).includes("clockNoticeNow"),"the Session trust epoch has no paired comparison");
+  insist(!(result.source.deal).includes("clockEpochPress") && !(result.source.deal).includes("clockTrustPress"),"a press kept a monotone-only trust rule");
   // Every press carrier carries the wall reading of its paired sample and the run baseline is that
   // reading instead of a cleared placeholder.
-  insist(strings.contains(result.source.dealui,"onTick: action app.f_parts_Start_focus {wall: payload}") && strings.contains(result.source.dealui,"onTick: action app.f_parts_Pause_focus {wall: payload}") && strings.contains(result.source.dealui,"onTick: action app.f_parts_Reset_focus {wall: payload}"),"a press carrier does not carry the wall reading of its paired sample");
+  insist((result.source.dealui).includes("onTick: action app.f_parts_Start_focus {wall: payload}") && (result.source.dealui).includes("onTick: action app.f_parts_Pause_focus {wall: payload}") && (result.source.dealui).includes("onTick: action app.f_parts_Reset_focus {wall: payload}"),"a press carrier does not carry the wall reading of its paired sample");
   // The admitted press keeps its own wall reading as the run baseline and compares it through the same
   // compiled expressions the tick uses instead of a monotone-only rule.
-  let startParts: string[] = strings.split(result.source.deal,"export function f_parts_start_focus");
+  let startParts: string[] = (result.source.deal).split("export function f_parts_start_focus");
   insist(startParts.length === 2,"the emitted pair carries no start reducer");
-  let startBody: string = strings.substring(startParts[1],0,9000);
-  insist(strings.contains(startBody,"let rawWall: number = action.wall;") && strings.contains(startBody,"f_parts_wall_focus: wall,") && strings.contains(startBody,"f_parts_clockNoticeNow(") && strings.contains(startBody,"f_parts_clockEpochNext("),"a press neither reads its paired wall sample nor compares it: "+startBody);
-  insist(strings.contains(result.source.deal,"export function f_parts_restore(state: AppState): AppState"),"The issued clock restore identity is not emitted");
-  for (let identity of [issuedDriver.sample,issuedDriver.tick,issuedDriver.start,issuedDriver.pause,issuedDriver.reset]) { insist(strings.contains(result.source.dealui,"id: \""+identity+"\""),"Issued driver identity is not emitted: "+identity); }
-  insist(strings.contains(result.source.deal,"export class f_parts_Start_focus") && strings.contains(result.source.deal,"export class f_parts_Pause_focus") && strings.contains(result.source.deal,"export class f_parts_Reset_focus"),"The issued clock controls are missing");
-  insist(strings.contains(result.source.dealui,"running: false, onTick") && !strings.contains(result.source.dealui,"running: true, onTick"),"A driver carrier must never run from a renderer event");
+  let startBody: string = (startParts[1]).substring(0,9000);
+  insist((startBody).includes("let rawWall: number = action.wall;") && (startBody).includes("f_parts_wall_focus: wall,") && (startBody).includes("f_parts_clockNoticeNow(") && (startBody).includes("f_parts_clockEpochNext("),"a press neither reads its paired wall sample nor compares it: "+startBody);
+  insist((result.source.deal).includes("export function f_parts_restore(state: AppState): AppState"),"The issued clock restore identity is not emitted");
+  for (let identity of [issuedDriver.sample,issuedDriver.tick,issuedDriver.start,issuedDriver.pause,issuedDriver.reset]) { insist((result.source.dealui).includes("id: \""+identity+"\""),"Issued driver identity is not emitted: "+identity); }
+  insist((result.source.deal).includes("export class f_parts_Start_focus") && (result.source.deal).includes("export class f_parts_Pause_focus") && (result.source.deal).includes("export class f_parts_Reset_focus"),"The issued clock controls are missing");
+  insist((result.source.dealui).includes("running: false, onTick") && !(result.source.dealui).includes("running: true, onTick"),"A driver carrier must never run from a renderer event");
   // Nothing fabricates a scheduled interval when a sample is missing.
-  insist(!strings.contains(result.source.deal,"clockTick") && strings.contains(result.source.deal,"clockPrepared"),"A missing sample must never become a scheduled interval");
-  insist(!strings.contains(result.source.dealui,"sample_focus >= 0"),"Start must not wait for a periodic tick");
+  insist(!(result.source.deal).includes("clockTick") && (result.source.deal).includes("clockPrepared"),"A missing sample must never become a scheduled interval");
+  insist(!(result.source.dealui).includes("sample_focus >= 0"),"Start must not wait for a periodic tick");
   // The cold-restore normalization pauses the run and clears the runtime sampling bookkeeping while
   // retaining the authoritative elapsed and completed values.
-  let after: string[] = strings.split(result.source.deal,"export function f_parts_restorePaused");
+  let after: string[] = (result.source.deal).split("export function f_parts_restorePaused");
   insist(after.length === 2,"Clock restore normalization missing");
-  let normalization: string = strings.substring(after[1],0,2000);
-  insist(strings.contains(normalization,"f_parts_running_focus: false") && strings.contains(normalization,"f_parts_anchor_focus: (-1.0)") && strings.contains(normalization,"f_parts_sample_focus: (-1.0)") && strings.contains(normalization,"f_parts_wall_focus: (-1.0)") && strings.contains(normalization,"f_parts_notice_focus: \"\""),"Clock restore normalization is incomplete: "+normalization);
+  let normalization: string = (after[1]).substring(0,2000);
+  insist((normalization).includes("f_parts_running_focus: false") && (normalization).includes("f_parts_anchor_focus: (-1.0)") && (normalization).includes("f_parts_sample_focus: (-1.0)") && (normalization).includes("f_parts_wall_focus: (-1.0)") && (normalization).includes("f_parts_notice_focus: \"\""),"Clock restore normalization is incomplete: "+normalization);
   // A restore starts the Session epoch untrusted and advances it, so evidence captured before the
   // restore is stale; nothing re-trusts it by restoring.
-  insist(strings.contains(normalization,"f_parts_clockEpoch: (state.f_parts_clockEpoch + 1.0)") && strings.contains(normalization,"f_parts_clockTrust: false"),"Clock restore does not advance the Session trust epoch: "+normalization);
-  insist(!strings.contains(normalization,"f_parts_trusted_focus"),"a per-clock trust boolean survived the Session trust epoch");
-  insist(strings.contains(normalization,"f_parts_pending_focus: (-1.0)") && strings.contains(normalization,"f_parts_request_focus: 0.0"),"Clock restore normalization leaves prepared driver state: "+normalization);
-  insist(strings.contains(normalization,"f_parts_elapsed_focus: state.f_parts_elapsed_focus") && strings.contains(normalization,"f_parts_completed_focus: state.f_parts_completed_focus"),"Clock restore normalization must retain authoritative elapsed/completed: "+normalization);
-  insist(strings.contains(result.source.deal,"export function f_parts_restore(state: AppState): AppState"),"Clock restore normalization is not wired to recompute");
-  insist(strings.contains(result.source.deal,"f_parts_sample_focus: number;") && !strings.contains(result.source.deal,"f_parts_sample_focus: number | null;"),"Runtime sampling state lost");
+  insist((normalization).includes("f_parts_clockEpoch: (state.f_parts_clockEpoch + 1.0)") && (normalization).includes("f_parts_clockTrust: false"),"Clock restore does not advance the Session trust epoch: "+normalization);
+  insist(!(normalization).includes("f_parts_trusted_focus"),"a per-clock trust boolean survived the Session trust epoch");
+  insist((normalization).includes("f_parts_pending_focus: (-1.0)") && (normalization).includes("f_parts_request_focus: 0.0"),"Clock restore normalization leaves prepared driver state: "+normalization);
+  insist((normalization).includes("f_parts_elapsed_focus: state.f_parts_elapsed_focus") && (normalization).includes("f_parts_completed_focus: state.f_parts_completed_focus"),"Clock restore normalization must retain authoritative elapsed/completed: "+normalization);
+  insist((result.source.deal).includes("export function f_parts_restore(state: AppState): AppState"),"Clock restore normalization is not wired to recompute");
+  insist((result.source.deal).includes("f_parts_sample_focus: number;") && !(result.source.deal).includes("f_parts_sample_focus: number | null;"),"Runtime sampling state lost");
   return s.encode(result);
 }
 // A countdown whose length is an editable issued input, beside a stopwatch in the same owner
@@ -200,7 +197,7 @@ export async function clockInputPart(): Promise<string> {
   insist(bindings.source(registry,"focus").getter === "f_parts_remaining_focus" && bindings.source(registry,"focus").ready === "f_parts_remaining_focus_ready","the countdown publication issued no remaining source");
   insist(bindings.source(registry,"lap").getter === "f_parts_duration_lap" && bindings.source(registry,"lap").ready === "f_parts_duration_lap_ready","the stopwatch publication issued no duration source");
   let result: composer.Result = await composer.assemble({screen:{title:"Timer",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
-  insist(strings.contains(result.source.deal,"let value: number = ((state.f_parts_minutes as number) * 60000.0);"),"Editable countdown duration was not converted by checked arithmetic");
+  insist((result.source.deal).includes("let value: number = ((state.f_parts_minutes as number) * 60000.0);"),"Editable countdown duration was not converted by checked arithmetic");
   return s.encode(result);
 }
 // A negative constant length never becomes a clock: the shared checked conversion refuses it and the
@@ -209,7 +206,7 @@ export function clockRejects(): null {
   let plan: plans.Plan = plans.decode("{\"title\":\"Bad\",\"inputs\":[],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":-1}],\"requirements\":[],\"needs\":[{\"id\":\"focus\",\"type\":\"countdown\",\"words\":\"Focus\",\"reads\":[\"span\"],\"spec\":{\"label\":\"Focus\",\"length\":\"span\"}}],\"questions\":[]}",[],[],"","");
   let definitions: parts.Definitions = parts.defineWithProviders(plan,[]);
   insist(definitions.alternatives.length === 1,"The countdown need was not offered as an alternative");
-  insist(definitions.alternatives[0].eligible === false && strings.contains(definitions.alternatives[0].reason,"checked nonnegative millisecond duration"),"A negative constant length was offered as a clock");
+  insist(definitions.alternatives[0].eligible === false && (definitions.alternatives[0].reason).includes("checked nonnegative millisecond duration"),"A negative constant length was offered as a clock");
   return null;
 }
 // The production bind path: a plan action need whose parameter is an issued plan input resolves its
@@ -230,7 +227,7 @@ export async function planOperation(): Promise<string> {
   let result: composer.Result = await composer.assembleWith({screen:{title:"Call",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations,registry,null);
   insist(result.metadata.operations.length === 2,"each issued binding did not back exactly one operation");
   insist(s.contains(result.metadata.operations[0].dependencies,"f_parts_value"),"the emitted operation lost its argument dependency set");
-  insist(strings.contains(result.source.deal,"revision_submit: number;") && strings.contains(result.source.deal,"revision_annotate: number;"),"the emitted operation carries no revision field");
+  insist((result.source.deal).includes("revision_submit: number;") && (result.source.deal).includes("revision_annotate: number;"),"the emitted operation carries no revision field");
   // A state-backed argument is checked against the frozen parameter like any other source. A text
   // input can produce any host string, so a parameter declared with a 64-unit bound is incompatible
   // with it: that binding keeps its need open naming the parameter instead of issuing a call the
@@ -239,7 +236,7 @@ export async function planOperation(): Promise<string> {
   let shortBuilt: parts.Built = parts.buildWithProviders(plan,definitions,[],shortRegistry,null,clockConfig());
   let shortRejected: string[] = await bindings.issueComposition(shortRegistry,JSON.parse("{\"annotate\":{\"module\":\"demo/facts\",\"function\":\"writeShort\",\"arguments\":{\"label\":\"note\"}}}"),{},"Record the value","");
   insist(shortBuilt.instance.fragment.fields.length > 0,"the text-input plan emitted no parts instance");
-  insist(shortRejected.length === 1 && strings.contains(shortRejected[0],"label") && strings.contains(shortRejected[0],"Incompatible wire schema") && shortRegistry.bindings.length === 0,"a state-backed text input bypassed the frozen parameter's wire bound: "+s.encode(shortRejected));
+  insist(shortRejected.length === 1 && (shortRejected[0]).includes("label") && (shortRejected[0]).includes("Incompatible wire schema") && shortRegistry.bindings.length === 0,"a state-backed text input bypassed the frozen parameter's wire bound: "+s.encode(shortRejected));
   return s.encode(result);
 }
 // A plan action argument that names a plan input, a plan constant, a disclosed fact, the frozen
@@ -278,7 +275,7 @@ export async function contextOperation(): Promise<string> {
   insist(skipped,"a disclosed fact id DEAL cannot name became an issued source");
   let unexpressible: string = "";
   try { plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"lost\",\"type\":\"action\",\"words\":\"w\",\"reads\":[\"due-date\"],\"spec\":{\"on\":\"button\",\"operation\":\"write\"}}],\"questions\":[]}",["due-date"],[],original,facts); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unexpressible = error.message; }
-  insist(strings.contains(unexpressible,"due-date"),"a plan read of an inexpressible disclosed fact id was not rejected with its identifier: "+unexpressible);
+  insist((unexpressible).includes("due-date"),"a plan read of an inexpressible disclosed fact id was not rejected with its identifier: "+unexpressible);
   insist(registry.bindings.length === 5,"an issued plan input, constant, context or publication argument issued no binding");
   let foreignRegistry: bindings.Registry = bindings.create([contract()]);
   bindings.reserve(foreignRegistry,{id:"foreign",type:"number",schema:numberWire(),dependencies:[],owner:"section_a",payloadOwner:"",getter:"f_section_a_value",ready:"true"});
@@ -302,13 +299,13 @@ export async function contextOperation(): Promise<string> {
   insist(s.contains(dependencies.annotate as string[],"f_parts_currency"),"a disclosed fact argument lost its emitted dependency");
   insist(s.contains(dependencies.quote as string[],"f_parts_request"),"the request literal lost its emitted dependency");
   insist(s.contains(dependencies.save as string[],"f_parts_remaining_focus") && s.contains(dependencies.save as string[],"f_parts_remaining_focus_ready"),"a countdown publication argument lost its emitted dependency or its readiness: "+s.encode(dependencies.save));
-  insist(strings.contains(result.source.deal,"f_parts_remaining_focus_ready: boolean;") && strings.contains(result.source.deal,"f_parts_remaining_focus: (number | null);"),"a countdown publication is not emitted as the resource its source names");
-  insist(strings.contains(result.source.deal,"f_parts_pick: number;") && strings.contains(result.source.deal,"f_parts_rate: number;") && strings.contains(result.source.deal,"f_parts_currency: string;") && strings.contains(result.source.deal,"f_parts_request: string;"),"an issued data source is not emitted as data");
-  insist(strings.contains(result.source.deal,"Record the value of 5 in EUR"),"the frozen request literal is not emitted as its source value");
-  insist(strings.contains(result.source.dealui,"ui.Select(") && strings.contains(result.source.dealui,"action app.f_parts_Change_pick {value: payload}"),"a choice input emitted no Select control bound to its index");
-  insist(strings.contains(result.source.dealui,"accessibilityLabel: \"Pick\""),"a choice control lost the input label");
-  insist(strings.contains(result.source.deal,"export function f_parts_change_pick(state: AppState, action: f_parts_Change_pick): AppState"),"a choice input emitted no index-validating reducer");
-  insist(strings.contains(result.source.deal,"revision_submit: number;") && strings.contains(result.source.deal,"revision_choose: number;") && strings.contains(result.source.deal,"revision_annotate: number;") && strings.contains(result.source.deal,"revision_quote: number;") && strings.contains(result.source.deal,"revision_save: number;"),"an operation over an issued source carries no revision field");
+  insist((result.source.deal).includes("f_parts_remaining_focus_ready: boolean;") && (result.source.deal).includes("f_parts_remaining_focus: (number | null);"),"a countdown publication is not emitted as the resource its source names");
+  insist((result.source.deal).includes("f_parts_pick: number;") && (result.source.deal).includes("f_parts_rate: number;") && (result.source.deal).includes("f_parts_currency: string;") && (result.source.deal).includes("f_parts_request: string;"),"an issued data source is not emitted as data");
+  insist((result.source.deal).includes("Record the value of 5 in EUR"),"the frozen request literal is not emitted as its source value");
+  insist((result.source.dealui).includes("ui.Select(") && (result.source.dealui).includes("action app.f_parts_Change_pick {value: payload}"),"a choice input emitted no Select control bound to its index");
+  insist((result.source.dealui).includes("accessibilityLabel: \"Pick\""),"a choice control lost the input label");
+  insist((result.source.deal).includes("export function f_parts_change_pick(state: AppState, action: f_parts_Change_pick): AppState"),"a choice input emitted no index-validating reducer");
+  insist((result.source.deal).includes("revision_submit: number;") && (result.source.deal).includes("revision_choose: number;") && (result.source.deal).includes("revision_annotate: number;") && (result.source.deal).includes("revision_quote: number;") && (result.source.deal).includes("revision_save: number;"),"an operation over an issued source carries no revision field");
   // An id that is already a composer resource name of this owner issues no data source, so the rest
   // of the request still composes and only a binding that names it keeps its need open.
   let collideRegistry: bindings.Registry = bindings.create([contract()]);
@@ -332,7 +329,7 @@ export async function contextOperation(): Promise<string> {
   // and the collision names the reservation instead of a bare duplicate.
   let requestPlan: string = "";
   try { plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"request\",\"label\":\"Request\",\"kind\":\"text\",\"measure\":\"number\",\"value\":\"\"}],\"constants\":[],\"requirements\":[],\"needs\":[],\"questions\":[]}",[],[],original,facts); } catch (errorUnknown) { let error: Error = errorUnknown as Error; requestPlan = error.message; }
-  insist(strings.contains(requestPlan,"issued request source"),"a plan identifier reusing the request source was not reported against the plan: "+requestPlan);
+  insist((requestPlan).includes("issued request source"),"a plan identifier reusing the request source was not reported against the plan: "+requestPlan);
   // A disclosed fact that happens to be named `request` stays requirement evidence: the identifier
   // already names the frozen request literal, so the plan still decodes instead of losing every ask.
   let shadowed: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"keep\",\"text\":\"Keep it\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",["request"],[],original,facts);
@@ -349,7 +346,7 @@ export async function contextOperation(): Promise<string> {
   let boundsBuilt: parts.Built = parts.buildWithProviders(boundsPlan,parts.defineWithProviders(boundsPlan,[]),[],boundsRegistry,null,clockConfig());
   let boundsBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(boundsPlan,"screen"),bindings:{},actions:{},connections:[]},boundsPlan,boundsBuilt,boundsRegistry,original,"{}",[],[]);
   insist(boundsRegistry.bindings.length === 1 && boundsRegistry.bindings[0].id === "ok","an in-range literal source issued no binding");
-  insist(boundsBound.unbound.length === 1 && strings.contains(boundsBound.unbound[0],"value"),"an out-of-range literal source issued a callable operation instead of keeping its need open: "+s.encode(boundsBound.unbound));
+  insist(boundsBound.unbound.length === 1 && (boundsBound.unbound[0]).includes("value"),"an out-of-range literal source issued a callable operation instead of keeping its need open: "+s.encode(boundsBound.unbound));
   return s.encode(result);
 }
 // A descriptor's seeded draft is a source its binding consumes. The registry records it and assembly
@@ -365,13 +362,13 @@ export async function descriptorDraft(): Promise<string> {
   let rejected: string[] = await bindings.issueComposition(registry,rawBindings,rawActions,"Record a memo","");
   insist(rejected.length === 0 && registry.actions.length === 1 && registry.bindings.length === 1,"a descriptor with its seeded draft issued no binding: "+s.encode(rejected));
   let result: composer.Result = await composer.assembleWith(composition,[assemblyComputations()[0]],registry,null);
-  insist(strings.contains(result.source.deal,"draft_memo: string;") && strings.contains(result.source.deal,"ready_memo: boolean;"),"the descriptor draft and its readiness are not emitted state");
-  insist(strings.contains(result.source.deal,"draft_memo: \"seed\""),"the descriptor draft is not seeded with its issued initial");
-  insist(strings.contains(result.source.deal,"export function draftAction_memo(state: AppState, action: Draft_memo): AppState"),"the descriptor draft has no issued edit reducer");
-  insist(strings.contains(result.source.deal,"export function update_Draft_memo(state: AppState, action: Draft_memo): AppState") && strings.contains(result.source.deal,"recompute(draftAction_memo(state, action))"),"the descriptor draft edit has no recompute/commit wrapper");
+  insist((result.source.deal).includes("draft_memo: string;") && (result.source.deal).includes("ready_memo: boolean;"),"the descriptor draft and its readiness are not emitted state");
+  insist((result.source.deal).includes("draft_memo: \"seed\""),"the descriptor draft is not seeded with its issued initial");
+  insist((result.source.deal).includes("export function draftAction_memo(state: AppState, action: Draft_memo): AppState"),"the descriptor draft has no issued edit reducer");
+  insist((result.source.deal).includes("export function update_Draft_memo(state: AppState, action: Draft_memo): AppState") && (result.source.deal).includes("recompute(draftAction_memo(state, action))"),"the descriptor draft edit has no recompute/commit wrapper");
   // No placed panel names this descriptor, so its edit is an ordinary composition action and never a UI
   // update the compiled pair would advertise without a view that binds it.
-  insist(!strings.contains(result.source.deal,"// @ui-update\nexport function update_Draft_memo"),"a descriptor no panel names advertised a UI update nothing binds");
+  insist(!(result.source.deal).includes("// @ui-update\nexport function update_Draft_memo"),"a descriptor no panel names advertised a UI update nothing binds");
   insist(result.metadata.operations.length === 1 && s.contains(result.metadata.operations[0].dependencies,"draft_memo") && s.contains(result.metadata.operations[0].dependencies,"ready_memo"),"the descriptor operation lost its draft dependency set");
   return s.encode(result);
 }
@@ -421,18 +418,18 @@ export async function readerConnection(): Promise<null> {
   composition.screen.instances[composition.screen.instances.length] = reader;
   for (let computation of computed) { built.computations[built.computations.length] = computation; }
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
-  insist(strings.contains(result.source.deal,"f_section_progress_summary"),"the resolved reader was not emitted");
+  insist((result.source.deal).includes("f_section_progress_summary"),"the resolved reader was not emitted");
   // A connection naming a port no publisher declares still rejects instead of emitting a dangling read.
   let broken: boolean = false;
   try { catalogue.computations(reader,[{readerInstance:"section_progress",readerPort:"absent",writerInstance:"parts",writerPort:"absent"}],[built.instance]); }
-  catch (errorUnknown) { let error: Error = errorUnknown as Error; broken = strings.contains(error.message,"unissued publisher port"); }
+  catch (errorUnknown) { let error: Error = errorUnknown as Error; broken = (error.message).includes("unissued publisher port"); }
   insist(broken,"a reader dependency naming no declared publisher port was admitted");
   // Reader resolution asks the publisher's issued publication source: with no issued source on the
   // registry the connection rejects instead of recording a read of nothing.
   let unresolved: boolean = false;
   let emptyRegistry: bindings.Registry = bindings.create([]);
   try { construction.connect(composition,reader,emptyRegistry,plan); }
-  catch (errorUnknown) { let error: Error = errorUnknown as Error; unresolved = strings.contains(error.message,"Unissued argument source"); }
+  catch (errorUnknown) { let error: Error = errorUnknown as Error; unresolved = (error.message).includes("Unissued argument source"); }
   insist(unresolved,"a reader connected through a source no issuer reserved");
   // A reader whose need reads none of a publisher's needs is not connected to it, so it stays
   // unconnected rather than reading a publication the request did not ask for.
@@ -485,7 +482,7 @@ function effectOwner(missing: boolean): screens.Instance {
 }
 export async function effectCompletion(): Promise<null> {
   let accepted: composer.Result = await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectOwner(false)]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null);
-  insist(strings.contains(accepted.source.deal,"export async function effect_f_worker_Start"),"an effect with a declared completion emitted no effect wrapper");
+  insist((accepted.source.deal).includes("export async function effect_f_worker_Start"),"an effect with a declared completion emitted no effect wrapper");
   let refused: boolean = false;
   try { await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectOwner(true)]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null); } catch (error) { refused = true; }
   insist(refused,"an effect completion with no update handler was admitted");
@@ -523,7 +520,7 @@ export async function definitionConflict(): Promise<null> {
 // Checking admission consumes the issued composition metadata: a matching candidate is admitted and a
 // carried fact that contradicts the compiled declarations rejects.
 function admissionManifest(): Record<string, unknown> {
-  return JSON.parse("{\"imports\":[\"std/string\"],\"providers\":[],\"packDigests\":[\"d\"],\"issuedPackDigest\":\"d\",\"packVersions\":[\"2\"],\"issuedPackVersion\":\"2\",\"declarations\":[\"f_a_value\",\"f_parts_sample_focus\",\"expires_submit\",\"expired_submit\",\"period_submit\"],\"composition\":{\"slots\":[{\"id\":\"a\",\"need\":\"a\",\"status\":\"filled\",\"instance\":\"a\",\"writes\":[\"f_a_value\"],\"outputs\":[\"f_a_published\"],\"allowedKinds\":[\"note\"],\"reads\":[],\"event\":\"\",\"trigger\":\"\",\"action\":\"\"}],\"operations\":[{\"id\":\"submit\",\"arguments\":{\"value\":\"value\"},\"dependencies\":[\"f_a_value\"],\"expires\":\"expires_submit\",\"expired\":\"expired_submit\",\"period\":\"period_submit\"}],\"runtime\":[\"f_parts_sample_focus\"],\"publications\":[\"f_a_published\"],\"drivers\":[],\"triggers\":[],\"activation\":[],\"expiry\":{\"action\":\"ExpireSession\",\"carrier\":\"session_expiry\",\"deadlines\":[{\"expires\":\"expires_submit\",\"expired\":\"expired_submit\",\"period\":\"period_submit\"}]},\"composites\":[],\"chatRoot\":false,\"clockDrivers\":[],\"readings\":[],\"sessionClock\":{\"epoch\":\"\",\"trust\":\"\",\"resume\":\"\"},\"notices\":[],\"declarations\":[\"f_a_value\",\"f_parts_sample_focus\",\"expires_submit\",\"expired_submit\",\"period_submit\"],\"owners\":[{\"name\":\"f_a_value\",\"owner\":\"a\",\"role\":\"authoritative\"},{\"name\":\"f_parts_sample_focus\",\"owner\":\"parts\",\"role\":\"runtime\"},{\"name\":\"expires_submit\",\"owner\":\"composer\",\"role\":\"authoritative\"},{\"name\":\"expired_submit\",\"owner\":\"composer\",\"role\":\"authoritative\"},{\"name\":\"period_submit\",\"owner\":\"composer\",\"role\":\"authoritative\"}],\"composerOwned\":[\"expires_submit\",\"expired_submit\",\"period_submit\"],\"instances\":[{\"id\":\"a\",\"kind\":\"note\",\"origin\":\"catalogue\",\"kinds\":[\"note\"],\"writes\":[\"f_a_value\"]},{\"id\":\"parts\",\"kind\":\"inputs_figures\",\"origin\":\"part\",\"kinds\":[\"clock\"],\"writes\":[]}],\"sources\":[\"value\"]}}");
+  return JSON.parse("{\"imports\":[],\"providers\":[],\"packDigests\":[\"d\"],\"issuedPackDigest\":\"d\",\"packVersions\":[\"2\"],\"issuedPackVersion\":\"2\",\"declarations\":[\"f_a_value\",\"f_parts_sample_focus\",\"expires_submit\",\"expired_submit\",\"period_submit\"],\"composition\":{\"slots\":[{\"id\":\"a\",\"need\":\"a\",\"status\":\"filled\",\"instance\":\"a\",\"writes\":[\"f_a_value\"],\"outputs\":[\"f_a_published\"],\"allowedKinds\":[\"note\"],\"reads\":[],\"event\":\"\",\"trigger\":\"\",\"action\":\"\"}],\"operations\":[{\"id\":\"submit\",\"arguments\":{\"value\":\"value\"},\"dependencies\":[\"f_a_value\"],\"expires\":\"expires_submit\",\"expired\":\"expired_submit\",\"period\":\"period_submit\"}],\"runtime\":[\"f_parts_sample_focus\"],\"publications\":[\"f_a_published\"],\"drivers\":[],\"triggers\":[],\"activation\":[],\"expiry\":{\"action\":\"ExpireSession\",\"carrier\":\"session_expiry\",\"deadlines\":[{\"expires\":\"expires_submit\",\"expired\":\"expired_submit\",\"period\":\"period_submit\"}]},\"composites\":[],\"chatRoot\":false,\"clockDrivers\":[],\"readings\":[],\"sessionClock\":{\"epoch\":\"\",\"trust\":\"\",\"resume\":\"\"},\"notices\":[],\"declarations\":[\"f_a_value\",\"f_parts_sample_focus\",\"expires_submit\",\"expired_submit\",\"period_submit\"],\"owners\":[{\"name\":\"f_a_value\",\"owner\":\"a\",\"role\":\"authoritative\"},{\"name\":\"f_parts_sample_focus\",\"owner\":\"parts\",\"role\":\"runtime\"},{\"name\":\"expires_submit\",\"owner\":\"composer\",\"role\":\"authoritative\"},{\"name\":\"expired_submit\",\"owner\":\"composer\",\"role\":\"authoritative\"},{\"name\":\"period_submit\",\"owner\":\"composer\",\"role\":\"authoritative\"}],\"composerOwned\":[\"expires_submit\",\"expired_submit\",\"period_submit\"],\"instances\":[{\"id\":\"a\",\"kind\":\"note\",\"origin\":\"catalogue\",\"kinds\":[\"note\"],\"writes\":[\"f_a_value\"]},{\"id\":\"parts\",\"kind\":\"inputs_figures\",\"origin\":\"part\",\"kinds\":[\"clock\"],\"writes\":[]}],\"sources\":[\"value\"]}}");
 }
 export function admissionOf(manifest: string, required: boolean): string { return checking.admit(JSON.parse(manifest),required); }
 export function admissionCases(): null {
@@ -536,31 +533,31 @@ export function admissionCases(): null {
   let operation: Record<string, unknown> = {id:"submit",arguments:argumentsValue,dependencies:emptyDependencies};
   let operations: Record<string, unknown>[] = [operation];
   composition.operations = operations;
-  insist(strings.contains(checking.admit(tampered,true),"ADMISSION_OWNERSHIP"),"an operation without a dependency set was admitted");
+  insist((checking.admit(tampered,true)).includes("ADMISSION_OWNERSHIP"),"an operation without a dependency set was admitted");
   // The expiry prerequisite is derived from the operation identity: dropping it, relabelling the
   // instant or the flag, and a flag outside the compiled declarations each reject.
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let droppedExpiry: Record<string, unknown> = {id:"submit",arguments:argumentsValue,dependencies:["f_a_value"]};
   composition.operations = [droppedExpiry];
-  insist(strings.contains(checking.admit(tampered,true),"operation without its expiry prerequisites"),"an operation without its expiry prerequisites was admitted");
+  insist((checking.admit(tampered,true)).includes("operation without its expiry prerequisites"),"an operation without its expiry prerequisites was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let renamedInstant: Record<string, unknown> = {id:"submit",arguments:argumentsValue,dependencies:["f_a_value"],expires:"expires_other",expired:"expired_submit"};
   composition.operations = [renamedInstant];
-  insist(strings.contains(checking.admit(tampered,true),"expiry instant differs from its identity"),"a relabelled expiry instant was admitted");
+  insist((checking.admit(tampered,true)).includes("expiry instant differs from its identity"),"a relabelled expiry instant was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let renamedFlag: Record<string, unknown> = {id:"submit",arguments:argumentsValue,dependencies:["f_a_value"],expires:"expires_submit",expired:"expired_other"};
   composition.operations = [renamedFlag];
-  insist(strings.contains(checking.admit(tampered,true),"expiry prerequisite differs from its identity"),"a relabelled unexpired flag was admitted");
+  insist((checking.admit(tampered,true)).includes("expiry prerequisite differs from its identity"),"a relabelled unexpired flag was admitted");
   // The clock period a relative window was captured in is the third carried fact of the same record:
   // dropping it or naming another identity rejects instead of leaving a window a later period decides.
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let withoutPeriod: Record<string, unknown> = {id:"submit",arguments:argumentsValue,dependencies:["f_a_value"],expires:"expires_submit",expired:"expired_submit"};
   composition.operations = [withoutPeriod];
-  insist(strings.contains(checking.admit(tampered,true),"operation without its clock period identity"),"an operation without its clock period identity was admitted");
+  insist((checking.admit(tampered,true)).includes("operation without its clock period identity"),"an operation without its clock period identity was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let renamedPeriod: Record<string, unknown> = {id:"submit",arguments:argumentsValue,dependencies:["f_a_value"],expires:"expires_submit",expired:"expired_submit",period:"period_other"};
   composition.operations = [renamedPeriod];
-  insist(strings.contains(checking.admit(tampered,true),"operation clock period differs from its identity"),"a relabelled clock period identity was admitted");
+  insist((checking.admit(tampered,true)).includes("operation clock period differs from its identity"),"a relabelled clock period identity was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let withoutFlag: string[] = ["f_a_value","f_parts_sample_focus","expires_submit"];
   composition.declarations = withoutFlag; tampered.declarations = withoutFlag;
@@ -568,63 +565,63 @@ export function admissionCases(): null {
   composition.owners = ownersWithoutFlag;
   let ownedWithoutFlag: string[] = ["expires_submit"];
   composition.composerOwned = ownedWithoutFlag;
-  insist(strings.contains(checking.admit(tampered,true),"expiry prerequisite outside the compiled declarations"),"an unexpired flag outside the compiled declarations was admitted");
+  insist((checking.admit(tampered,true)).includes("expiry prerequisite outside the compiled declarations"),"an unexpired flag outside the compiled declarations was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let missingWrites: string[] = ["f_missing"];
   let noReads: string[] = [];
   let undeclaredSlot: Record<string, unknown> = {id:"a",need:"a",status:"filled",instance:"a",writes:missingWrites,outputs:["f_a_published"],allowedKinds:["note"],reads:noReads,event:"",trigger:"",action:""};
   let undeclaredSlots: Record<string, unknown>[] = [undeclaredSlot];
   composition.slots = undeclaredSlots;
-  insist(strings.contains(checking.admit(tampered,true),"slot writes an undeclared resource"),"a slot writing an undeclared resource was admitted");
+  insist((checking.admit(tampered,true)).includes("slot writes an undeclared resource"),"a slot writing an undeclared resource was admitted");
   // A carried slot without its need is rejected with the slot identity, not as a malformed document.
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let absentNeed: Record<string, unknown> = {id:"a",status:"filled",instance:"a",writes:["f_a_value"],outputs:["f_a_published"],allowedKinds:["note"],reads:noReads,event:"",trigger:"",action:""};
   let absentSlots: Record<string, unknown>[] = [absentNeed];
   composition.slots = absentSlots;
-  insist(strings.contains(checking.admit(tampered,true),"issued slot without its need"),"a slot without its need was not located by its identity");
+  insist((checking.admit(tampered,true)).includes("issued slot without its need"),"a slot without its need was not located by its identity");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let relabelledNeed: Record<string, unknown> = {id:"a",need:"other",status:"filled",instance:"a",writes:["f_a_value"],outputs:["f_a_published"],allowedKinds:["note"],reads:noReads,event:"",trigger:"",action:""};
   let relabelledSlots: Record<string, unknown>[] = [relabelledNeed];
   composition.slots = relabelledSlots;
-  insist(strings.contains(checking.admit(tampered,true),"slot identity differs from its need"),"a slot whose need differs from its identity was admitted");
+  insist((checking.admit(tampered,true)).includes("slot identity differs from its need"),"a slot whose need differs from its identity was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let issuedNeed: Record<string, unknown> = {id:"a",need:"a",status:"filled",instance:"a",writes:["f_a_value"],outputs:["f_a_published"],allowedKinds:["note"],reads:noReads,event:"",trigger:"",action:""};
   let repeatNeed: Record<string, unknown> = {id:"a",need:"a",status:"filled",instance:"a",writes:["f_a_value"],outputs:noReads,allowedKinds:["note"],reads:noReads,event:"",trigger:"",action:""};
   let duplicatedSlots: Record<string, unknown>[] = [issuedNeed,repeatNeed];
   composition.slots = duplicatedSlots;
-  insist(strings.contains(checking.admit(tampered,true),"duplicate slot need"),"a duplicated slot need was admitted");
+  insist((checking.admit(tampered,true)).includes("duplicate slot need"),"a duplicated slot need was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let publications: string[] = ["f_a_published","f_a_published"];
   composition.publications = publications;
-  insist(strings.contains(checking.admit(tampered,true),"ADMISSION_OWNERSHIP"),"a duplicate publication was admitted");
+  insist((checking.admit(tampered,true)).includes("ADMISSION_OWNERSHIP"),"a duplicate publication was admitted");
   // A publication identity is the output its slot issues: a fabricated name and a dropped issued output
   // each disagree with the carried slot outputs.
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let fabricatedPublications: string[] = ["f_a_fabricated"];
   composition.publications = fabricatedPublications;
-  insist(strings.contains(checking.admit(tampered,true),"publication names no issued output"),"a publication naming no issued output was admitted");
+  insist((checking.admit(tampered,true)).includes("publication names no issued output"),"a publication naming no issued output was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let noPublications: string[] = [];
   composition.publications = noPublications;
-  insist(strings.contains(checking.admit(tampered,true),"issued output without its publication"),"a dropped issued output was admitted");
+  insist((checking.admit(tampered,true)).includes("issued output without its publication"),"a dropped issued output was admitted");
   // The runtime-only set and the carried role are two facts: a runtime resource relabelled to another
   // role disagrees with the set it belongs to.
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let relabelledRoles: Record<string, unknown>[] = [{name:"f_a_value",owner:"a",role:"authoritative"},{name:"f_parts_sample_focus",owner:"parts",role:"authoritative"}];
   composition.owners = relabelledRoles;
-  insist(strings.contains(checking.admit(tampered,true),"runtime resource carries another role"),"a runtime resource relabelled authoritative was admitted");
+  insist((checking.admit(tampered,true)).includes("runtime resource carries another role"),"a runtime resource relabelled authoritative was admitted");
   tampered = admissionManifest(); composition = tampered.composition as Record<string, unknown>;
   let promotedRoles: Record<string, unknown>[] = [{name:"f_a_value",owner:"a",role:"runtime"},{name:"f_parts_sample_focus",owner:"parts",role:"runtime"}];
   composition.owners = promotedRoles;
-  insist(strings.contains(checking.admit(tampered,true),"runtime resource outside the carried runtime set"),"a resource promoted to runtime outside the runtime set was admitted");
+  insist((checking.admit(tampered,true)).includes("runtime resource outside the carried runtime set"),"a resource promoted to runtime outside the runtime set was admitted");
   tampered = admissionManifest(); delete tampered.composition;
-  insist(strings.contains(checking.admit(tampered,true),"ADMISSION_OWNERSHIP"),"a candidate without issued composition metadata was admitted");
+  insist((checking.admit(tampered,true)).includes("ADMISSION_OWNERSHIP"),"a candidate without issued composition metadata was admitted");
   insist(checking.admit(tampered,false) === "","a supplied source without construction metadata was rejected by the ownership check");
   // Every section the composer always writes is a carried fact: dropping the composite model, the
   // chat-root decision or the clock drivers rejects, and so does a malformed composite identity.
   for (let section of ["composites","chatRoot","clockDrivers","readings","sessionClock","notices"]) {
     let dropped: Record<string, unknown> = admissionManifest(); delete (dropped.composition as Record<string, unknown>)[section];
-    insist(strings.contains(checking.admit(dropped,true),"ADMISSION_OWNERSHIP"),"a composition without its "+section+" was admitted");
+    insist((checking.admit(dropped,true)).includes("ADMISSION_OWNERSHIP"),"a composition without its "+section+" was admitted");
   }
   let composites: Record<string, unknown> = admissionManifest();
   let issuedComposite: Record<string, unknown> = {action:"Apply",type:"Composite_Apply",update:"update_Apply",arms:["a:Change","b:Switch"]};
@@ -633,15 +630,15 @@ export function admissionCases(): null {
   let relabelled: Record<string, unknown> = admissionManifest();
   let renamedComposite: Record<string, unknown> = {action:"Apply",type:"Composite_Other",update:"update_Apply",arms:["a:Change","b:Switch"]};
   (relabelled.composition as Record<string, unknown>).composites = [renamedComposite];
-  insist(strings.contains(checking.admit(relabelled,true),"ADMISSION_OWNERSHIP"),"a composite type differing from its action identity was admitted");
+  insist((checking.admit(relabelled,true)).includes("ADMISSION_OWNERSHIP"),"a composite type differing from its action identity was admitted");
   let forgedArm: Record<string, unknown> = admissionManifest();
   let forgedComposite: Record<string, unknown> = {action:"Apply",type:"Composite_Apply",update:"update_Apply",arms:["a","b:Switch"]};
   (forgedArm.composition as Record<string, unknown>).composites = [forgedComposite];
-  insist(strings.contains(checking.admit(forgedArm,true),"ADMISSION_OWNERSHIP"),"a malformed composite arm was admitted");
+  insist((checking.admit(forgedArm,true)).includes("ADMISSION_OWNERSHIP"),"a malformed composite arm was admitted");
   let duplicateArm: Record<string, unknown> = admissionManifest();
   let duplicateComposite: Record<string, unknown> = {action:"Apply",type:"Composite_Apply",update:"update_Apply",arms:["a:Change","a:Change"]};
   (duplicateArm.composition as Record<string, unknown>).composites = [duplicateComposite];
-  insist(strings.contains(checking.admit(duplicateArm,true),"ADMISSION_OWNERSHIP"),"a duplicated composite arm was admitted");
+  insist((checking.admit(duplicateArm,true)).includes("ADMISSION_OWNERSHIP"),"a duplicated composite arm was admitted");
 
   return null;
 }
@@ -667,12 +664,12 @@ export async function rowTapPart(): Promise<string> {
   insist(tap.trigger === "row_tap" && tap.rowKey === "f_parts_rowKey_tap" && tap.triggerResource === "f_parts_rowKey_tap","the row tap carries no captured row identity: "+s.encode(tap));
   insist(s.contains(tap.dependencies,"f_parts_rowKey_tap"),"the row tap lost its captured row identity in its dependency set: "+s.encode(tap.dependencies));
   insist(!s.contains(tap.dependencies,"f_parts_records_spend"),"the row tap still depends on the whole records collection: "+s.encode(tap.dependencies));
-  insist(strings.contains(result.source.deal,"f_parts_rowChanged_tap(next, previous)"),"the row tap revision does not compare the tapped row");
-  insist(strings.contains(result.source.deal,"export class f_parts_CaptureRow_tap {") && strings.contains(result.source.deal,"update_f_parts_CaptureRow_tap"),"the captured row identity has no dispatch identity");
+  insist((result.source.deal).includes("f_parts_rowChanged_tap(next, previous)"),"the row tap revision does not compare the tapped row");
+  insist((result.source.deal).includes("export class f_parts_CaptureRow_tap {") && (result.source.deal).includes("update_f_parts_CaptureRow_tap"),"the captured row identity has no dispatch identity");
   // The trigger-dispatched capture has exactly one wrapper and no UI update marker: no view binds it, so
   // the UI checker must not treat it as a view action, and a duplicate wrapper would be a second route.
-  insist(strings.split(result.source.deal,"update_f_parts_CaptureRow_tap").length === 2,"the captured row identity emitted more than one update wrapper");
-  insist(!strings.contains(result.source.deal,"// @ui-update\nexport function update_f_parts_CaptureRow_tap"),"the trigger-dispatched capture wrapper carries a UI update marker");
+  insist((result.source.deal).split("update_f_parts_CaptureRow_tap").length === 2,"the captured row identity emitted more than one update wrapper");
+  insist(!(result.source.deal).includes("// @ui-update\nexport function update_f_parts_CaptureRow_tap"),"the trigger-dispatched capture wrapper carries a UI update marker");
   // The capture reducer is an ordinary owner reducer, so the carried instance write set names the
   // resource it writes and a filled slot's write equality can be derived from it.
   let partsWrites: string[] = [];
@@ -698,13 +695,13 @@ export async function presentationCases(): Promise<string> {
   await construction.issueBindings(composition,plan,built,registry,"","{}",[],[]);
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   let view: string = built.instance.fragment.view;
-  insist(strings.contains(view,"ui.NumberText(value: state.total_display, prefix: \"Total: \", suffix: \"EUR\", decimals: 2)"),"a numeric figure binds no NumberText with its issued decimals: "+view);
-  insist(strings.contains(view,"ui.Text(text: \"Wake\") When(state.wake_ready) {ui.ClockText(minutes: state.wake_display)"),"a time_of_day figure loses its label or typed ClockText: "+view);
-  insist(strings.contains(view,"ui.ClockText(minutes: state.arrival_display)"),"the 17:15 time_of_day figure loses its typed ClockText: "+view);
-  insist(strings.contains(view,"ui.ClockText(minutes: state.early_display)"),"the 00:05 time_of_day figure loses its typed ClockText: "+view);
-  insist(strings.contains(view,"ui.NumberText(value: state.total_log_display, prefix: "+s.encode(label+" total: ")+", suffix: \"€\", decimals: 2)"),"the entries total binds no escaped prefix, unit or decimals: "+view);
-  insist(strings.contains(result.source.deal,"fixedText_log("),"an entry number field applies no issued decimals to its row text");
-  insist(strings.contains(result.source.dealui,s.encode(label+" total: ")),"the escaped label prefix reached the emitted view changed: "+result.source.dealui);
+  insist((view).includes("ui.NumberText(value: state.total_display, prefix: \"Total: \", suffix: \"EUR\", decimals: 2)"),"a numeric figure binds no NumberText with its issued decimals: "+view);
+  insist((view).includes("ui.Text(text: \"Wake\") When(state.wake_ready) {ui.ClockText(minutes: state.wake_display)"),"a time_of_day figure loses its label or typed ClockText: "+view);
+  insist((view).includes("ui.ClockText(minutes: state.arrival_display)"),"the 17:15 time_of_day figure loses its typed ClockText: "+view);
+  insist((view).includes("ui.ClockText(minutes: state.early_display)"),"the 00:05 time_of_day figure loses its typed ClockText: "+view);
+  insist((view).includes("ui.NumberText(value: state.total_log_display, prefix: "+s.encode(label+" total: ")+", suffix: \"€\", decimals: 2)"),"the entries total binds no escaped prefix, unit or decimals: "+view);
+  insist((result.source.deal).includes("fixedText_log("),"an entry number field applies no issued decimals to its row text");
+  insist((result.source.dealui).includes(s.encode(label+" total: ")),"the escaped label prefix reached the emitted view changed: "+result.source.dealui);
   return s.encode(result);
 }
 
@@ -723,8 +720,8 @@ export async function entryAggregateCases(): Promise<string> {
   let operandIds: string[] = []; let aggregateIds: string[] = [];
   for (let operand of figure.operands) { operandIds[operandIds.length] = operand.id; if (Object.hasOwn(operand,"aggregate")) { aggregateIds[aggregateIds.length] = operand.id; } }
   let operandText: string = s.encode(operandIds); let aggregateText: string = s.encode(aggregateIds);
-  insist(strings.contains(operandText,"count_spend") && strings.contains(operandText,"total_spend") && strings.contains(operandText,"total_logged"),"the issued entry aggregates are not formula operands: "+operandText);
-  insist(strings.contains(aggregateText,"count_spend") && strings.contains(aggregateText,"total_spend") && strings.contains(aggregateText,"total_logged"),"an issued entry aggregate carries no owning need: "+aggregateText);
+  insist((operandText).includes("count_spend") && (operandText).includes("total_spend") && (operandText).includes("total_logged"),"the issued entry aggregates are not formula operands: "+operandText);
+  insist((aggregateText).includes("count_spend") && (aggregateText).includes("total_spend") && (aggregateText).includes("total_logged"),"an issued entry aggregate carries no owning need: "+aggregateText);
   for (let operand of figure.operands) { if (operand.id === "total_spend") { insist(operand.type === "number" && operand.dependency === "f_parts_total_spend","an entry aggregate operand is not the emitted number field: "+operand.expression); } if (operand.id === "count_spend") { insist(operand.type === "number" && operand.dependency === "f_parts_count_spend","the count aggregate operand is not the emitted number field: "+operand.expression); } }
   insist(figure.expression.dependencies.length === 1 && figure.expression.dependencies[0] === "f_parts_total_spend","a figure over the entries total did not depend on its emitted getter: "+s.encode(figure.expression.dependencies));
   insist(countFigure.expression.dependencies.length === 1 && countFigure.expression.dependencies[0] === "f_parts_count_spend","a figure over the entries count did not depend on its emitted getter: "+s.encode(countFigure.expression.dependencies));
@@ -733,27 +730,27 @@ export async function entryAggregateCases(): Promise<string> {
   let sources: string[] = []; for (let alternative of enumeration.alternatives) { sources[sources.length] = alternative.source; }
   let counted: number = 0; for (let source of sources) { if (source === "total_spend") { counted = counted+1; } }
   let sourceText: string = s.encode(sources);
-  insist(strings.contains(sourceText,"count_spend") && strings.contains(sourceText,"total_spend") && counted === 1,"the alternative set does not hold each issued entry aggregate exactly once: "+sourceText);
+  insist((sourceText).includes("count_spend") && (sourceText).includes("total_spend") && counted === 1,"the alternative set does not hold each issued entry aggregate exactly once: "+sourceText);
   let registry: bindings.Registry = bindings.create([]);
   let choices: constructionSelection.Choice[] = [{need:"spend",alternative:"entries_spend",status:"selected",reason:""},{need:"total",alternative:"part_total",status:"selected",reason:""},{need:"records",alternative:"part_records",status:"selected",reason:""},{need:"logged",alternative:"entries_logged",status:"selected",reason:""},{need:"span",alternative:"part_span",status:"selected",reason:""}];
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
   insist(built.unavailable.length === 0,"a figure over an issued entry aggregate was not emitted: "+s.encode(built.unavailable));
   let result: composer.Result = await composer.assembleWith({screen:{title:"Spend",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations,registry,null);
-  insist(strings.contains(result.source.deal,"(state.f_parts_total_spend as number)"),"the figure does not read the emitted entries total");
-  insist(strings.contains(result.source.deal,"(state.f_parts_count_spend as number)"),"the figure does not read the emitted entries count");
-  insist(strings.contains(result.source.deal,"state.f_parts_total_spend_ready") && strings.contains(result.source.deal,"state.f_parts_count_spend_ready"),"a figure's readiness does not follow its entries aggregate");
-  insist(strings.contains(result.source.deal,"f_parts_total: (number | null);") && strings.contains(result.source.deal,"f_parts_records: (number | null);") && strings.contains(result.source.deal,"f_parts_span: (number | null);"),"the aggregate figures are not emitted derived fields");
+  insist((result.source.deal).includes("(state.f_parts_total_spend as number)"),"the figure does not read the emitted entries total");
+  insist((result.source.deal).includes("(state.f_parts_count_spend as number)"),"the figure does not read the emitted entries count");
+  insist((result.source.deal).includes("state.f_parts_total_spend_ready") && (result.source.deal).includes("state.f_parts_count_spend_ready"),"a figure's readiness does not follow its entries aggregate");
+  insist((result.source.deal).includes("f_parts_total: (number | null);") && (result.source.deal).includes("f_parts_records: (number | null);") && (result.source.deal).includes("f_parts_span: (number | null);"),"the aggregate figures are not emitted derived fields");
   // A figure naming an aggregate of an entries need it does not read is a located undeclared read.
   let unread: plans.Plan = plans.decode("{\"title\":\"Spend\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"spend\",\"type\":\"entries\",\"words\":\"Log spending\",\"reads\":[],\"spec\":{\"label\":\"Spending\",\"fields\":[{\"id\":\"amount\",\"label\":\"Amount\",\"kind\":\"number\",\"initial\":0,\"measure\":\"money\"}]}},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total spend\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total spend\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"count_spend\",\"example\":{\"inputs\":{\"count_spend\":1},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let refused: parts.Definitions = parts.defineWithProviders(unread,[]);
-  insist(refused.figures.length === 0 && refused.unavailable.length === 1 && strings.contains(refused.unavailable[0].reason,"does not declare in its reads"),"a figure naming an aggregate without reading its entries need kept no located reason: "+s.encode(refused.unavailable));
+  insist(refused.figures.length === 0 && refused.unavailable.length === 1 && (refused.unavailable[0].reason).includes("does not declare in its reads"),"a figure naming an aggregate without reading its entries need kept no located reason: "+s.encode(refused.unavailable));
   // A plan identifier that already carries an aggregate's name is a colliding alias: the plan rejects
   // with the offending name instead of issuing two operands for one id or failing later on a duplicate
   // resource at build.
   let colliding: plans.Plan = plans.decode("{\"title\":\"Count\",\"inputs\":[{\"id\":\"count_log\",\"label\":\"Count log\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"spec\":{\"label\":\"Log\",\"fields\":[{\"id\":\"amount\",\"label\":\"Amount\",\"kind\":\"number\",\"initial\":0,\"measure\":\"money\"}]}},{\"id\":\"twice\",\"type\":\"figure\",\"words\":\"Twice the count\",\"reads\":[\"count_log\"],\"spec\":{\"label\":\"Twice the count\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"count_log * 2\",\"example\":{\"inputs\":{\"count_log\":3},\"result\":6}}}],\"questions\":[]}",[],[],"","");
   let collidingReason: string = "";
   try { parts.defineWithProviders(colliding,[]); } catch (error) { collidingReason = (error as Error).message; }
-  insist(strings.contains(collidingReason,"Entry aggregate name collides with a plan identifier: count_log"),"a plan identifier colliding with an aggregate name kept no located reason: "+collidingReason);
+  insist((collidingReason).includes("Entry aggregate name collides with a plan identifier: count_log"),"a plan identifier colliding with an aggregate name kept no located reason: "+collidingReason);
   return s.encode(result);
 }
 export function main(): void { return; }
@@ -794,34 +791,34 @@ async function sceneRejection(subject: string, fields: string, functions: string
 }
 export async function sceneRejects(): Promise<string> {
   let reason: string = await sceneRejection("a read input without its snapshot field","snapshot_scene_value: number = 0; started_scene: boolean = false; settled_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];",sceneFunctions());
-  insist(strings.contains(reason,"Scene read input without a snapshot field: scene active"),"a scene read input without a snapshot field kept no located reason: "+reason);
+  insist((reason).includes("Scene read input without a snapshot field: scene active"),"a scene read input without a snapshot field kept no located reason: "+reason);
   reason = await sceneRejection("a second settle transition",sceneFields(),sceneFunctions()+" export function late(state: AppState, action: Frame): AppState {return {settled_scene: true};}");
-  insist(strings.contains(reason,"Scene settle transition is reachable twice for one start: scene"),"a settle transition reachable twice kept no located reason: "+reason);
+  insist((reason).includes("Scene settle transition is reachable twice for one start: scene"),"a settle transition reachable twice kept no located reason: "+reason);
   reason = await sceneRejection("a snapshot taken outside the start",sceneFields(),sceneFunctions()+" export function reset(state: AppState, action: Start): AppState {return {snapshot_scene_value: 0};}");
-  insist(strings.contains(reason,"Scene snapshot is taken outside its start: scene value"),"a snapshot outside the start kept no located reason: "+reason);
+  insist((reason).includes("Scene snapshot is taken outside its start: scene value"),"a snapshot outside the start kept no located reason: "+reason);
   reason = await sceneRejection("a start that does not copy its read input",sceneFields(),sceneFunctions().replace("snapshot_scene_value: (state.value as number), ","snapshot_scene_value: 0, "));
-  insist(strings.contains(reason,"Scene start does not copy read input value: scene"),"a start that copies no read input kept no located reason: "+reason);
+  insist((reason).includes("Scene start does not copy read input value: scene"),"a start that copies no read input kept no located reason: "+reason);
   reason = await sceneRejection("a start that takes no snapshot",sceneFields(),sceneFunctions().replace("snapshot_scene_value: (state.value as number), ","").replace("if (state.value_ready) { return {","if (state.value_ready) { let copy: number = (state.value as number); return {"));
-  insist(strings.contains(reason,"Scene start does not take a snapshot of value: scene"),"a start that takes no snapshot kept no located reason: "+reason);
+  insist((reason).includes("Scene start does not take a snapshot of value: scene"),"a start that takes no snapshot kept no located reason: "+reason);
   reason = await sceneRejection("a scene without its settled marker","snapshot_scene_value: number = 0; snapshot_scene_active: boolean = false; started_scene: boolean = false; frames_scene: number = 0; scene_shapes: graphics.Shape[] = [];",sceneFunctions());
-  insist(strings.contains(reason,"Scene without its settled_scene marker: scene"),"a scene without its settled marker kept no located reason: "+reason);
+  insist((reason).includes("Scene without its settled_scene marker: scene"),"a scene without its settled marker kept no located reason: "+reason);
   reason = await sceneRejection("a scene without a start action",sceneFields(),"export function shapesAt(frame: number): graphics.Shape[] {let shapes: graphics.Shape[] = [{tag: \"rect\", x: frame, y: 0, width: 20, height: 20, color: \"#3366ff\"}]; return shapes;} export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};}");
-  insist(strings.contains(reason,"Scene without a start action: scene"),"a scene without a start action kept no located reason: "+reason);
+  insist((reason).includes("Scene without a start action: scene"),"a scene without a start action kept no located reason: "+reason);
   reason = await sceneRefusal("a scene without a Surface",sceneFields(),sceneFunctions(),"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.Text(text: \"No surface\")}}");
-  insist(strings.contains(reason,"Scene without a Surface: scene"),"a scene without a Surface kept no located reason: "+reason);
+  insist((reason).includes("Scene without a Surface: scene"),"a scene without a Surface kept no located reason: "+reason);
   // A start that snapshots its read input without checking that input's readiness starts a scene on a
   // value the input does not hold, so the admission rejects it and the need stays open.
   reason = await sceneRejection("a start that checks no readiness",sceneFields(),sceneFunctions().replace("if (state.value_ready) { return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)}; } return {};","return {started_scene: true, settled_scene: false, frames_scene: 0, snapshot_scene_value: (state.value as number), snapshot_scene_active: state.active, scene_shapes: shapesAt(0)};"));
-  insist(strings.contains(reason,"Scene start does not check read input readiness: scene value"),"a start that checks no input readiness kept no located reason: "+reason);
+  insist((reason).includes("Scene start does not check read input readiness: scene value"),"a start that checks no input readiness kept no located reason: "+reason);
   // A frame that keeps advancing scene-owned state after the settled marker holds is not a one-way
   // settle: the admission reads the parsed branch guard and rejects the state change.
   reason = await sceneRejection("a frame that changes state after settling",sceneFields(),sceneFunctions().replace("export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};}","export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {frames_scene: state.frames_scene+1};}"));
-  insist(strings.contains(reason,"Scene changes state after settling: scene frames_scene"),"a frame that changes state after settling kept no located reason: "+reason);
+  insist((reason).includes("Scene changes state after settling: scene frames_scene"),"a frame that changes state after settling kept no located reason: "+reason);
   // A frame that advances in the else branch of its settled test records that advance under no branch atom,
   // so the admission reads the parsed guards and rejects the post-settle state change instead of admitting it
   // as part of the settle transition. The branch the analysis cannot negate is never proven one-way.
   reason = await sceneRejection("a frame that advances in the else branch of its settled test",sceneFields(),sceneFunctions().replace("export function frame(state: AppState, action: Frame): AppState {if (state.settled_scene) {return {};} let next: number = state.frames_scene+1; return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};}","export function frame(state: AppState, action: Frame): AppState {let next: number = state.frames_scene+1; if (!state.settled_scene) {return {frames_scene: next, settled_scene: next >= 30, scene_shapes: shapesAt(next)};} else {return {frames_scene: next};}}"));
-  insist(strings.contains(reason,"Scene changes state after settling: scene frames_scene"),"a frame that advances in the else branch of its settled test kept no located reason: "+reason);
+  insist((reason).includes("Scene changes state after settling: scene frames_scene"),"a frame that advances in the else branch of its settled test kept no located reason: "+reason);
   return "";
 }
 function clockConfig(): parts.Clock { return {intervalMs:1000,toleranceMs:2000}; }
@@ -838,7 +835,7 @@ export async function disclosureReplay(): Promise<null> {
   insist(catalogue.disclosed(entry,request,facts,false) === "","A blank row value stopped being admitted");
   entry.parameters = await catalogue.decode(metrics,JSON.parse("{\"values\":[{\"label\":\"Rent\",\"value\":\"1700\"}]}"));
   let denial: string = catalogue.disclosed(entry,request,facts,false);
-  insist(denial !== "" && strings.contains(denial,"section_facts") && strings.contains(denial,"value"),"Invented row admitted: "+denial);
+  insist(denial !== "" && (denial).includes("section_facts") && (denial).includes("value"),"Invented row admitted: "+denial);
   // Only the empty string carries no content; a whitespace value that occurs nowhere rejects.
   entry.parameters = await catalogue.decode(metrics,JSON.parse("{\"values\":[{\"label\":\"Rent\",\"value\":\"\\t\"}]}"));
   denial = catalogue.disclosed(entry,request,facts,false);
@@ -850,11 +847,11 @@ export async function disclosureReplay(): Promise<null> {
   insist(catalogue.disclosed(entry,request,facts,false) === "","Disclosed checklist row rejected");
   entry.parameters = await catalogue.decode(checklist,JSON.parse("{\"items\":[{\"id\":\"deposit\",\"label\":\"deposit\",\"detail\":\"2400\"}]}"));
   denial = catalogue.disclosed(entry,request,facts,false);
-  insist(strings.contains(denial,"section_steps") && strings.contains(denial,"detail"),"Invented checklist detail admitted: "+denial);
+  insist((denial).includes("section_steps") && (denial).includes("detail"),"Invented checklist detail admitted: "+denial);
   let note: catalogue.Definition = definition("note");
   entry = {need:"memo",definition:note,parameters:await catalogue.decode(note,JSON.parse("{\"text\":\"ask about the deposit\"}")),accepted:true,reason:""};
   denial = catalogue.disclosed(entry,request,facts,true);
-  insist(strings.contains(denial,"section_memo"),"Invented user-owned note admitted: "+denial);
+  insist((denial).includes("section_memo"),"Invented user-owned note admitted: "+denial);
   insist(catalogue.disclosed(entry,request,facts,false) === "","Authored non-owned note rejected");
   entry.parameters = await catalogue.decode(note,JSON.parse("{\"title\":\"Nobody wrote this\",\"text\":\"ask about the deposit\"}"));
   insist(catalogue.disclosed(entry,request,facts,false) === "","Title or subtitle became content");
@@ -864,7 +861,7 @@ export async function disclosureReplay(): Promise<null> {
   insist(catalogue.disclosed(entry,request,facts,false) === "","Disclosed key_facts row rejected");
   entry.parameters = await catalogue.decode(keyFacts,JSON.parse("{\"items\":[{\"label\":\"Rent\",\"value\":\"5000\"}]}"));
   denial = catalogue.disclosed(entry,request,facts,false);
-  insist(strings.contains(denial,"section_facts") && strings.contains(denial,"value"),"Invented key_facts value admitted: "+denial);
+  insist((denial).includes("section_facts") && (denial).includes("value"),"Invented key_facts value admitted: "+denial);
   return null;
 }
 // The shared bound decides which calculation question a figure is asked from the figure's own operand
@@ -982,61 +979,61 @@ export async function assemblyCases(): Promise<string> {
   let chat: composer.ChatRoot = {children:[{instance:"a",label:"One"},{instance:"b",label:"Two"}],initialSelection:0};
   let result: composer.Result = await composer.assembleWith(composition,assemblyComputations(),registry,chat);
   let source: string = result.source.deal; let view: string = result.source.dealui;
-  insist(strings.contains(source,"revision_write: number;") && strings.contains(source,"status_write: string;"),"Operation revision field missing");
-  insist(strings.contains(source,"export function invocationCurrent(state: AppState, operationId: string, sequence: number, phase: string, revision: number): boolean"),"Currentness hook signature changed");
-  insist(strings.contains(source,"state.revision_write === revision"),"Hook does not compare the issued revision");
+  insist((source).includes("revision_write: number;") && (source).includes("status_write: string;"),"Operation revision field missing");
+  insist((source).includes("export function invocationCurrent(state: AppState, operationId: string, sequence: number, phase: string, revision: number): boolean"),"Currentness hook signature changed");
+  insist((source).includes("state.revision_write === revision"),"Hook does not compare the issued revision");
   // The expiry prerequisite is emitted beside the four operation fields and the hook reads it: an
   // operation whose recorded instant has passed is never current, whichever sequence, phase and
   // revision it presents.
-  insist(strings.contains(source,"expires_write: number;") && strings.contains(source,"expired_write: boolean;") && strings.contains(source,"period_write: number;"),"Operation expiry prerequisites missing");
-  insist(strings.contains(source,"state.expired_write === false"),"Hook ignores the issued expiry prerequisite");
-  insist(strings.contains(source,"export function expireOperations(state: AppState, at: number, period: number): AppState"),"Expiry transition missing");
-  insist(strings.contains(source,"let decided: boolean = Number.isFinite(period) && Math.floor(period) === period && period >= 0;") && strings.contains(source,"if (!expired_write && ((state.period_write >= 0 && (!decided || state.period_write !== period)) || (state.expires_write !== 0 && (!Number.isFinite(at) || at >= state.expires_write)))) { expired_write = true; }"),"Expiry transition does not retire the recorded instant and its Session clock period");
+  insist((source).includes("expires_write: number;") && (source).includes("expired_write: boolean;") && (source).includes("period_write: number;"),"Operation expiry prerequisites missing");
+  insist((source).includes("state.expired_write === false"),"Hook ignores the issued expiry prerequisite");
+  insist((source).includes("export function expireOperations(state: AppState, at: number, period: number): AppState"),"Expiry transition missing");
+  insist((source).includes("let decided: boolean = Number.isFinite(period) && Math.floor(period) === period && period >= 0;") && (source).includes("if (!expired_write && ((state.period_write >= 0 && (!decided || state.period_write !== period)) || (state.expires_write !== 0 && (!Number.isFinite(at) || at >= state.expires_write)))) { expired_write = true; }"),"Expiry transition does not retire the recorded instant and its Session clock period");
   // Admission writes the invocation record of the operation it admits through its own emitted transition:
   // the issued status, the captured sequence and phase and the recorded deadline, so a retry can be
   // current again while the correlation of the expired invocation stays stale. The candidate the owner
   // decided about commits with that record, so an attempt the record does not admit leaves the
   // pre-reducer state and its private attempt unwritten. Settlement records the classified status of the
   // invocation that answers it and nothing of any other.
-  insist(strings.contains(source,"export function admitOperation(state: AppState, candidate: AppState, operationId: string, sequence: number, phase: string, expiresAt: number, admittedAt: number, period: number): AppState") && strings.contains(source,"status_write: \"pending\"") && strings.contains(source,"sequence_write: sequence") && strings.contains(source,"phase_write: phase") && strings.contains(source,"expires_write: expiresAt") && strings.contains(source,"period_write: period"),"Admission-recording transition missing or incomplete");
-  insist(strings.contains(source,"if (operationId === \"write\" && state.status_write !== \"pending\") { return recompute({") && strings.contains(source,"f_a_value: candidate.f_a_value") && strings.contains(source,"return state;") ,"Admission does not commit the owner candidate with the record it admits, or does not return the pre-reducer state");
-  insist(strings.contains(source,"export function settleOperation(state: AppState, operationId: string, sequence: number, status: string, at: number): AppState") && strings.contains(source,"status_write: status"),"Reply settlement transition missing");
-  insist(strings.contains(source,"live.status_write === \"pending\" && live.sequence_write === sequence"),"Settlement does not answer only the invocation it belongs to");
-  insist(strings.contains(source,"candidate.status_write === \"pending\"") ,"Restore does not retire a pending invocation to stale");
+  insist((source).includes("export function admitOperation(state: AppState, candidate: AppState, operationId: string, sequence: number, phase: string, expiresAt: number, admittedAt: number, period: number): AppState") && (source).includes("status_write: \"pending\"") && (source).includes("sequence_write: sequence") && (source).includes("phase_write: phase") && (source).includes("expires_write: expiresAt") && (source).includes("period_write: period"),"Admission-recording transition missing or incomplete");
+  insist((source).includes("if (operationId === \"write\" && state.status_write !== \"pending\") { return recompute({") && (source).includes("f_a_value: candidate.f_a_value") && (source).includes("return state;") ,"Admission does not commit the owner candidate with the record it admits, or does not return the pre-reducer state");
+  insist((source).includes("export function settleOperation(state: AppState, operationId: string, sequence: number, status: string, at: number): AppState") && (source).includes("status_write: status"),"Reply settlement transition missing");
+  insist((source).includes("live.status_write === \"pending\" && live.sequence_write === sequence"),"Settlement does not answer only the invocation it belongs to");
+  insist((source).includes("candidate.status_write === \"pending\"") ,"Restore does not retire a pending invocation to stale");
   insist(result.metadata.operations[0].expires === "expires_write" && result.metadata.operations[0].expired === "expired_write" && result.metadata.operations[0].period === "period_write","Operation metadata lost its expiry prerequisites");
-  insist(strings.contains(source,"export function bump(next: AppState, previous: AppState): AppState"),"Revision bump missing");
-  insist(strings.contains(source,"next.f_a_value !== previous.f_a_value"),"Bump does not count the issued dependency");
+  insist((source).includes("export function bump(next: AppState, previous: AppState): AppState"),"Revision bump missing");
+  insist((source).includes("next.f_a_value !== previous.f_a_value"),"Bump does not count the issued dependency");
   insist(result.metadata.operations.length === 1 && s.contains(result.metadata.operations[0].dependencies,"f_a_value"),"Operation dependency set lost");
   insist(result.metadata.slots.length === 3,"Slot records missing");
   insist(s.contains(result.metadata.slots[0].writes,"f_a_value") && (result.metadata.slots[1].writes.length === 0),"Slot writes are not the written resources");
   insist(s.contains(result.metadata.slots[2].writes,"f_a_value"),"A second slot filled by the same instance claims nothing");
   insist(result.metadata.slots[0].event === "" && result.metadata.slots[1].status === "open","Slot event/status lost");
   insist(result.metadata.publications.length === 3,"A repeated publication identity was minted twice or a derived output was dropped");
-  insist(strings.contains(source,"export function publish_f_a_published(state: AppState): number") && strings.contains(source,"export function ready_f_a_published(state: AppState): boolean"),"Filled slot published no pair");
+  insist((source).includes("export function publish_f_a_published(state: AppState): number") && (source).includes("export function ready_f_a_published(state: AppState): boolean"),"Filled slot published no pair");
   // A derived output is stored as number | null, so its getter keeps the declared number signature by
   // throwing its located reason while unready and returning the stored value only when ready.
-  insist(strings.contains(source,"export function publish_f_a_doubled(state: AppState): number") && strings.contains(source,"if (!state.f_a_double_ready) { throw {name: \"EMPTY_SLOT\", message: state.f_a_double_reason}; }") && strings.contains(source,"(state.f_a_double as number)"),"Derived publication getter is not signature-correct");
-  insist(strings.contains(source,"export function ready_f_a_doubled(state: AppState): boolean") && strings.contains(source,"return state.f_a_double_ready;"),"Derived publication readiness lost");
-  insist(strings.contains(source,"export function publish_open_focus(state: AppState): number") && strings.contains(source,"EMPTY_SLOT"),"Open slot substitutes a value");
-  insist(strings.contains(source,"f_b_external: number;") && strings.contains(source,"f_b_external: 7") && !strings.contains(source,"f_b_external: (number | null)"),"Optional reader fallback not resolved as a typed nonnullable value");
-  insist(strings.contains(source,"export function f_b_whenFinished(state: AppState): AppState {") && strings.contains(source,"return {f_b_flag: true"),"Hole body not emitted in place of the default");
+  insist((source).includes("export function publish_f_a_doubled(state: AppState): number") && (source).includes("if (!state.f_a_double_ready) { throw {name: \"EMPTY_SLOT\", message: state.f_a_double_reason}; }") && (source).includes("(state.f_a_double as number)"),"Derived publication getter is not signature-correct");
+  insist((source).includes("export function ready_f_a_doubled(state: AppState): boolean") && (source).includes("return state.f_a_double_ready;"),"Derived publication readiness lost");
+  insist((source).includes("export function publish_open_focus(state: AppState): number") && (source).includes("EMPTY_SLOT"),"Open slot substitutes a value");
+  insist((source).includes("f_b_external: number;") && (source).includes("f_b_external: 7") && !(source).includes("f_b_external: (number | null)"),"Optional reader fallback not resolved as a typed nonnullable value");
+  insist((source).includes("export function f_b_whenFinished(state: AppState): AppState {") && (source).includes("return {f_b_flag: true"),"Hole body not emitted in place of the default");
   insist(result.metadata.composites.length === 1 && result.metadata.composites[0].action === "Apply","Composite transaction missing from metadata");
   // The composite is one emitted transaction: a composition-scope nominal class with one payload field
   // per ordered arm, one wrapper applying the owner reducers to one candidate in declaration order,
   // and one update that recomputes and commits once.
-  insist(strings.contains(source,"export class Composite_Apply { arm0: f_a_Change; arm1: f_a_Capture; arm2: f_b_Switch; }"),"The composite action class is not emitted with its ordered arm payloads");
-  insist(strings.contains(source,"export function composite_Apply(state: AppState, action: Composite_Apply): AppState") && strings.contains(source,"let candidate: AppState = state;"),"The composite transaction wrapper is not emitted");
-  insist(strings.contains(source,"candidate = f_a_change(candidate, action.arm0);") && strings.contains(source,"candidate = f_a_capture(candidate, action.arm1);") && strings.contains(source,"candidate = f_b_switchValue(candidate, action.arm2);"),"The composite arms do not run against one candidate in declaration order");
+  insist((source).includes("export class Composite_Apply { arm0: f_a_Change; arm1: f_a_Capture; arm2: f_b_Switch; }"),"The composite action class is not emitted with its ordered arm payloads");
+  insist((source).includes("export function composite_Apply(state: AppState, action: Composite_Apply): AppState") && (source).includes("let candidate: AppState = state;"),"The composite transaction wrapper is not emitted");
+  insist((source).includes("candidate = f_a_change(candidate, action.arm0);") && (source).includes("candidate = f_a_capture(candidate, action.arm1);") && (source).includes("candidate = f_b_switchValue(candidate, action.arm2);"),"The composite arms do not run against one candidate in declaration order");
   insist(source.indexOf("candidate = f_a_change(candidate, action.arm0);") < source.indexOf("candidate = f_a_capture(candidate, action.arm1);"),"The composite arms are not in declaration order");
-  insist(strings.contains(source,"export function update_Apply(state: AppState, action: Composite_Apply): AppState") && strings.contains(source,"recompute(composite_Apply(state, action))"),"The composite update does not recompute and commit exactly once");
+  insist((source).includes("export function update_Apply(state: AppState, action: Composite_Apply): AppState") && (source).includes("recompute(composite_Apply(state, action))"),"The composite update does not recompute and commit exactly once");
   insist(result.metadata.composites[0].type === "Composite_Apply" && result.metadata.composites[0].update === "update_Apply" && result.metadata.composites[0].arms.length === 3,"The issued composite dispatch identity is missing");
   let collidingComposites: screens.Composite[] = [{action:"chat",arms:[{instance:"a",action:"Change"},{instance:"b",action:"Switch"}]}];
   let collided: boolean = false;
   try { await composer.assembleWith(assembly(instances,slots,collidingComposites,"chat"),assemblyComputations(),bindings.create([]),chat); } catch (error) { collided = true; }
   insist(collided,"a composite reusing the chat-root update identity assembled");
-  insist(strings.contains(view,"ui.Tabs(labels: state.chat_labels, selected: state.chat_selected"),"Chat root Tabs missing");
-  insist(strings.contains(source,"chat_labels: string[];") && strings.contains(source,"chat_labels: [\"One\", \"Two\"]"),"Issued chat labels are not authoritative state");
-  insist(strings.contains(source,"chat_selected: number;"),"Chat selection is not authoritative state");
+  insist((view).includes("ui.Tabs(labels: state.chat_labels, selected: state.chat_selected"),"Chat root Tabs missing");
+  insist((source).includes("chat_labels: string[];") && (source).includes("chat_labels: [\"One\", \"Two\"]"),"Issued chat labels are not authoritative state");
+  insist((source).includes("chat_selected: number;"),"Chat selection is not authoritative state");
   // `writes` is exactly what the filling reducers write, and a non-filled slot writes nothing.
   let partialSlots: screens.Slot[] = [slot("a","filled","a"),slot("b","missing","a")];
   let partial: composer.Result = await composer.assembleWith(assembly([owner("a",3)],partialSlots,[],"screen"),[assemblyComputations()[0]],bindings.create([]),null);
@@ -1062,16 +1059,16 @@ export async function assemblyRejects(): Promise<null> {
   let cyclic: screens.Instance = owner("a",3);
   cyclic.fragment.declarations = cyclic.fragment.declarations+" export class Capture {}";
   cyclic.fragment.updates[cyclic.fragment.updates.length] = {action:"Capture",function:"capture"};
-  cyclic.fragment.helpers = strings.replace(cyclic.fragment.helpers,"return {value: action.value, double: state.double};","return {value: state.sequence, double: state.double};")+" export function readValue(state: AppState): number { return state.value; } export function capture(state: AppState, action: Capture): AppState { return {sequence: readValue(state)}; }";
+  cyclic.fragment.helpers = (cyclic.fragment.helpers).replace("return {value: action.value, double: state.double};","return {value: state.sequence, double: state.double};")+" export function readValue(state: AppState): number { return state.value; } export function capture(state: AppState, action: Capture): AppState { return {sequence: readValue(state)}; }";
   let message: string = "";
   try { await composer.assembleWith(assembly([cyclic],[],[{action:"Cycle",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null); }
   catch (error) { message = (error as Error).message; }
-  insist(strings.contains(message,"Composite arms form a synchronous ordering cycle: Cycle"),"helper-read cycle admitted: "+message);
-  cyclic.fragment.helpers = strings.replace(cyclic.fragment.helpers,"return {sequence: readValue(state)};","return {value: readValue(state)};");
+  insist((message).includes("Composite arms form a synchronous ordering cycle: Cycle"),"helper-read cycle admitted: "+message);
+  cyclic.fragment.helpers = (cyclic.fragment.helpers).replace("return {sequence: readValue(state)};","return {value: readValue(state)};");
   message = "";
   try { await composer.assembleWith(assembly([cyclic],[],[{action:"Clash",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null); }
   catch (error) { message = (error as Error).message; }
-  insist(strings.contains(message,"Composite arms write one resource: Clash f_a_value"),"conflicting write admitted: "+message);
+  insist((message).includes("Composite arms write one resource: Clash f_a_value"),"conflicting write admitted: "+message);
   let triangle: screens.Instance = owner("a",3);
   triangle.fragment.fields[triangle.fragment.fields.length] = {name:"third",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"a"};
   triangle.fragment.declarations = triangle.fragment.declarations+" export class Capture {} export class Finish {}";
@@ -1081,28 +1078,28 @@ export async function assemblyRejects(): Promise<null> {
   message = "";
   try { await composer.assembleWith(assembly([triangle],[],[{action:"Triangle",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"},{instance:"a",action:"Finish"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null); }
   catch (error) { message = (error as Error).message; }
-  insist(strings.contains(message,"Composite arms form a synchronous ordering cycle: Triangle"),"three-arm helper cycle admitted: "+message);
-  triangle.fragment.helpers = strings.replace(triangle.fragment.helpers,"return {value: state.third};","return {value: action.value};");
+  insist((message).includes("Composite arms form a synchronous ordering cycle: Triangle"),"three-arm helper cycle admitted: "+message);
+  triangle.fragment.helpers = (triangle.fragment.helpers).replace("return {value: state.third};","return {value: action.value};");
   let acyclic: composer.Result = await composer.assembleWith(assembly([triangle],[],[{action:"Chain",arms:[{instance:"a",action:"Change"},{instance:"a",action:"Capture"},{instance:"a",action:"Finish"}]}],"screen"),[assemblyComputations()[0]],bindings.create([]),null);
   insist(acyclic.metadata.composites.length === 1,"valid three-arm helper chain rejected");
   let instances: screens.Instance[] = [owner("a",3)];
   instances[0].fragment.declarations = "import * as logs from \"std/console\";"+instances[0].fragment.declarations;
   let refused: boolean = false; let moduleReason: string = "";
   try { await composer.assembleWith(assembly(instances,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; moduleReason = (error as Error).message; }
-  insist(refused && strings.contains(moduleReason,"unissued module"),"Unissued module admitted at assembly: "+moduleReason);
+  insist(refused && (moduleReason).includes("unissued module"),"Unissued module admitted at assembly: "+moduleReason);
   // A fragment-declared root view is reported by the qualification mechanism as a fact and rejected by
   // compiled ownership policy with the instance and the view, never by a tooling admission decision.
   let rooted: screens.Instance[] = [owner("a",3)];
   rooted[0].fragment.view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; // @ui-root\nexport view Panel(state: app.AppState): View { ui.Column() { ui.Text(text: \"x\") } }";
   refused = false; let rootReason: string = "";
   try { await composer.assembleWith(assembly(rooted,[],[],"screen"),[assemblyComputations()[0]],bindings.create([]),null); } catch (error) { refused = true; rootReason = (error as Error).message; }
-  insist(refused && strings.contains(rootReason,"Fragment declares a root view: a.Panel"),"A fragment-declared root view was admitted: "+rootReason);
+  insist(refused && (rootReason).includes("Fragment declares a root view: a.Panel"),"A fragment-declared root view was admitted: "+rootReason);
   let derived: screens.Instance[] = [owner("a",3)];
   derived[0].fragment.helpers = derived[0].fragment.helpers+" export function overwrite(state: AppState, action: Change): AppState { return {double: 1}; }";
   derived[0].fragment.updates[0] = {action:"Change",function:"overwrite"};
   refused = false; let derivedReason: string = "";
   try { await composer.assembleWith(assembly(derived,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; derivedReason = (error as Error).message; }
-  insist(refused && strings.contains(derivedReason,"derived or foreign resource"),"Write to a derived resource admitted: "+derivedReason);
+  insist(refused && (derivedReason).includes("derived or foreign resource"),"Write to a derived resource admitted: "+derivedReason);
   // A reducer that writes through a local borrowing state is not a trusted owner write summary: the
   // alias write would escape every qualified-resource check, so assembly rejects it with the target.
   let conditionalWrite: screens.Instance[] = [owner("a",3)];
@@ -1111,13 +1108,13 @@ export async function assemblyRejects(): Promise<null> {
   conditionalWrite[0].fragment.updates[0] = {action:"Change",function:"conditionalWrite"};
   refused = false; let conditionalReason: string = "";
   try { await composer.assembleWith(assembly(conditionalWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; conditionalReason = (error as Error).message; }
-  insist(refused && strings.contains(conditionalReason,"Borrowed state is written"),"A borrow created by a conditional branch was admitted: "+conditionalReason);
+  insist(refused && (conditionalReason).includes("Borrowed state is written"),"A borrow created by a conditional branch was admitted: "+conditionalReason);
   let aliasedWrite: screens.Instance[] = [owner("a",3)];
   aliasedWrite[0].fragment.helpers = aliasedWrite[0].fragment.helpers+" export function aliasWrite(state: AppState, action: Change): AppState { let next = state; next.value = 9; return next; }";
   aliasedWrite[0].fragment.updates[0] = {action:"Change",function:"aliasWrite"};
   refused = false; let aliasReason: string = "";
   try { await composer.assembleWith(assembly(aliasedWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; aliasReason = (error as Error).message; }
-  insist(refused && strings.contains(aliasReason,"Borrowed state is written"),"A borrowed-state alias write was admitted: "+aliasReason);
+  insist(refused && (aliasReason).includes("Borrowed state is written"),"A borrowed-state alias write was admitted: "+aliasReason);
   // An element write through a local that borrows a state array is the same borrowed write. The
   // declared array field, the typed local and the literal element would otherwise qualify and
   // assemble, so only the borrowed-write fact can refuse it.
@@ -1127,7 +1124,7 @@ export async function assemblyRejects(): Promise<null> {
   elementWrite[0].fragment.updates[0] = {action:"Change",function:"elementWrite"};
   refused = false; let elementReason: string = "";
   try { await composer.assembleWith(assembly(elementWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; elementReason = (error as Error).message; }
-  insist(refused && strings.contains(elementReason,"Borrowed state is written"),"A borrowed-state element write was admitted: "+elementReason);
+  insist(refused && (elementReason).includes("Borrowed state is written"),"A borrowed-state element write was admitted: "+elementReason);
   // A for-of binding over a borrowed array is a borrowed element, and a call on a borrowed value is a
   // borrowed mutation; both otherwise qualify and assemble.
   let loopWrite: screens.Instance[] = [owner("a",3)];
@@ -1137,14 +1134,14 @@ export async function assemblyRejects(): Promise<null> {
   loopWrite[0].fragment.updates[0] = {action:"Change",function:"loopWrite"};
   refused = false; let loopReason: string = "";
   try { await composer.assembleWith(assembly(loopWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; loopReason = (error as Error).message; }
-  insist(refused && strings.contains(loopReason,"Borrowed state is written"),"A borrowed for-of element write was admitted: "+loopReason);
+  insist(refused && (loopReason).includes("Borrowed state is written"),"A borrowed for-of element write was admitted: "+loopReason);
   let callWrite: screens.Instance[] = [owner("a",3)];
   callWrite[0].fragment.fields[callWrite[0].fragment.fields.length] = {name:"rows",type:"string[]",role:"authoritative",dependencies:[],initial:"[]",owner:"a"};
   callWrite[0].fragment.helpers = callWrite[0].fragment.helpers+" export function callWrite(state: AppState, action: Change): AppState { let rows: string[] = state.rows; rows.push(\"x\"); return {value: 1}; }";
   callWrite[0].fragment.updates[0] = {action:"Change",function:"callWrite"};
   refused = false; let callReason: string = "";
   try { await composer.assembleWith(assembly(callWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; callReason = (error as Error).message; }
-  insist(refused && strings.contains(callReason,"Borrowed state is written"),"A mutating call on a borrowed value was admitted: "+callReason);
+  insist(refused && (callReason).includes("Borrowed state is written"),"A mutating call on a borrowed value was admitted: "+callReason);
   // A state-rooted element, nested or method write mutates the previous commit in place, so the tooling
   // records it as a borrowed write too.
   let stateWrite: screens.Instance[] = [owner("a",3)];
@@ -1153,7 +1150,7 @@ export async function assemblyRejects(): Promise<null> {
   stateWrite[0].fragment.updates[0] = {action:"Change",function:"stateWrite"};
   refused = false; let stateReason: string = "";
   try { await composer.assembleWith(assembly(stateWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; stateReason = (error as Error).message; }
-  insist(refused && strings.contains(stateReason,"Borrowed state is written"),"A state-rooted element write was admitted: "+stateReason);
+  insist(refused && (stateReason).includes("Borrowed state is written"),"A state-rooted element write was admitted: "+stateReason);
   let stateNested: screens.Instance[] = [owner("a",3)];
   stateNested[0].fragment.declarations = stateNested[0].fragment.declarations+" export class Row { text: string; }";
   stateNested[0].fragment.fields[stateNested[0].fragment.fields.length] = {name:"items",type:"Row[]",role:"authoritative",dependencies:[],initial:"[]",owner:"a"};
@@ -1163,14 +1160,14 @@ export async function assemblyRejects(): Promise<null> {
   try { await composer.assembleWith(assembly(stateNested,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; nestedReason = (error as Error).message; }
   // A nested state target is either attributed as a borrowed write or refused as an unverified summary;
   // both are refusals, never an admitted in-place mutation.
-  insist(refused && (strings.contains(nestedReason,"Borrowed state is written") || strings.contains(nestedReason,"unverified write summary")),"A state-rooted nested write was admitted: "+nestedReason);
+  insist(refused && ((nestedReason).includes("Borrowed state is written") || (nestedReason).includes("unverified write summary")),"A state-rooted nested write was admitted: "+nestedReason);
   let stateCall: screens.Instance[] = [owner("a",3)];
   stateCall[0].fragment.fields[stateCall[0].fragment.fields.length] = {name:"rows",type:"string[]",role:"authoritative",dependencies:[],initial:"[]",owner:"a"};
   stateCall[0].fragment.helpers = stateCall[0].fragment.helpers+" export function stateCall(state: AppState, action: Change): AppState { state.rows.push(\"x\"); return {value: 1}; }";
   stateCall[0].fragment.updates[0] = {action:"Change",function:"stateCall"};
   refused = false; let stateCallReason: string = "";
   try { await composer.assembleWith(assembly(stateCall,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; stateCallReason = (error as Error).message; }
-  insist(refused && strings.contains(stateCallReason,"Borrowed state is written"),"A mutating call on the state parameter was admitted: "+stateCallReason);
+  insist(refused && (stateCallReason).includes("Borrowed state is written"),"A mutating call on the state parameter was admitted: "+stateCallReason);
   // A borrow established by an assignment inside a branch is ambiguous after the branch, so a later
   // write through the local is still a borrowed write.
   let blockWrite: screens.Instance[] = [owner("a",3)];
@@ -1180,7 +1177,7 @@ export async function assemblyRejects(): Promise<null> {
   blockWrite[0].fragment.updates[0] = {action:"Change",function:"blockWrite"};
   refused = false; let blockReason: string = "";
   try { await composer.assembleWith(assembly(blockWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; blockReason = (error as Error).message; }
-  insist(refused && strings.contains(blockReason,"Borrowed state is written"),"A borrow assigned inside a branch was admitted: "+blockReason);
+  insist(refused && (blockReason).includes("Borrowed state is written"),"A borrow assigned inside a branch was admitted: "+blockReason);
   // Fresh local computation is legal: a local-only element write and a read-only borrow assemble.
   let localWrite: screens.Instance[] = [owner("a",3)];
   localWrite[0].fragment.helpers = localWrite[0].fragment.helpers+" export function localWrite(state: AppState, action: Change): AppState { let rows: string[] = []; rows[0] = \"x\"; return {value: 1}; }";
@@ -1218,13 +1215,13 @@ export async function assemblyRejects(): Promise<null> {
   unverifiedWrite[0].fragment.updates[0] = {action:"Change",function:"unverifiedWrite"};
   refused = false; let unverifiedReason: string = "";
   try { await composer.assembleWith(assembly(unverifiedWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; unverifiedReason = (error as Error).message; }
-  insist(refused && strings.contains(unverifiedReason,"unverified write summary"),"A reducer with an unverified write summary was admitted: "+unverifiedReason);
+  insist(refused && (unverifiedReason).includes("unverified write summary"),"A reducer with an unverified write summary was admitted: "+unverifiedReason);
   let declared: screens.Instance[] = [owner("a",3)];
   declared[0].fragment.fields[declared[0].fragment.fields.length] = {name:"never",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"a"};
   declared[0].fragment.owns = ["never"];
   let accepted: composer.Result = await composer.assembleWith(assembly(declared,[],[],"screen"),[assemblyComputations()[0]],bindings.create([]),null);
   insist(accepted.fields.length > 0,"Declared ownership notice rejected the composition");
-  insist(accepted.metadata.notices.length === 1 && strings.contains(accepted.metadata.notices[0],"never"),"A declared owns entry that no reducer writes issued no notice");
+  insist(accepted.metadata.notices.length === 1 && (accepted.metadata.notices[0]).includes("never"),"A declared owns entry that no reducer writes issued no notice");
   // An inexpressible binding keeps its need open with a located reason and publishes nothing.
   let bindRegistry: bindings.Registry = bindings.create([contract()]);
   let rejectedBindings: string[] = await bindings.issueComposition(bindRegistry,JSON.parse("{\"bad\":{\"module\":\"demo/facts\",\"function\":\"write\",\"arguments\":{\"value\":\"missing\"}}}"),{},"Record the value","facts");
@@ -1258,7 +1255,7 @@ export async function assemblyRejects(): Promise<null> {
   let foreignPartKind: screens.Slot[] = [slot("a","filled","a")]; foreignPartKind[0].allowedKinds = ["figure"];
   refused = false; let partKindReason: string = "";
   try { await composer.assembleWith(assembly([implementedPart],foreignPartKind,[],"screen"),[assemblyComputations()[0]],bindings.create([]),null); } catch (error) { refused = true; partKindReason = (error as Error).message; }
-  insist(refused && strings.contains(partKindReason,"not implemented by its instance"),"A part slot whose kind the instance does not implement assembled: "+partKindReason);
+  insist(refused && (partKindReason).includes("not implemented by its instance"),"A part slot whose kind the instance does not implement assembled: "+partKindReason);
   let ownPartKind: screens.Slot[] = [slot("a","filled","a")]; ownPartKind[0].allowedKinds = ["clock"];
   let implementedResult: composer.Result = await composer.assembleWith(assembly([implementedPart],ownPartKind,[],"screen"),[assemblyComputations()[0]],bindings.create([]),null);
   insist(implementedResult.metadata.slots[0].allowedKinds.length === 1 && implementedResult.metadata.slots[0].allowedKinds[0] === "clock","the implemented part kind was not issued");
@@ -1282,7 +1279,7 @@ export async function assemblyRejects(): Promise<null> {
   routedSlots[1].event = "countdown_end"; routedSlots[1].trigger = "a";
   refused = false; let routedReason: string = "";
   try { await composer.assembleWith(assembly([owner("a",3)],routedSlots,[],"screen"),[assemblyComputations()[0]],bindings.create([]),null); } catch (error) { refused = true; routedReason = (error as Error).message; }
-  insist(refused && strings.contains(routedReason,"Event slot without its issued operation identity: b countdown_end"),"A checked trigger without an issued operation was admitted: "+routedReason);
+  insist(refused && (routedReason).includes("Event slot without its issued operation identity: b countdown_end"),"A checked trigger without an issued operation was admitted: "+routedReason);
   // A handler no view, effect, slot trigger or composite reaches rejects.
   let unreachable: screens.Instance[] = [owner("a",3)];
   unreachable[0].fragment.updates[unreachable[0].fragment.updates.length] = {action:"Ghost",function:"change"};  refused = false;
@@ -1300,7 +1297,7 @@ export async function assemblyRejects(): Promise<null> {
   unissuedBody[0].bodies = {ghostHole:"return state;"};
   refused = false; let unissuedBodyReason: string = "";
   try { await composer.assembleWith(assembly(unissuedBody,[],[],"screen"),[assemblyComputations()[0]],bindings.create([]),null); } catch (error) { refused = true; unissuedBodyReason = (error as Error).message; }
-  insist(refused && strings.contains(unissuedBodyReason,"Unissued body: ghostHole"),"A body for an undeclared hole was admitted: "+unissuedBodyReason);
+  insist(refused && (unissuedBodyReason).includes("Unissued body: ghostHole"),"A body for an undeclared hole was admitted: "+unissuedBodyReason);
   // `host/storage` is effect-bound at every position that reaches generated source. A field initializer
   // is emitted into initialState(), so a storage call there runs at mount outside every effect and rejects.
   let storageInit: screens.Instance[] = [fragment("a","3")];
@@ -1309,7 +1306,7 @@ export async function assemblyRejects(): Promise<null> {
   refused = false;
   let storageMessage: string = "";
   try { await composer.assembleWith(assembly(storageInit,[],[],"screen"),[{instance:"a",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_a_value"]}],bindings.create([]),null); } catch (errorUnknown) { let error: Error = errorUnknown as Error; refused = true; storageMessage = error.message; }
-  insist(refused && strings.contains(storageMessage,"effect-bound storage") && strings.contains(storageMessage,"a.sequence"),"host/storage in a field initializer was admitted: "+storageMessage);
+  insist(refused && (storageMessage).includes("effect-bound storage") && (storageMessage).includes("a.sequence"),"host/storage in a field initializer was admitted: "+storageMessage);
   // The same call inside the declared effect of the owner is the admitted position.
   let effectStorage: screens.Instance = effectOwner(false);
   effectStorage.fragment.declarations = "import * as store from \"host/storage\";"+effectStorage.fragment.declarations;
@@ -1317,7 +1314,7 @@ export async function assemblyRejects(): Promise<null> {
   effectStorage.fragment.effects = [{action:"Start",function:"performStored"}];
   effectStorage.definition = screens.issueDefinition(effectStorage.fragment);
   let effectAccepted: composer.Result = await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectStorage]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null);
-  insist(strings.contains(effectAccepted.source.deal,"export async function effect_f_worker_Start"),"a storage call inside an effect was rejected");
+  insist((effectAccepted.source.deal).includes("export async function effect_f_worker_Start"),"a storage call inside an effect was rejected");
   // A view is never an effect position: the emitted view module would reach the private store outside
   // every effect, so a fragment view that imports it rejects.
   let viewStorage: screens.Instance = fragment("a","3");
@@ -1325,7 +1322,7 @@ export async function assemblyRejects(): Promise<null> {
   refused = false;
   let viewStorageMessage: string = "";
   try { await composer.assembleWith(assembly([viewStorage],[],[],"screen"),[{instance:"a",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_a_value"]}],bindings.create([]),null); } catch (errorUnknown) { let error: Error = errorUnknown as Error; refused = true; viewStorageMessage = error.message; }
-  insist(refused && strings.contains(viewStorageMessage,"effect-bound storage"),"host/storage imported by a view was admitted: "+viewStorageMessage);
+  insist(refused && (viewStorageMessage).includes("effect-bound storage"),"host/storage imported by a view was admitted: "+viewStorageMessage);
   // Declared `owns` grants no permission and gates nothing: two instances declaring the same `owns`
   // spelling with disjoint written resources assemble, and the unused declaration is only a notice.
   let sharedOwns: screens.Instance[] = [owner("a",3),owner("b",4)];
@@ -1352,15 +1349,15 @@ export async function assemblyRejects(): Promise<null> {
   let derivedBuffer: composer.Computation = {instance:"a",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_a_value"],buffers:["f_a_double"]};
   refused = false; let bufferReason: string = "";
   try { await composer.assembleWith(assembly([owner("a",3)],[],[],"screen"),[derivedBuffer],bindings.create([]),null); } catch (error) { refused = true; bufferReason = (error as Error).message; }
-  insist(refused && strings.contains(bufferReason,"Buffer is not an authoritative resource of its own instance: double f_a_double"),"a derived resource was admitted as an unchecked buffer read: "+bufferReason);
+  insist(refused && (bufferReason).includes("Buffer is not an authoritative resource of its own instance: double f_a_double"),"a derived resource was admitted as an unchecked buffer read: "+bufferReason);
   let unissuedBuffer: composer.Computation = {instance:"a",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_a_value"],buffers:["f_a_absent"]};
   refused = false; bufferReason = "";
   try { await composer.assembleWith(assembly([owner("a",3)],[],[],"screen"),[unissuedBuffer],bindings.create([]),null); } catch (error) { refused = true; bufferReason = (error as Error).message; }
-  insist(refused && strings.contains(bufferReason,"Buffer names an unissued resource: double f_a_absent"),"an unissued resource was admitted as a buffer read: "+bufferReason);
+  insist(refused && (bufferReason).includes("Buffer names an unissued resource: double f_a_absent"),"an unissued resource was admitted as a buffer read: "+bufferReason);
   let foreignBuffer: composer.Computation = {instance:"a",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_a_value"],buffers:["f_b_value"]};
   refused = false; bufferReason = "";
   try { await composer.assembleWith(assembly([owner("a",3),owner("b",4)],[],[],"screen"),[foreignBuffer,assemblyComputations()[1]],bindings.create([]),null); } catch (error) { refused = true; bufferReason = (error as Error).message; }
-  insist(refused && strings.contains(bufferReason,"Buffer is not an authoritative resource of its own instance: double f_b_value"),"another owner's resource was admitted as an unchecked buffer read: "+bufferReason);
+  insist(refused && (bufferReason).includes("Buffer is not an authoritative resource of its own instance: double f_b_value"),"another owner's resource was admitted as an unchecked buffer read: "+bufferReason);
   return null;
 }
 // A countdown whose length names an issued live need of seconds is built from that need's checked
@@ -1381,9 +1378,9 @@ export async function clockNeedSource(): Promise<string> {
   // The slot carries the kind its accepted alternative declares and its filling instance implements.
   let slots: screens.Slot[] = [{id:"remaining",need:"remaining",reads:[],writes:[],provider:false,allowedKinds:["scalar_read"],valueType:"number",status:"filled",instance:"parts",reason:""}];
   let result: composer.Result = await composer.assemble({screen:{title:"Remaining",target:"screen",layout:{kind:"stack",positions:[]},slots:slots,instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
-  insist(strings.contains(result.source.deal,"(state.f_parts_remaining as number) * 1000.0"),"The live need length was not converted by checked arithmetic");
-  insist(strings.contains(result.source.deal,"export function publish_f_parts_remaining(state: AppState): number"),"The filled live-need slot issued no publication");
-  insist(strings.contains(result.source.deal,"export function ready_f_parts_remaining(state: AppState): boolean"),"The filled live-need slot issued no readiness");
+  insist((result.source.deal).includes("(state.f_parts_remaining as number) * 1000.0"),"The live need length was not converted by checked arithmetic");
+  insist((result.source.deal).includes("export function publish_f_parts_remaining(state: AppState): number"),"The filled live-need slot issued no publication");
+  insist((result.source.deal).includes("export function ready_f_parts_remaining(state: AppState): boolean"),"The filled live-need slot issued no readiness");
   insist(result.metadata.slots[0].allowedKinds.length === 1 && result.metadata.slots[0].allowedKinds[0] === "scalar_read","the live-need slot did not carry the kind its filling instance implements");
   return s.encode(result);
 }
@@ -1432,15 +1429,15 @@ export async function writtenFormulaPart(): Promise<string> {
   insist(built.instance.fragment.covers.length === 1,"the pow figure covers no need");
   let result: composer.Result = await composer.assemble({screen:{title:"Total",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
   // The lowered call is the host operator itself: no hand-written series stands in for it.
-  insist(strings.contains(result.source.deal,"Math.pow("),"the lowered formula emitted no host pow call");
-  insist(!strings.contains(result.source.deal,"formulaPow"),"the emitted pair still carries a hand-written pow helper");
+  insist((result.source.deal).includes("Math.pow("),"the lowered formula emitted no host pow call");
+  insist(!(result.source.deal).includes("formulaPow"),"the emitted pair still carries a hand-written pow helper");
   return s.encode(result);
 }
 // Written-formula lowering: the 300 UTF-16 unit bound is separate from the 255 alternative bound.
 export function writtenFormulaCases(): null {
   let operands: formula.Operand[] = [{id:"a",expression:"state.value",type:"number",dependency:"f_parts_value",value:2}];
   let lowered: formula.Lowered = formula.lower("pow(a, 3) + round(-0.5) + abs(-0)",operands);
-  insist((lowered.number as number) === 8 && strings.contains(lowered.source,"Math.pow("),"pow lower/evaluation lost: "+(lowered.source as string));
+  insist((lowered.number as number) === 8 && (lowered.source).includes("Math.pow("),"pow lower/evaluation lost: "+(lowered.source as string));
   // Round ties keep negative zero for [-0.5, 0) and abs(-0) is +0; equality alone cannot see the sign.
   let negativeZero: formula.Lowered = formula.lower("round(-0.5)",operands);
   insist(1 / (negativeZero.number as number) < 0,"round lost negative zero");
@@ -1464,7 +1461,7 @@ export function writtenFormulaCases(): null {
   let answer: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:"pow(scale, 3)+op0+op1+op2+op3+op4+op5"};
   let loweredDefinitions: parts.Definitions = parts.applyWritten(plan,definitions,[answer]);
   insist(loweredDefinitions.figures.length === 1,"the accepted written formula was not built");
-  insist(strings.contains(loweredDefinitions.figures[0].expression.source,"Math.pow("),"the accepted written formula was not lowered: "+loweredDefinitions.figures[0].expression.source);
+  insist((loweredDefinitions.figures[0].expression.source).includes("Math.pow("),"the accepted written formula was not lowered: "+loweredDefinitions.figures[0].expression.source);
   insist(loweredDefinitions.figures[0].expression.source !== definitions.figures[0].expression.source,"the written formula did not replace the original expression");
   // The example judges the written formula over every issued operand of the figure, so an operand the
   // example does not supply is the example's own gap and never an unissued operand. The plan formula
@@ -1480,13 +1477,13 @@ export function writtenFormulaCases(): null {
   let unvalued: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:"op5"};
   let kept: parts.Definitions = parts.applyWritten(outsidePlan,outsideDefinitions,[unvalued]);
   insist(kept.figures.length === 0,"a written formula reading an operand the example does not supply was built");
-  insist(kept.unavailable.length === 1 && kept.unavailable[0].need === "total" && strings.contains(kept.unavailable[0].reason,"written formula reads an operand the issued example does not supply"),"an example gap in the written formula kept no located reason: "+s.encode(kept.unavailable));
+  insist(kept.unavailable.length === 1 && kept.unavailable[0].need === "total" && (kept.unavailable[0].reason).includes("written formula reads an operand the issued example does not supply"),"an example gap in the written formula kept no located reason: "+s.encode(kept.unavailable));
   // A legal written formula over an issued operand outside the example whose value the example can
   // still decide through the lazy branch is built instead of being refused as an unissued operand.
   let lazy: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:"choose(op0 > 0, op0, op5)"};
   let decided: parts.Definitions = parts.applyWritten(outsidePlan,outsideDefinitions,[lazy]);
   insist(decided.figures.length === 1,"a legal written formula over an issued operand outside the example was refused: "+s.encode(decided.unavailable));
-  insist(strings.contains(decided.figures[0].expression.source,"state.op5"),"the written formula over an outside-example operand was not lowered: "+decided.figures[0].expression.source);
+  insist((decided.figures[0].expression.source).includes("state.op5"),"the written formula over an outside-example operand was not lowered: "+decided.figures[0].expression.source);
   // A written formula that does not reproduce the issued example rejects; a fractional exponent
   // lowers through the checked series helper instead of being rejected.
   let wrong: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:"pow(scale, 3)"};
@@ -1494,8 +1491,8 @@ export function writtenFormulaCases(): null {
   try { parts.applyWritten(plan,definitions,[wrong]); } catch (error) { bounded = true; }
   insist(bounded,"A written formula failing the issued example was admitted");
   let fractional: formula.Expression = formula.compile("pow(scale, 1.5)",definitions.figures[0].operands);
-  insist(strings.contains(fractional.source,"Math.pow("),"A fractional exponent was not lowered to the host operator: "+fractional.source);
-  insist(strings.contains(fractional.source,"1.5"),"A fractional exponent was dropped from the lowered helper: "+fractional.source);
+  insist((fractional.source).includes("Math.pow("),"A fractional exponent was not lowered to the host operator: "+fractional.source);
+  insist((fractional.source).includes("1.5"),"A fractional exponent was dropped from the lowered helper: "+fractional.source);
   let root: formula.Lowered = formula.lower("pow(9, 0.5)",definitions.figures[0].operands);
   insist((root.number as number) === 3,"pow(9, 0.5) is not exactly 3: "+String(root.number as number));
   let cube: formula.Lowered = formula.lower("pow(2, 0.5)",definitions.figures[0].operands);
@@ -1517,7 +1514,7 @@ export function writtenFormulaCases(): null {
   let unknownPlan: plans.Plan = plans.decode("{\"title\":\"Call\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit\",\"reads\":[],\"spec\":{\"on\":\"button\",\"operation\":\"absent\"}}],\"questions\":[]}",[],[],"","");
   let unknown: construction.Planned = construction.planBindings(unknownPlan,bindRegistry2,[],[]);
   insist(Object.keys(unknown.bindings).length === 0,"An unknown operation issued a binding");
-  insist(unknown.reasons.length === 1 && strings.contains(unknown.reasons[0],"submit") && strings.contains(unknown.reasons[0],"absent"),"An unknown operation recorded no located reason: "+s.encode(unknown.reasons));
+  insist(unknown.reasons.length === 1 && (unknown.reasons[0]).includes("submit") && (unknown.reasons[0]).includes("absent"),"An unknown operation recorded no located reason: "+s.encode(unknown.reasons));
   let overBound: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:long};
   bounded = false;
   try { parts.applyWritten(plan,definitions,[overBound]); } catch (error) { bounded = true; }
@@ -1527,11 +1524,11 @@ export function writtenFormulaCases(): null {
   let questions: selections.Question[] = [selections.question("written_formula_total","total","written-formula","Return a written formula or keep the need open",[{id:"written",criteria:"The formula reproduces the issued example."},{id:"unavailable",criteria:"No formula can reproduce it."}])];
   let missingText: string = "";
   try { selections.decode("{\"answers\":[{\"id\":\"written_formula_total\",\"selected\":\"written\",\"probabilities\":[{\"id\":\"written\",\"p\":1},{\"id\":\"unavailable\",\"p\":0}]}]}",questions); } catch (errorUnknown) { let error: Error = errorUnknown as Error; missingText = error.message; }
-  insist(strings.contains(missingText,"carries no formula") && strings.contains(missingText,": total"),"an accepted written selection without text was not rejected with its figure identifier: "+missingText);
+  insist((missingText).includes("carries no formula") && (missingText).includes(": total"),"an accepted written selection without text was not rejected with its figure identifier: "+missingText);
   // A whitespace-only formula is no formula either: the same rejection applies.
   let blankText: string = "";
   try { selections.decode("{\"answers\":[{\"id\":\"written_formula_total\",\"selected\":\"written\",\"probabilities\":[{\"id\":\"written\",\"p\":1},{\"id\":\"unavailable\",\"p\":0}],\"text\":\"   \"}]}",questions); } catch (errorUnknown) { let error: Error = errorUnknown as Error; blankText = error.message; }
-  insist(strings.contains(blankText,"carries no formula"),"an accepted whitespace-only written selection was admitted: "+blankText);
+  insist((blankText).includes("carries no formula"),"an accepted whitespace-only written selection was admitted: "+blankText);
   let acceptedWritten: selections.Answer[] = selections.decode("{\"answers\":[{\"id\":\"written_formula_total\",\"selected\":\"written\",\"probabilities\":[{\"id\":\"written\",\"p\":1},{\"id\":\"unavailable\",\"p\":0}],\"text\":\"pow(scale, 2)+op0\"}]}",questions);
   insist(acceptedWritten.length === 1 && acceptedWritten[0].accepted && s.text(acceptedWritten[0].text) === "pow(scale, 2)+op0","a written answer carrying its formula was rejected");
   // A malformed numeric literal is checked before it reaches the host parser, so it rejects as a
@@ -1539,17 +1536,17 @@ export function writtenFormulaCases(): null {
   let literals: number = 0; let literalReason: string = "";
   for (let token of ["2.", ".", "1..5"]) {
     try { formula.compile(token,operands); }
-    catch (errorUnknown) { let error: Error = errorUnknown as Error; if (error.name === "CONSTRUCTION_SCHEMA" && strings.contains(error.message,"Invalid formula literal: "+token)) { literals = literals+1; } else { literalReason = error.name+": "+error.message; } }
+    catch (errorUnknown) { let error: Error = errorUnknown as Error; if (error.name === "CONSTRUCTION_SCHEMA" && (error.message).includes("Invalid formula literal: "+token)) { literals = literals+1; } else { literalReason = error.name+": "+error.message; } }
   }
   insist(literals === 3,"a malformed formula literal was not rejected with its located reason: "+String(literals)+" "+literalReason);
   // The plan-formula path files the rejection against its need instead of aborting the request.
   let literalPlan: plans.Plan = plans.decode("{\"title\":\"Bad\",\"inputs\":[{\"id\":\"a\",\"label\":\"A\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"bad\",\"type\":\"figure\",\"words\":\"Bad\",\"reads\":[\"a\"],\"spec\":{\"label\":\"Bad\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"1..5\",\"example\":{\"inputs\":{\"a\":1},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let literalDefinitions: parts.Definitions = parts.defineWithProviders(literalPlan,[]);
-  insist(literalDefinitions.figures.length === 0 && literalDefinitions.unavailable.length === 1 && literalDefinitions.unavailable[0].need === "bad" && strings.contains(literalDefinitions.unavailable[0].reason,"Invalid formula literal: 1..5"),"a malformed plan formula kept no located reason: "+s.encode(literalDefinitions.unavailable));
+  insist(literalDefinitions.figures.length === 0 && literalDefinitions.unavailable.length === 1 && literalDefinitions.unavailable[0].need === "bad" && (literalDefinitions.unavailable[0].reason).includes("Invalid formula literal: 1..5"),"a malformed plan formula kept no located reason: "+s.encode(literalDefinitions.unavailable));
   // The written-formula path rejects with the same located reason instead of an undocumented error.
   let malformedWritten: selections.Answer = {id:"written_formula_total",selected:"written",probability:1,accepted:true,probabilities:[],text:"2."};
   let located: boolean = false;
-  try { parts.applyWritten(plan,definitions,[malformedWritten]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; located = error.name === "CONSTRUCTION_SCHEMA" && strings.contains(error.message,"Written formula for total rejects: Invalid formula literal: 2."); }
+  try { parts.applyWritten(plan,definitions,[malformedWritten]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; located = error.name === "CONSTRUCTION_SCHEMA" && (error.message).includes("Written formula for total rejects: Invalid formula literal: 2."); }
   insist(located,"a malformed written formula escaped as an unlocated host error");
   return null;
 }
@@ -1563,14 +1560,14 @@ export async function bindingReasons(): Promise<null> {
   let two: bindings.Registry = bindings.create([contract(),second]);
   let ambiguous: construction.Planned = construction.planBindings(actionPlan,two,[],[]);
   insist(Object.keys(ambiguous.bindings).length === 0,"An ambiguous operation issued a binding without its decision");
-  insist(ambiguous.reasons.length === 1 && strings.contains(ambiguous.reasons[0],"submit") && strings.contains(ambiguous.reasons[0],"resolves to 2 frozen contract function(s)"),"An ambiguous operation recorded no located reason: "+s.encode(ambiguous.reasons));
+  insist(ambiguous.reasons.length === 1 && (ambiguous.reasons[0]).includes("submit") && (ambiguous.reasons[0]).includes("resolves to 2 frozen contract function(s)"),"An ambiguous operation recorded no located reason: "+s.encode(ambiguous.reasons));
   let decided: selections.Answer[] = [{id:"binding_submit",selected:"demo_other_write",probability:1,accepted:true,probabilities:[]}];
   let boundAmbiguous: construction.Planned = construction.planBindings(actionPlan,two,decided,[]);
   insist(Object.hasOwn(boundAmbiguous.bindings,"submit") && s.text((boundAmbiguous.bindings.submit as Record<string,unknown>).module) === "demo/other","The decided binding was not bound to the accepted frozen function: "+s.encode(boundAmbiguous.bindings));
   insist(boundAmbiguous.reasons.length === 0,"A decided binding recorded a located reason: "+s.encode(boundAmbiguous.reasons));
   let refusedDecision: selections.Answer[] = [{id:"binding_submit",selected:"demo_other_write",probability:0.1,accepted:false,probabilities:[]}];
   let openAmbiguous: construction.Planned = construction.planBindings(actionPlan,two,refusedDecision,[]);
-  insist(Object.keys(openAmbiguous.bindings).length === 0 && openAmbiguous.reasons.length === 1 && strings.contains(openAmbiguous.reasons[0],"submit"),"A below-threshold binding decision still bound an operation: "+s.encode(openAmbiguous.reasons));
+  insist(Object.keys(openAmbiguous.bindings).length === 0 && openAmbiguous.reasons.length === 1 && (openAmbiguous.reasons[0]).includes("submit"),"A below-threshold binding decision still bound an operation: "+s.encode(openAmbiguous.reasons));
   let unavailableDecision: selections.Answer[] = [{id:"binding_submit",selected:"unavailable",probability:1,accepted:true,probabilities:[]}];
   insist(Object.keys(construction.planBindings(actionPlan,two,unavailableDecision,[]).bindings).length === 0,"An unavailable binding decision still bound an operation");
   // A scheduled operation's deadline is confirmed by the same batch at its own row: without that
@@ -1581,17 +1578,17 @@ export async function bindingReasons(): Promise<null> {
   insist(Object.hasOwn(construction.planBindings(scheduledPlan,deadlineRegistry,keptDeadline,[]).bindings,"submit"),"An accepted deadline withheld the scheduled operation");
   let refusedDeadline: selections.Answer[] = [{id:"deadline_submit",selected:"unavailable",probability:1,accepted:true,probabilities:[]}];
   let deadlineOpen: construction.Planned = construction.planBindings(scheduledPlan,deadlineRegistry,refusedDeadline,[]);
-  insist(Object.keys(deadlineOpen.bindings).length === 0 && deadlineOpen.reasons.length === 1 && strings.contains(deadlineOpen.reasons[0],"submit") && strings.contains(deadlineOpen.reasons[0],"not the requested deadline"),"A refused deadline still bound the scheduled operation: "+s.encode(deadlineOpen.reasons));
+  insist(Object.keys(deadlineOpen.bindings).length === 0 && deadlineOpen.reasons.length === 1 && (deadlineOpen.reasons[0]).includes("submit") && (deadlineOpen.reasons[0]).includes("not the requested deadline"),"A refused deadline still bound the scheduled operation: "+s.encode(deadlineOpen.reasons));
   let unknownPlan: plans.Plan = plans.decode("{\"title\":\"Call\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit\",\"reads\":[],\"spec\":{\"on\":\"button\",\"operation\":\"absent\"}}],\"questions\":[]}",[],[],"","");
   let unknownRegistry: bindings.Registry = bindings.create([contract()]);
   let unknown: construction.Planned = construction.planBindings(unknownPlan,unknownRegistry,[],[]);
-  insist(Object.keys(unknown.bindings).length === 0 && unknown.reasons.length === 1 && strings.contains(unknown.reasons[0],"absent") && strings.contains(unknown.reasons[0],"resolves to 0 frozen contract function(s)"),"An unknown operation recorded no located reason: "+s.encode(unknown.reasons));
+  insist(Object.keys(unknown.bindings).length === 0 && unknown.reasons.length === 1 && (unknown.reasons[0]).includes("absent") && (unknown.reasons[0]).includes("resolves to 0 frozen contract function(s)"),"An unknown operation recorded no located reason: "+s.encode(unknown.reasons));
   // The Bind stage returns the same located reason through its unbound diagnostics.
   let definitions: parts.Definitions = parts.defineWithProviders(unknownPlan,[]);
   let built: parts.Built = parts.buildWithProviders(unknownPlan,definitions,[],unknownRegistry,null,clockConfig());
   let composition: screens.Composition = {screen:screens.reserve(unknownPlan,"screen"),bindings:{},actions:{},connections:[]};
   let bound: construction.Bound = await construction.issueBindings(composition,unknownPlan,built,unknownRegistry,"Record the value","{\"facts\":[]}",[],[]);
-  insist(bound.unbound.length === 1 && strings.contains(bound.unbound[0],"submit") && strings.contains(bound.unbound[0],"absent"),"The Bind stage dropped the located operation reason: "+s.encode(bound.unbound));
+  insist(bound.unbound.length === 1 && (bound.unbound[0]).includes("submit") && (bound.unbound[0]).includes("absent"),"The Bind stage dropped the located operation reason: "+s.encode(bound.unbound));
   // A checked trigger whose clock this candidate does not implement keeps its need open with the
   // located reason and issues no operation, so the failure is a reported gap, not a hard abort.
   let absentTarget: plans.Plan = plans.decode("{\"title\":\"Focus\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":2}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":1}],\"requirements\":[],\"needs\":[{\"id\":\"focus\",\"type\":\"countdown\",\"words\":\"Focus\",\"reads\":[\"span\"],\"spec\":{\"label\":\"Focus\",\"length\":\"span\"}},{\"id\":\"done\",\"type\":\"action\",\"words\":\"Record the value at the end\",\"reads\":[\"value\"],\"spec\":{\"on\":\"countdown_end\",\"at\":\"focus\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}",[],[],"Record the value of 2","{\"facts\":[]}");
@@ -1601,7 +1598,7 @@ export async function bindingReasons(): Promise<null> {
   let absentComposition: screens.Composition = {screen:screens.reserve(absentTarget,"screen"),bindings:{},actions:{},connections:[]};
   let absentBound: construction.Bound = await construction.issueBindings(absentComposition,absentTarget,absentBuilt,absentRegistry,"Record the value of 2","{\"facts\":[]}",[],[]);
   insist(absentRegistry.bindings.length === 0,"a trigger over an unimplemented clock issued an operation");
-  insist(absentBound.unbound.length === 1 && strings.contains(absentBound.unbound[0],"done") && strings.contains(absentBound.unbound[0],"no issued implementation"),"a trigger over an unimplemented clock recorded no located reason: "+s.encode(absentBound.unbound));
+  insist(absentBound.unbound.length === 1 && (absentBound.unbound[0]).includes("done") && (absentBound.unbound[0]).includes("no issued implementation"),"a trigger over an unimplemented clock recorded no located reason: "+s.encode(absentBound.unbound));
   // A row tap over a list this candidate does not implement, with an operation that takes no payload,
   // has no row identity resource at all: it keeps its need open with the located reason instead of
   // aborting the whole candidate.
@@ -1614,7 +1611,7 @@ export async function bindingReasons(): Promise<null> {
   let rowComposition: screens.Composition = {screen:screens.reserve(rowPlan,"screen"),bindings:{},actions:{},connections:[]};
   let rowBound: construction.Bound = await construction.issueBindings(rowComposition,rowPlan,rowBuilt,rowRegistry,"Show rows","{\"facts\":[]}",[],[]);
   insist(rowRegistry.bindings.length === 0,"a row_tap over an unimplemented list issued an operation");
-  insist(rowBound.unbound.length === 1 && strings.contains(rowBound.unbound[0],"mark") && strings.contains(rowBound.unbound[0],"row_tap"),"a row_tap over an unimplemented list recorded no located reason: "+s.encode(rowBound.unbound));
+  insist(rowBound.unbound.length === 1 && (rowBound.unbound[0]).includes("mark") && (rowBound.unbound[0]).includes("row_tap"),"a row_tap over an unimplemented list recorded no located reason: "+s.encode(rowBound.unbound));
   // The need the dropped binding served is reported missing, never covered: nothing raises it.
   let rowMarkStatus: string = "";
   for (let entry of coverage.judge(rowPlan,rowComposition.screen,[]).needs) { if (entry.id === "mark") { rowMarkStatus = entry.status; } }
@@ -1630,7 +1627,7 @@ export async function bindingReasons(): Promise<null> {
   let coveredBuilt: parts.Built = parts.buildWithProviders(coveredPlan,coveredDefinitions,coveredChoices,coveredRegistry,null,clockConfig());
   let coveredBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(coveredPlan,"screen"),bindings:{},actions:{},connections:[]},coveredPlan,coveredBuilt,coveredRegistry,"Show the value","{\"facts\":[]}",[],[]);
   insist(coveredRegistry.bindings.length === 0,"a row_tap over an input-covered other need issued an operation");
-  insist(coveredBound.unbound.length === 1 && strings.contains(coveredBound.unbound[0],"mark") && strings.contains(coveredBound.unbound[0],"no issued implementation"),"a row_tap over an input-covered other need recorded no located reason: "+s.encode(coveredBound.unbound));
+  insist(coveredBound.unbound.length === 1 && (coveredBound.unbound[0]).includes("mark") && (coveredBound.unbound[0]).includes("no issued implementation"),"a row_tap over an input-covered other need recorded no located reason: "+s.encode(coveredBound.unbound));
   // A time trigger over a parts-owned source needs the parts implementation placed; a candidate that
   // places none keeps the need open with the located reason instead of failing assembly.
   let timePlan: plans.Plan = plans.decode("{\"title\":\"Clock\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"content\",\"words\":\"Show notes\",\"reads\":[],\"spec\":{}},{\"id\":\"later\",\"type\":\"action\",\"words\":\"Reload at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}],\"questions\":[]}",[],[],"Show notes","{\"facts\":[]}");
@@ -1638,7 +1635,7 @@ export async function bindingReasons(): Promise<null> {
   let timeBuilt: parts.Built = parts.buildWithProviders(timePlan,parts.defineWithProviders(timePlan,[]),[],timeRegistry,null,clockConfig());
   let timeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(timePlan,"screen"),bindings:{},actions:{},connections:[]},timePlan,timeBuilt,timeRegistry,"Show notes","{\"facts\":[]}",[],[]);
   insist(timeRegistry.bindings.length === 0,"a time trigger over an unplaced parts source issued an operation");
-  insist(timeBound.unbound.length === 1 && strings.contains(timeBound.unbound[0],"later") && strings.contains(timeBound.unbound[0],"no parts implementation is placed"),"a time trigger over an unplaced parts source recorded no located reason: "+s.encode(timeBound.unbound));
+  insist(timeBound.unbound.length === 1 && (timeBound.unbound[0]).includes("later") && (timeBound.unbound[0]).includes("no parts implementation is placed"),"a time trigger over an unplaced parts source recorded no located reason: "+s.encode(timeBound.unbound));
   // Placement evidence comes from issued bindings only: a binding the frozen contract rejects cannot
   // vouch for a parts implementation, so a dependent time trigger keeps its need open too.
   let forgePlan: plans.Plan = plans.decode("{\"title\":\"Forged\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"content\",\"words\":\"Show notes\",\"reads\":[],\"spec\":{}},{\"id\":\"save\",\"type\":\"action\",\"words\":\"Save the request\",\"reads\":[\"request\"],\"spec\":{\"on\":\"button\",\"operation\":\"write\",\"arguments\":{\"label\":\"request\"}}},{\"id\":\"later\",\"type\":\"action\",\"words\":\"Reload at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}],\"questions\":[]}",[],[],"Show notes","{\"facts\":[]}");
@@ -1647,7 +1644,7 @@ export async function bindingReasons(): Promise<null> {
   let forgeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(forgePlan,"screen"),bindings:{},actions:{},connections:[]},forgePlan,forgeBuilt,forgeRegistry,"Show notes","{\"facts\":[]}",[],[]);
   insist(forgeRegistry.bindings.length === 0,"a rejected binding vouched for the placement of a time trigger: "+s.encode(forgeBound.unbound));
   let forgeTime: boolean = false; let forgeContract: boolean = false;
-  for (let reason of forgeBound.unbound) { if (strings.contains(reason,"later") && strings.contains(reason,"no parts implementation is placed")) { forgeTime = true; } if (strings.contains(reason,"save")) { forgeContract = true; } }
+  for (let reason of forgeBound.unbound) { if ((reason).includes("later") && (reason).includes("no parts implementation is placed")) { forgeTime = true; } if ((reason).includes("save")) { forgeContract = true; } }
   insist(forgeTime && forgeContract,"a forged placement recorded no located reasons: "+s.encode(forgeBound.unbound));
   // A checked trigger with no issued operation identity is a route nothing can raise: the Bind stage
   // that issued no operation claims no event for the slot, and assembly rejects any event left
@@ -1663,7 +1660,7 @@ export async function bindingReasons(): Promise<null> {
   let noticeReason: string = "";
   try { await composer.assemble({screen:{title:"Focus",target:"screen",layout:{kind:"stack",positions:[]},slots:screens.reserve(absentTarget,"screen").slots,instances:[noticeInstance]},bindings:{},actions:{},connections:[]},noticeComputations); }
   catch (errorUnknown) { let error: Error = errorUnknown as Error; noticeReason = error.message; }
-  insist(strings.contains(noticeReason,"Event slot without its issued operation identity: done countdown_end"),"a checked trigger without an issued operation was accepted: "+noticeReason);
+  insist((noticeReason).includes("Event slot without its issued operation identity: done countdown_end"),"a checked trigger without an issued operation was accepted: "+noticeReason);
   return null;
 }
 // A whole-writing fallback implements an action need whose checked trigger has no issued operation, so
@@ -1715,11 +1712,11 @@ export async function customCalculation(): Promise<string> {
   insist(ownedBy(owners,"f_whole_remaining_ready") === "composer","the derived support resource was owned by the written instance: "+s.encode(metadata.owners));
   // The recomputation is the written expression: the derived value has its one producer with readiness
   // and prepared display, and the persisted projection names the written inputs alone.
-  insist(strings.contains(assembled.deal,"state.f_whole_remaining = value;"),"the written calculation emitted no recomputation");
-  insist(strings.contains(assembled.deal,"f_whole_remaining_ready: false"),"the written calculation issued no readiness: "+assembled.deal);
-  insist(strings.contains(assembled.deal,"result[\"f_whole_committed\"] = state.f_whole_committed;"),"the persisted projection lost a written input: "+assembled.deal);
-  insist(!strings.contains(assembled.deal,"result[\"f_whole_remaining\"]"),"a written calculation entered the persisted projection");
-  insist(strings.contains(assembled.deal,"f_whole_remaining: null"),"the written calculation was seeded with a value instead of being recomputed");
+  insist((assembled.deal).includes("state.f_whole_remaining = value;"),"the written calculation emitted no recomputation");
+  insist((assembled.deal).includes("f_whole_remaining_ready: false"),"the written calculation issued no readiness: "+assembled.deal);
+  insist((assembled.deal).includes("result[\"f_whole_committed\"] = state.f_whole_committed;"),"the persisted projection lost a written input: "+assembled.deal);
+  insist(!(assembled.deal).includes("result[\"f_whole_remaining\"]"),"a written calculation entered the persisted projection");
+  insist((assembled.deal).includes("f_whole_remaining: null"),"the written calculation was seeded with a value instead of being recomputed");
   return s.encode({source:{deal:assembled.deal,dealui:assembled.dealui},metadata:metadata});
 }
 // A gap section whose calculation reads an existing derived publisher through its issued reader alias. The
@@ -1749,14 +1746,14 @@ export async function customGapCalculation(): Promise<string> {
   insist(ownedBy(owners,"f_gap_note_ready") === "composer","the derived support resource was owned by the written instance: "+s.encode(metadata.owners));
   // The prepared display and readiness the composition issues for the alias are the forms the calculation
   // reads, so the emitted recomputation never names the publisher's bare nullable resource.
-  insist(strings.contains(assembled.deal,"state.f_base_double_display * 2.0"),"the written calculation did not read the projected prepared display: "+assembled.deal);
-  insist(strings.contains(assembled.deal,"state.f_base_double_ready ?"),"the written calculation did not read the publisher's issued readiness: "+assembled.deal);
-  insist(strings.contains(assembled.deal,"if (state.f_base_double_ready && (true))"),"the written calculation lost the publisher's readiness guard: "+assembled.deal);
+  insist((assembled.deal).includes("state.f_base_double_display * 2.0"),"the written calculation did not read the projected prepared display: "+assembled.deal);
+  insist((assembled.deal).includes("state.f_base_double_ready ?"),"the written calculation did not read the publisher's issued readiness: "+assembled.deal);
+  insist((assembled.deal).includes("if (state.f_base_double_ready && (true))"),"the written calculation lost the publisher's readiness guard: "+assembled.deal);
   // The base composition's own issued calculation joins the written one, and the written value stays out of
   // the persisted projection.
-  insist(strings.contains(assembled.deal,"state.f_base_double = value;"),"the retained publisher calculation was not carried through the gap assembly");
-  insist(strings.contains(assembled.deal,"result[\"f_base_value\"] = state.f_base_value;"),"the retained publisher input left the persisted projection");
-  insist(!strings.contains(assembled.deal,"result[\"f_gap_note\"]"),"the written calculation entered the persisted projection");
+  insist((assembled.deal).includes("state.f_base_double = value;"),"the retained publisher calculation was not carried through the gap assembly");
+  insist((assembled.deal).includes("result[\"f_base_value\"] = state.f_base_value;"),"the retained publisher input left the persisted projection");
+  insist(!(assembled.deal).includes("result[\"f_gap_note\"]"),"the written calculation entered the persisted projection");
   return s.encode({source:{deal:assembled.deal,dealui:assembled.dealui},metadata:metadata});
 }
 // A checked event trigger carries the qualified action it must reach and contributes its trigger
@@ -1845,7 +1842,7 @@ export async function triggerOperations(): Promise<string> {
   insist(doneKind === "countdown_end" && doneDependency,"the countdown_end operation lost its trigger resource in its dependency set: "+doneKind);
   insist(doneValue && doneReadiness,"the operation lost the parsed argument value or its readiness: "+s.encode(doneValue)+s.encode(doneReadiness));
   insist(!doneBuffer,"the operation dependency set carries the raw draft buffer spelling");
-  insist(!strings.contains(result.source.deal,"next.f_parts_value_draft !== previous.f_parts_value_draft"),"an equivalent draft spelling advances the operation revision");
+  insist(!(result.source.deal).includes("next.f_parts_value_draft !== previous.f_parts_value_draft"),"an equivalent draft spelling advances the operation revision");
   insist(recordKind === "entry_added" && recordDependency,"the entry_added operation lost its trigger resource in its dependency set: "+recordKind);
   insist(tapDependency && tapRowKey === "f_parts_rowKey_tap","the row_tap operation lost its row identity resource in its dependency set");
   insist(!tapCollection,"the row_tap operation still depends on the whole records collection: "+s.encode(tapDependency));
@@ -1855,14 +1852,14 @@ export async function triggerOperations(): Promise<string> {
   let rowTapOperations: number = 0;
   for (let operation of result.metadata.operations) { if (operation.trigger === "row_tap") { rowTapOperations = rowTapOperations+1; } }
   insist(rowTapOperations === 2,"the two row_tap actions issued no two operations: "+String(rowTapOperations));
-  let capturedTap: boolean = strings.contains(result.source.deal,"f_parts_captureRow_tap(state"); let capturedTap2: boolean = strings.contains(result.source.deal,"f_parts_captureRow_tap2(state");
+  let capturedTap: boolean = (result.source.deal).includes("f_parts_captureRow_tap(state"); let capturedTap2: boolean = (result.source.deal).includes("f_parts_captureRow_tap2(state");
   insist(capturedTap && capturedTap2,"the row-tap wrapper does not record every row_tap operation: "+s.encode(capturedTap)+s.encode(capturedTap2));
   // The captured event identity a tap records is that operation's own capture counter, not the tapped
   // row's value: a repeated tap of a row the list still holds must raise the operation again, so the
   // identity cannot stay equal across taps. The stable row key remains the resource the row dependency
   // and the argument validation read.
-  insist(strings.contains(result.source.deal,"f_parts_rowEvent_tap: event"),"the captured row event identity is not the per-tap counter");
-  insist(!strings.contains(result.source.deal,"f_parts_rowEvent_tap: f_parts_rowValue_spend"),"the captured event identity is still the tapped row's value");
+  insist((result.source.deal).includes("f_parts_rowEvent_tap: event"),"the captured row event identity is not the per-tap counter");
+  insist(!(result.source.deal).includes("f_parts_rowEvent_tap: f_parts_rowValue_spend"),"the captured event identity is still the tapped row's value");
   // The direct routes carry the operation record the Session confirms an admission against: the lane
   // consumes a reading only when that record's sequence advanced, so the names are re-derived from the
   // operation identity and never authored.
@@ -1876,8 +1873,8 @@ export async function triggerOperations(): Promise<string> {
   }
   insist(laterDependency,"the time operation lost its time source in its dependency set: "+laterGetter);
   insist(focusClosure,"a publication argument is not closed over the checked reads of its computation");
-  insist(strings.contains(result.source.deal,"next.f_parts_triggered_focus !== previous.f_parts_triggered_focus"),"a countdown completion does not advance the triggered operation revision");
-  insist(strings.contains(result.source.deal,"next.f_parts_records_spend !== previous.f_parts_records_spend"),"an entries collection edit does not advance the triggered operation revision");
+  insist((result.source.deal).includes("next.f_parts_triggered_focus !== previous.f_parts_triggered_focus"),"a countdown completion does not advance the triggered operation revision");
+  insist((result.source.deal).includes("next.f_parts_records_spend !== previous.f_parts_records_spend"),"an entries collection edit does not advance the triggered operation revision");
   insist(s.contains(result.metadata.drivers,"countdown_end_focus") && s.contains(result.metadata.drivers,"entry_added_spend"),"the issued trigger drivers are missing: "+s.encode(result.metadata.drivers));
   // An `other` action's target is a written-action declaration: it issues no event slot and never
   // aborts assembly, so the plan the schema accepts still assembles.
@@ -1887,7 +1884,7 @@ export async function triggerOperations(): Promise<string> {
   let otherRegistry: bindings.Registry = bindings.create([contract()]);
   let otherBuilt: parts.Built = parts.buildWithProviders(otherPlan,parts.defineWithProviders(otherPlan,[]),[],otherRegistry,null,clockConfig());
   let otherBound: construction.Bound = await construction.issueBindings({screen:otherScreen,bindings:{},actions:{},connections:[]},otherPlan,otherBuilt,otherRegistry,"Show a log","{\"facts\":[]}",[],[]);
-  insist(otherBound.unbound.length === 1 && strings.contains(otherBound.unbound[0],"custom") && strings.contains(otherBound.unbound[0],"value"),"an other action's binding was not located: "+s.encode(otherBound.unbound));
+  insist(otherBound.unbound.length === 1 && (otherBound.unbound[0]).includes("custom") && (otherBound.unbound[0]).includes("value"),"an other action's binding was not located: "+s.encode(otherBound.unbound));
   // A bound plan action is implemented by its emitted operation, so coverage never reports it missing
   // and an accepted judgement of that operation holds: the slot's instance-level status describes the
   // implementation that exists rather than overwriting the judged coverage of the operation.
@@ -1958,24 +1955,24 @@ export async function entriesNeedPart(): Promise<string> {
   insist(built.instance.fragment.covers.length === 1 && built.instance.fragment.covers[0] === "spend","Entries part covers no need");
   insist(bindings.source(registry,"spend").getter === "f_parts_count_spend" && bindings.source(registry,"spend").ready === "f_parts_count_spend_ready","the entries publication issued no count source");
   let result: composer.Result = await composer.assembleWith({screen:{title:"Log",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations,registry,null);
-  insist(strings.contains(result.source.deal,"records_spend: f_parts_Entry_spend[];"),"Entries records field missing");
-  insist(strings.contains(result.source.deal,"nextKey_spend: number;") && strings.contains(result.source.deal,"removed_spend: (f_parts_Removed_spend | null);"),"Entries key/undo state missing");
-  insist(strings.contains(result.source.deal,"export function f_parts_count_spend(state: AppState): number"),"Entries count helper missing");
-  insist(strings.contains(result.source.deal,"export function f_parts_total_spend(state: AppState): number"),"Entries total helper missing");
-  insist(strings.contains(result.source.deal,"f_parts_entriesClock.nowMillis()"),"Add action captures no wall-clock timestamp");
+  insist((result.source.deal).includes("records_spend: f_parts_Entry_spend[];"),"Entries records field missing");
+  insist((result.source.deal).includes("nextKey_spend: number;") && (result.source.deal).includes("removed_spend: (f_parts_Removed_spend | null);"),"Entries key/undo state missing");
+  insist((result.source.deal).includes("export function f_parts_count_spend(state: AppState): number"),"Entries count helper missing");
+  insist((result.source.deal).includes("export function f_parts_total_spend(state: AppState): number"),"Entries total helper missing");
+  insist((result.source.deal).includes("Date.now()"),"Add action captures no wall-clock timestamp");
   // The record is the closed EntryRecord {key, timestamp, values}: `values` is a closed record of the
   // declared field identifiers with their declared types, not flattened `v_` fields.
-  insist(strings.contains(result.source.deal,"export class f_parts_Values_spend {") && strings.contains(result.source.deal,"values: f_parts_Values_spend;") && strings.contains(result.source.deal,"record.values.amount"),"the closed values record is missing");
-  insist(!strings.contains(result.source.deal,"v_note") && !strings.contains(result.source.deal,"serial"),"the record or its removal still carries the flattened fields");
+  insist((result.source.deal).includes("export class f_parts_Values_spend {") && (result.source.deal).includes("values: f_parts_Values_spend;") && (result.source.deal).includes("record.values.amount"),"the closed values record is missing");
+  insist(!(result.source.deal).includes("v_note") && !(result.source.deal).includes("serial"),"the record or its removal still carries the flattened fields");
   // Removal is addressed by the record key with the numeric row event value as its payload, and the
   // pending undo is one index-plus-record value.
-  insist(strings.contains(result.source.deal,"row.key === action.key") && strings.contains(result.source.deal,"Unknown record key: "),"removal is not addressed by the record key with a located rejection");
-  insist(strings.contains(result.source.deal,"export class f_parts_Removed_spend {") && strings.contains(result.source.deal,"index: number;") && strings.contains(result.source.deal,"record: f_parts_Entry_spend;"),"the pending undo value is not one index-plus-record value");  // An invalid draft keeps its own located reason, prepared for the view beside the draft.
-  insist(strings.contains(result.source.deal,"export function f_parts_fieldReason_spend_amount(state: AppState): string") && strings.contains(result.source.deal,"Amount: enter a finite decimal number"),"an invalid draft has no located reason");
-  insist(strings.contains(result.source.deal,"rowValue_spend"),"the row event value is not prepared by compiled policy");
-  insist(strings.contains(result.source.dealui,"ForEach(state.f_parts_rows_spend, row: app.f_parts_Row_spend, key: row.key)"),"Keyed ForEach rows missing");
-  insist(strings.contains(result.source.dealui,"eventValue: row.value") && strings.contains(result.source.dealui,"{key: row.key, at: payload}"),"Row tap does not bind the row key and the numeric payload");
-  insist(!strings.contains(result.source.dealui,"ui.ListGroup("),"the emitted rows put a loop inside ListGroup");
+  insist((result.source.deal).includes("row.key === action.key") && (result.source.deal).includes("Unknown record key: "),"removal is not addressed by the record key with a located rejection");
+  insist((result.source.deal).includes("export class f_parts_Removed_spend {") && (result.source.deal).includes("index: number;") && (result.source.deal).includes("record: f_parts_Entry_spend;"),"the pending undo value is not one index-plus-record value");  // An invalid draft keeps its own located reason, prepared for the view beside the draft.
+  insist((result.source.deal).includes("export function f_parts_fieldReason_spend_amount(state: AppState): string") && (result.source.deal).includes("Amount: enter a finite decimal number"),"an invalid draft has no located reason");
+  insist((result.source.deal).includes("rowValue_spend"),"the row event value is not prepared by compiled policy");
+  insist((result.source.dealui).includes("ForEach(state.f_parts_rows_spend, row: app.f_parts_Row_spend, key: row.key)"),"Keyed ForEach rows missing");
+  insist((result.source.dealui).includes("eventValue: row.value") && (result.source.dealui).includes("{key: row.key, at: payload}"),"Row tap does not bind the row key and the numeric payload");
+  insist(!(result.source.dealui).includes("ui.ListGroup("),"the emitted rows put a loop inside ListGroup");
   return s.encode(result);
 }
 
@@ -1989,12 +1986,12 @@ export async function entriesEmptyPart(): Promise<string> {
   let choices: constructionSelection.Choice[] = [{need:"mark",alternative:"entries_mark",status:"selected",reason:""}];
   let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,registry,null,clockConfig());
   let result: composer.Result = await composer.assembleWith({screen:{title:"Marks",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations,registry,null);
-  insist(strings.contains(result.source.deal,"f_parts_entriesClock.nowMillis()"),"a field-less entries add captures no timestamp");
+  insist((result.source.deal).includes("Date.now()"),"a field-less entries add captures no timestamp");
   // An omitted seed timestamp uses the activation time captured once in initialState, never a fabricated
   // or seed-supplied value.
-  insist(strings.contains(result.source.deal,"timestamp: capturedTime"),"an omitted seed timestamp did not use the captured activation time");
-  insist(strings.contains(result.source.deal,"export class f_parts_Values_mark {") && strings.contains(result.source.deal,"values: f_parts_Values_mark;") && strings.contains(result.source.deal,"let values: f_parts_Values_mark = {};"),"a field-less entries record emitted no closed empty values record");
-  insist(!strings.contains(result.source.deal,"text: ,"),"a field-less entries record emitted an empty text expression");
+  insist((result.source.deal).includes("timestamp: capturedTime"),"an omitted seed timestamp did not use the captured activation time");
+  insist((result.source.deal).includes("export class f_parts_Values_mark {") && (result.source.deal).includes("values: f_parts_Values_mark;") && (result.source.deal).includes("let values: f_parts_Values_mark = {};"),"a field-less entries record emitted no closed empty values record");
+  insist(!(result.source.deal).includes("text: ,"),"a field-less entries record emitted an empty text expression");
   return s.encode(result);
 }
 
@@ -2019,20 +2016,20 @@ export function figureRejects(): string {
   let numeric: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"over\",\"type\":\"figure\",\"words\":\"Over\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Over\",\"format\":\"yes_no\",\"unit\":\"\",\"formula\":\"limit\",\"example\":{\"inputs\":{\"limit\":1},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let numericDefinitions: parts.Definitions = parts.defineWithProviders(numeric,[]);
   insist(numericDefinitions.figures.length === 0,"a numeric expression was issued as a yes_no figure");
-  insist(numericDefinitions.unavailable.length === 1 && numericDefinitions.unavailable[0].need === "over" && strings.contains(numericDefinitions.unavailable[0].reason,"yes_no figure requires a boolean-typed formula"),"a numeric yes_no formula kept no located type reason: "+s.encode(numericDefinitions.unavailable));
+  insist(numericDefinitions.unavailable.length === 1 && numericDefinitions.unavailable[0].need === "over" && (numericDefinitions.unavailable[0].reason).includes("yes_no figure requires a boolean-typed formula"),"a numeric yes_no formula kept no located type reason: "+s.encode(numericDefinitions.unavailable));
   for (let alternative of numericDefinitions.alternatives) { insist(alternative.id !== "part_over","a refused figure still issued its part alternative"); }
   let boolean: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"limit > 0\",\"example\":{\"inputs\":{\"limit\":1},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let booleanDefinitions: parts.Definitions = parts.defineWithProviders(boolean,[]);
   insist(booleanDefinitions.figures.length === 0,"a boolean expression was issued as a numeric figure");
-  insist(booleanDefinitions.unavailable.length === 1 && strings.contains(booleanDefinitions.unavailable[0].reason,"plain figure requires a number-typed formula"),"a boolean numeric-format formula kept no located type reason: "+s.encode(booleanDefinitions.unavailable));
+  insist(booleanDefinitions.unavailable.length === 1 && (booleanDefinitions.unavailable[0].reason).includes("plain figure requires a number-typed formula"),"a boolean numeric-format formula kept no located type reason: "+s.encode(booleanDefinitions.unavailable));
   let failing: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":10}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"limit * 2\",\"example\":{\"inputs\":{\"limit\":10},\"result\":10}}}],\"questions\":[]}",[],[],"","");
   let failingDefinitions: parts.Definitions = parts.defineWithProviders(failing,[]);
   insist(failingDefinitions.figures.length === 0,"a figure failing its issued example was issued");
-  insist(failingDefinitions.unavailable.length === 1 && failingDefinitions.unavailable[0].need === "total" && strings.contains(failingDefinitions.unavailable[0].reason,"Formula fails the issued numeric example"),"a figure failing its example kept no located reason: "+s.encode(failingDefinitions.unavailable));
+  insist(failingDefinitions.unavailable.length === 1 && failingDefinitions.unavailable[0].need === "total" && (failingDefinitions.unavailable[0].reason).includes("Formula fails the issued numeric example"),"a figure failing its example kept no located reason: "+s.encode(failingDefinitions.unavailable));
   let built: parts.Built = parts.buildWithProviders(failing,failingDefinitions,[],bindings.create([]),null,clockConfig());
   let reported: string = "";
   for (let reason of built.unavailable) { reported = reported+reason+"|"; }
-  insist(strings.contains(reported,"total: Formula fails the issued numeric example"),"the built result lost the located figure reason: "+reported);
+  insist((reported).includes("total: Formula fails the issued numeric example"),"the built result lost the located figure reason: "+reported);
   // A formula may name a figure declared after it: the fixpoint retries the deferred figure, and a
   // figure that is finally built keeps no stale refusal reason.
   let forward: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\",\"rate\"],\"spec\":{\"label\":\"Total\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"limit * rate\",\"example\":{\"inputs\":{\"limit\":1,\"rate\":2},\"result\":2}}},{\"id\":\"rate\",\"type\":\"figure\",\"words\":\"Rate\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Rate\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"limit + 1\",\"example\":{\"inputs\":{\"limit\":1},\"result\":2}}}],\"questions\":[]}",[],[],"","");
@@ -2042,12 +2039,12 @@ export function figureRejects(): string {
   // An example that omits an operand its formula uses is the example's own gap, not an unissued operand.
   let gap: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":1}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"limit * 2\",\"example\":{\"inputs\":{},\"result\":2}}}],\"questions\":[]}",[],[],"","");
   let gapDefinitions: parts.Definitions = parts.defineWithProviders(gap,[]);
-  insist(gapDefinitions.figures.length === 0 && gapDefinitions.unavailable.length === 1 && strings.contains(gapDefinitions.unavailable[0].reason,"example supplies no value for operand limit"),"an example gap was reported as an unissued operand: "+s.encode(gapDefinitions.unavailable));
+  insist(gapDefinitions.figures.length === 0 && gapDefinitions.unavailable.length === 1 && (gapDefinitions.unavailable[0].reason).includes("example supplies no value for operand limit"),"an example gap was reported as an unissued operand: "+s.encode(gapDefinitions.unavailable));
   // An example naming an identifier plan decode issued but the formula cannot use as an operand keeps
   // the need open with the second boundary's reason, which names the offending operand.
   let nonOperand: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"spend\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"spec\":{\"label\":\"Log\",\"fields\":[]}},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"spend\"],\"spec\":{\"label\":\"Total\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"total_spend\",\"example\":{\"inputs\":{\"total_spend\":1,\"spend\":1},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let nonOperandDefinitions: parts.Definitions = parts.defineWithProviders(nonOperand,[]);
-  insist(nonOperandDefinitions.figures.length === 0 && nonOperandDefinitions.unavailable.length === 1 && strings.contains(nonOperandDefinitions.unavailable[0].reason,"Unissued example operand: spend"),"an example naming a non-operand identifier kept no located operand reason: "+s.encode(nonOperandDefinitions.unavailable));
+  insist(nonOperandDefinitions.figures.length === 0 && nonOperandDefinitions.unavailable.length === 1 && (nonOperandDefinitions.unavailable[0].reason).includes("Unissued example operand: spend"),"an example naming a non-operand identifier kept no located operand reason: "+s.encode(nonOperandDefinitions.unavailable));
   return s.encode(failingDefinitions.unavailable);
 }
 
@@ -2068,21 +2065,21 @@ export async function foreignAction(): Promise<string> {
   let result: composer.Result = await composer.assembleWith(composition,assemblyComputations(),registry,null);
   // The bound class is the target owner's: the emitted view names the foreign action class and that
   // action's owner reducer is still the dispatch target, so the target handler is reachable.
-  insist(strings.contains(result.source.dealui,"onChange: action app.f_b_Switch {value: payload}"),"a foreign view did not bind the target owner's exported action: "+result.source.dealui);
-  insist(strings.contains(result.source.deal,"export function update_f_b_Switch(state: AppState, action: f_b_Switch): AppState"),"the foreign-bound action has no emitted owner update wrapper");
-  insist(strings.contains(result.source.dealui,"f_a_Panel(state: state)") && strings.contains(result.source.dealui,"f_b_Panel(state: state)"),"the placed fragments are not both emitted as the root children");
+  insist((result.source.dealui).includes("onChange: action app.f_b_Switch {value: payload}"),"a foreign view did not bind the target owner's exported action: "+result.source.dealui);
+  insist((result.source.deal).includes("export function update_f_b_Switch(state: AppState, action: f_b_Switch): AppState"),"the foreign-bound action has no emitted owner update wrapper");
+  insist((result.source.dealui).includes("f_a_Panel(state: state)") && (result.source.dealui).includes("f_b_Panel(state: state)"),"the placed fragments are not both emitted as the root children");
   // A name no placed owner exports, and an exported data class no owner handles, are still rejected
   // with the binding view and the action.
   let phantom: screens.Instance = owner("c",5);
   phantom.fragment.view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Button(text: \"Go\", value: 1, onClick: action app.f_zz_Switch {value: payload}) } }";
   let refused: boolean = false; let reason: string = "";
   try { await composer.assembleWith(assembly([owner("a",3),phantom],[],[],"screen"),[assemblyComputations()[0]],bindings.create([]),null); } catch (error) { refused = true; reason = (error as Error).message; }
-  insist(refused && strings.contains(reason,"Undeclared view action: c.f_zz_Switch"),"a view binding an action no placed owner exports was admitted: "+reason);
+  insist(refused && (reason).includes("Undeclared view action: c.f_zz_Switch"),"a view binding an action no placed owner exports was admitted: "+reason);
   let dataClass: screens.Instance = owner("d",6);
   dataClass.fragment.view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Button(text: \"Go\", value: 1, onClick: action app.f_b_Entry {value: payload}) } }";
   refused = false; reason = "";
   try { await composer.assembleWith(assembly([owner("b",4),dataClass],[],[],"screen"),[assemblyComputations()[1]],bindings.create([]),null); } catch (error) { refused = true; reason = (error as Error).message; }
-  insist(refused && strings.contains(reason,"Undeclared view action: d.f_b_Entry"),"an exported data class no owner handles was admitted as a bound action: "+reason);
+  insist(refused && (reason).includes("Undeclared view action: d.f_b_Entry"),"an exported data class no owner handles was admitted as a bound action: "+reason);
   // Two owners whose issued qualified names concatenate to one spelling make that class ambiguous: the
   // binding is refused instead of reaching an owner the view did not name. Instance ids may contain an
   // underscore, so owner b_x's action y and owner b's action x_y both emit f_b_x_y.
@@ -2096,7 +2093,7 @@ export async function foreignAction(): Promise<string> {
   binder.fragment.view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Toggle(label: \"Ambiguous\", checked: state.flag, onChange: action app.f_b_x_y {value: payload}) } }";
   refused = false; reason = "";
   try { await composer.assembleWith(assembly([first,second,binder],[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; reason = (error as Error).message; }
-  insist(refused && strings.contains(reason,"Ambiguous qualified declaration name: f_b_x_y"),"an ambiguous qualified declaration name was admitted: "+reason);
+  insist(refused && (reason).includes("Ambiguous qualified declaration name: f_b_x_y"),"an ambiguous qualified declaration name was admitted: "+reason);
   return s.encode(result);
 }
 
@@ -2120,14 +2117,14 @@ export async function numericTextCase(): Promise<string> {
   let result: composer.Result = await composer.assembleWith(composition,built.computations,registry,null);
   // One emitted formatter implements the rule; the seeded row is its projection and the total is the
   // same stored value with the same issued decimals.
-  insist(strings.contains(result.source.deal,"f_parts_decimalText(") && strings.contains(result.source.deal,"f_parts_numberText("),"the emitted pair carries no shared numeric presentation formatter");
-  insist(strings.contains(result.source.deal,"rowOf_solo(") && strings.contains(result.source.deal,"rowOf_tiny(") && strings.contains(result.source.deal,"rowOf_stamp("),"a seeded row is not projected by the issued row projection");
+  insist((result.source.deal).includes("f_parts_decimalText(") && (result.source.deal).includes("f_parts_numberText("),"the emitted pair carries no shared numeric presentation formatter");
+  insist((result.source.deal).includes("rowOf_solo(") && (result.source.deal).includes("rowOf_tiny(") && (result.source.deal).includes("rowOf_stamp("),"a seeded row is not projected by the issued row projection");
   // A time field prepares a plain integral row and no fixed-count formatter, and a field label that
   // carries a quote and a newline is escaped into the emitted row literal.
-  insist(!strings.contains(result.source.deal,"f_parts_fixedText_stamp("),"a time-only entries part emitted a fixed-count row formatter");
-  insist(strings.contains(result.source.deal,"f_parts_fixedText_solo("),"the number-field part lost its fixed-count row formatter");
-  insist(strings.contains(result.source.deal,"f_parts_numberText(record.values.minute)"),"a time row does not project its stored value through the plain formatter");
-  insist(strings.contains(result.source.deal,"\"A \\\"quoted\\\" time\\nsecond line: \""),"a field label was not escaped into the emitted row projection");
+  insist(!(result.source.deal).includes("f_parts_fixedText_stamp("),"a time-only entries part emitted a fixed-count row formatter");
+  insist((result.source.deal).includes("f_parts_fixedText_solo("),"the number-field part lost its fixed-count row formatter");
+  insist((result.source.deal).includes("f_parts_numberText(record.values.minute)"),"a time row does not project its stored value through the plain formatter");
+  insist((result.source.deal).includes("\"A \\\"quoted\\\" time\\nsecond line: \""),"a field label was not escaped into the emitted row projection");
   return s.encode(result);
 }
 // A stopwatch counts up and never completes, so `countdown_end` is raised only by a countdown. The events
@@ -2150,7 +2147,7 @@ export async function stopwatchTrigger(): Promise<string> {
   let staleAnswer: string = "";
   try { eventTriggers.settle(plan,[{id:"events_watch",selected:"countdown_end_lap",probability:1,accepted:true,probabilities:[{id:"countdown_end_lap",p:1},{id:"unavailable",p:0}]}]); }
   catch (errorUnknown) { let error: Error = errorUnknown as Error; staleAnswer = error.message; }
-  insist(strings.contains(staleAnswer,"Ineligible issued trigger alternative: countdown_end_lap"),"an unissued countdown_end over a stopwatch settled a trigger: "+staleAnswer);
+  insist((staleAnswer).includes("Ineligible issued trigger alternative: countdown_end_lap"),"an unissued countdown_end over a stopwatch settled a trigger: "+staleAnswer);
   // The written-action answer settles no event, so the stopwatch need carries no trigger and its slot
   // carries no checked event.
   let settlement: eventTriggers.Settlement = eventTriggers.settle(plan,[{id:"events_watch",selected:"unavailable",probability:1,accepted:true,probabilities:[{id:"unavailable",p:1}]}]);
@@ -2175,7 +2172,7 @@ export async function stopwatchTrigger(): Promise<string> {
   for (let issued of result.metadata.triggers) { if (issued.event === "countdown_end" && issued.trigger === "focus") { focusRoutes = focusRoutes+1; } if (issued.trigger === "lap") { lapRoutes = lapRoutes+1; } }
   insist(focusRoutes === 1 && lapRoutes === 0,"the clock plan emitted no countdown route or a route from a stopwatch: "+s.encode(result.metadata.triggers));
   insist(s.contains(result.metadata.drivers,"countdown_end_focus") && !s.contains(result.metadata.drivers,"countdown_end_lap"),"a stopwatch driver was issued: "+s.encode(result.metadata.drivers));
-  insist(strings.contains(result.source.deal,"next.f_parts_triggered_focus !== previous.f_parts_triggered_focus") && !strings.contains(result.source.deal,"next.f_parts_triggered_lap !== previous.f_parts_triggered_lap"),"a stopwatch completion advances an operation revision");
+  insist((result.source.deal).includes("next.f_parts_triggered_focus !== previous.f_parts_triggered_focus") && !(result.source.deal).includes("next.f_parts_triggered_lap !== previous.f_parts_triggered_lap"),"a stopwatch completion advances an operation revision");
   // A plan that still carries the pairing the stopwatch decision used to write keeps its need open with
   // the located reason instead of binding an operation route whose completion counter never advances.
   let stale: plans.Plan = plans.decode(json,[],[],"Record the value of 2","{\"facts\":[]}");
@@ -2188,8 +2185,8 @@ export async function stopwatchTrigger(): Promise<string> {
   let staleComposition: screens.Composition = {screen:screens.reserve(stale,"screen"),bindings:{},actions:{},connections:[]};
   let staleBound: construction.Bound = await construction.issueBindings(staleComposition,stale,staleBuilt,staleRegistry,"Record the value of 2","{\"facts\":[]}",[],[]);
   let staleReason: string = "";
-  for (let reason of staleBound.unbound) { if (strings.contains(reason,"watch")) { staleReason = reason; } }
-  insist(strings.contains(staleReason,"countdown_end trigger target lap is not a countdown"),"a stopwatch completion trigger was bound as an operation route: "+s.encode(staleBound.unbound));
+  for (let reason of staleBound.unbound) { if ((reason).includes("watch")) { staleReason = reason; } }
+  insist((staleReason).includes("countdown_end trigger target lap is not a countdown"),"a stopwatch completion trigger was bound as an operation route: "+s.encode(staleBound.unbound));
   let staleEvent: string = "";
   for (let slot of staleComposition.screen.slots) { if (slot.need === "watch" && Object.hasOwn(slot,"event")) { staleEvent = s.text(slot.event); } }
   insist(staleEvent === "","a kept-open stopwatch trigger left a checked event slot: "+staleEvent);

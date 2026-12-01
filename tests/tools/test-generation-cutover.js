@@ -245,10 +245,9 @@ const {providerContract,textContract,factsContract,declaration}=require('./fixtu
 const rendererContract=require('./fixtures/renderer-contract.js');
 const providerDeclarations=contracts=>Object.fromEntries(contracts.map(c=>[c.module,declaration(c)]));
 const regions='<classes>export class Change {value: number;}</classes><fields>value: number = 3;</fields><functions>export function change(state: AppState, action: Change): AppState {return {value: action.value};}</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Text(text: "Retained authored text 😀") ui.NumberField(label: "Value", value: state.value, minimum: 0, maximum: 999, step: 1, onChange: action app.Change {value: payload})}}</view>';
-// A complete section draft the compiler cannot parse: the functions region carries an unbraced `if`, so
-// the region set itself is valid while its DEAL syntax is not. It is the acceptance case for a localised
-// region repair instead of a whole rewrite.
-const unbracedRegions=regions.replace('{return {value: action.value};}','{if (state.value > 9) return {value: 9}; return {value: action.value};}');
+// A complete region set with a missing condition operand: real syntax failure, not an obsolete ban
+// on unbraced bodies. Local repair must preserve the other authored bytes.
+const invalidConditionRegions=regions.replace('{return {value: action.value};}','{if (state.value >) return {value: 9}; return {value: action.value};}');
 // A field region whose closing brace has no opening: the production parser's verdict carries no
 // compiler excerpt of its own, so the region's own source is what repair stagnation reads.
 const unbalancedFieldRegions=regions.replace('value: number = 3;','value: number = 3;}');
@@ -436,10 +435,10 @@ async function run(mode){
     const edit=asks.find(r=>r.stage==='custom-edit');assert(edit);
     const feedback=edit.diagnostics;
     assert(feedback.includes('functions.fragment.deal:'),feedback);
-    assert(feedback.includes('E1013')&&feedback.includes('GUIDANCE E1013:'),feedback);
-    assert(feedback.includes('Initialize the binding with an intentional value of its type; annotations do not create values and no default is inferred.'),feedback);
+    assert(feedback.includes('E1037')&&feedback.includes('GUIDANCE E1037:'),feedback);
+    assert(feedback.includes('Provide the intended expression; no value or execution path is inferred from recovery.'),feedback);
     assert(feedback.includes('SOURCE functions.fragment.deal UTF-16 ['),feedback);
-    assert(feedback.includes('let pending: number;'),feedback);
+    assert(feedback.includes('let pending: number = ;'),feedback);
     assert.equal(edit.maxTokens,2000);assert.equal(edit.thinking,false);
     assert.equal(asks.filter(r=>r.stage==='custom-whole').length,1);
    }
@@ -1099,7 +1098,7 @@ async function run(mode){
    if(mode==='region-stagnation'){
     const reported=text=>text.match(/functions\.fragment\.deal:\d+:\d+-\d+:\d+/)[0];
     assert.notEqual(reported(first),reported(last),'the unrelated edit did not move the reported position');
-    assert(excerpt(last).includes('if (state.value > 9) return {value: 9};'),'the reported offending statement is not the unbraced if: '+excerpt(last));
+    assert(excerpt(last).includes('if (state.value >) return {value: 9};'),'the reported offending statement lost its missing operand: '+excerpt(last));
    }
    assert.equal(checks,1,'only the final repaired draft reaches a candidate check: '+checks);
   }
@@ -1544,7 +1543,7 @@ async function run(mode){
       // view label for the Deal UI family. The fresh name each time keeps every edit applicable.
       const labels=['Value','Amount','Total','Sum','Figure','Result'];
       const locals=['capturedTime','capturedSeconds','capturedMillis','capturedNanos'];
-      const local=position=>'let '+locals[position]+': number = embeddingClock';
+      const local=position=>'let '+locals[position]+': number = Date.now';
       let file='deal',search,replace;
       if(mode==='syntax-progress'){
        search=editIndex===1?'{f_whole_value: 3.0}':'{f_whole_value: 4.0}';
@@ -1705,7 +1704,7 @@ async function run(mode){
         value={content:regions,finish:'stop',refusal:''};break;
        }
        assert.equal(r.maxTokens,6000,mode+' section tokens');assert.equal(asks.filter(a=>a.stage==='custom-section').length,1,'the invalid draft was rewritten');
-       const first=mode==='region-field-stagnation'||mode==='region-field-progress'?unbalancedFieldRegions:mode==='region-declaration-stagnation'?executableTopLevelRegions:unbracedRegions;
+       const first=mode==='region-field-stagnation'||mode==='region-field-progress'?unbalancedFieldRegions:mode==='region-declaration-stagnation'?executableTopLevelRegions:invalidConditionRegions;
        value={content:first,finish:'stop',refusal:''};break;
       }
       if(mode==='truncated'){
@@ -1745,7 +1744,7 @@ async function run(mode){
        value={content:r.ask===1?wrapped:malformedView,finish:'stop',refusal:''};break;
       }
       if(mode==='syntax-guidance'){
-       value={content:authoredRegions.replace('return {value: action.value};','let pending: number; return {value: action.value};'),finish:'stop',refusal:''};break;
+       value={content:authoredRegions.replace('return {value: action.value};','let pending: number = ; return {value: action.value};'),finish:'stop',refusal:''};break;
       }
       // A chat target's whole draft is headerless and at most two sections; the first attempt carries a
       // root section header the rule refuses, so the assembled source constraint authorizes the compact
@@ -1766,7 +1765,7 @@ async function run(mode){
       }
       if(mode==='syntax-guidance'){
        const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nReturn only ')[0]);
-       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'let pending: number; ',replace:''}]}),finish:'stop',refusal:''};break;
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'let pending: number = ; ',replace:''}]}),finish:'stop',refusal:''};break;
       }
       const marker='\nCURRENT ISSUED SOURCE REVISION\n';const revision=JSON.parse(r.input.split(marker)[1].split('\nReturn only ')[0]);
       assert.equal(r.maxTokens,2000);
@@ -1776,7 +1775,7 @@ async function run(mode){
        // offset - the no-progress case the operation must stop on instead of asking again.
        assert(r.diagnostics.includes('Invalid fragment syntax'),'the region draft syntax verdict is not source feedback: '+r.diagnostics);
        assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),'the retained draft was not the internal region revision');
-       const form=regionForm(unbracedRegions);
+       const form=regionForm(invalidConditionRegions);
        assert.deepEqual(revision.regions,form,'the internal draft is not the exact region set');
        assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(form)).digest('hex'),'the internal digest does not bind the ordered {classes,fields,functions,view} form');
        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'export function change(',replace:'export function shifted(): number { return 1; } export function change('}]}),finish:'stop',refusal:''};break;
@@ -1827,25 +1826,25 @@ async function run(mode){
       if(mode.startsWith('region-')){
        // An internal draft is issued as its four regions, and the digest binds exactly that ordered form.
        assert(Object.hasOwn(revision,'regions')&&!Object.hasOwn(revision,'source'),mode+': the internal draft was issued as an assembled pair');
-       const form=regionForm(unbracedRegions);
+       const form=regionForm(invalidConditionRegions);
        const prior=asks.filter(a=>a.stage==='custom-edit').length;
        // The still-invalid mode's second edit changes the statement the parser reports, so the repeated
        // diagnostic is progress: the next ask is issued against that edited draft.
-       const advanced={...form,functions:form.functions.replace('if (state.value > 9) return {value: 9};','if (state.value > 8) return {value: 8};')};
+       const advanced={...form,functions:form.functions.replace('if (state.value >) return {value: 9};','if (state.value <) return {value: 8};')};
        const current=mode==='region-invalid'&&prior===2?advanced:form;
        assert.deepEqual(revision.regions,current,mode+' ask '+r.ask+': the internal draft is not the exact region set');
        assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(current)).digest('hex'),mode+' ask '+r.ask+': the internal digest does not bind the ordered {classes,fields,functions,view} form');
        if(mode==='region-repair'){
         assert(r.diagnostics.includes('Invalid fragment syntax'),'the region draft syntax verdict is not source feedback: '+r.diagnostics);
-        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value > 9) return {value: 9};',replace:'if (state.value > 9) { return {value: 9}; }'}]}),finish:'stop',refusal:''};break;
+        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value >) return {value: 9};',replace:'if (state.value > 9) return {value: 9};'}]}),finish:'stop',refusal:''};break;
        }
        if(prior===1){
         // An accepted region edit that leaves the draft unparsable keeps it the issued internal draft.
-        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value > 9) return {value: 9};',replace:'if (state.value > 8) return {value: 8};'}]}),finish:'stop',refusal:''};break;
+        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value >) return {value: 9};',replace:'if (state.value <) return {value: 8};'}]}),finish:'stop',refusal:''};break;
        }
        assert(r.diagnostics.includes('Invalid fragment syntax'),'the still-invalid draft is not source feedback: '+r.diagnostics);
        // The localized repair of the statement the parser kept reporting reaches the accepted source.
-       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value > 8) return {value: 8};',replace:'if (state.value > 9) { return {value: 9}; }'}]}),finish:'stop',refusal:''};break;
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'if (state.value <) return {value: 8};',replace:'if (state.value > 9) return {value: 9};'}]}),finish:'stop',refusal:''};break;
       }
       if(mode==='edit-recovery'&&r.ask===2){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
       if(mode==='edit-recovery'&&r.ask===3){value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'deal',search:'not present in source',replace:'x'}]}),finish:'stop',refusal:''};break;}
@@ -1943,7 +1942,7 @@ async function run(mode){
       if(mode==='admission-imports')value.manifest.imports=[...value.manifest.imports,'std/console'];
       else if(mode==='admission-digest')value.manifest.packDigests=[value.manifest.issuedPackDigest.replace(/^./,'0')];
       else if(mode==='admission-version')value.manifest.packVersions=[String(Number(value.manifest.issuedPackVersion)+1)];
-      else if(mode==='admission-permitted')value.manifest.imports=['std/math','std/table','embedding/graphics'];
+      else if(mode==='admission-permitted')value.manifest.imports=['embedding/graphics'];
       value={accepted:true,candidateId:'admit-1',diagnostics:'',manifest:value.manifest};
      }
      break;

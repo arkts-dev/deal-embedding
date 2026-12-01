@@ -31,7 +31,7 @@ public final class FragmentRegionsTest {
         String renamed = FragmentSyntax.qualify("export class Action { value: number; } export function apply(state: AppState, action: Action): AppState { return state; }",Map.of("Action","f_section_Action","apply","f_section_apply"));
         if (!renamed.contains("class f_section_Action") || !renamed.contains("function f_section_apply") || !renamed.contains("action:f_section_Action")) throw new AssertionError("AST declaration qualification");
         FragmentSyntax.parse(renamed);
-        for (String bad : List.of("count: number = 0", "count = 0;", "count: number = [;", "count: number = 0; garbage")) {
+        for (String bad : List.of("count: number = 0", "count = 0;", "count: number;", "count: number = [;", "count: number = 0; garbage")) {
             boolean rejected = false;
             try { FragmentRegions.describe("",bad,"",view); } catch (IllegalArgumentException error) { rejected = true; }
             if (!rejected) throw new AssertionError("Invalid field admitted: " + bad);
@@ -42,7 +42,7 @@ public final class FragmentRegionsTest {
             try {
                 FragmentRegions.describe(region.equals("classes") ? "export class Bad { value: number = 0; }" : "",
                     region.equals("fields") ? "value: number = @;" : "",
-                    region.equals("functions") ? "export function bad(): number { let value: number; return 0; }" : "",view);
+                    region.equals("functions") ? "export function bad(): number { let value: number = ; return 0; }" : "",view);
                 throw new AssertionError("Malformed region admitted: "+region);
             } catch (IllegalArgumentException error) {
                 if (!error.getMessage().contains(region+".fragment.deal:"))

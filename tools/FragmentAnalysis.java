@@ -496,7 +496,7 @@ public final class FragmentAnalysis {
         switch(node){
             case Block b->block(b,scope,false,false);
             case VariableDeclaration v->{
-                expression(v.initializer(),scope);
+                if(v.initializer()!=null)expression(v.initializer(),scope);
                 String borrow=borrowTarget(v.initializer());
                 forget(v.name());
                 declared.add(v.name());
@@ -528,6 +528,16 @@ public final class FragmentAnalysis {
             }
             case ThrowStatement t->{expression(t.expr(),scope);leaveTry();}
             case DeleteStatement d->write(d.target(),scope);
+            case ForStatement f->{
+                Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);Set<String> local=new HashSet<>(scope);
+                if(f.initializer()!=null)statement(f.initializer(),local);
+                // Analyze all iteration phases in the same fixed point, including update-side borrows.
+                List<StatementNode> phases=new ArrayList<>();
+                if(f.condition()!=null)phases.add(new ExpressionStatement(f.condition().span(),f.condition()));
+                phases.add(f.body());
+                if(f.update()!=null)phases.add(new ExpressionStatement(f.update().span(),f.update()));
+                loop(new Block(f.span(),phases),local);restore(saved,scope);fresh.retainAll(allocated);
+            }
             case WhileStatement w->{expression(w.condition(),scope);loop(w.body(),scope);}
             case ForOfStatement f->{expression(f.iterable(),scope);Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);String source=borrowTarget(f.iterable());forget(f.varName());if(source!=null)aliases.put(f.varName(),source.endsWith("[]")?source:source+"[]");Set<String> local=new HashSet<>(scope);local.add(f.varName());loop(f.body(),local);restore(saved,scope);fresh.retainAll(allocated);}
             case TryStatement t->{block(t.tryBlock(),scope,false,true);Bindings saved=snapshot();Set<String> allocated=new LinkedHashSet<>(fresh);forget(t.catchVar());Set<String> local=new HashSet<>(scope);local.add(t.catchVar());statement(t.catchBlock(),local);restore(saved,scope);fresh.retainAll(allocated);}
@@ -593,6 +603,7 @@ public final class FragmentAnalysis {
         borrowedWrites.addAll(nested.borrowedWrites);intrinsics.addAll(nested.intrinsics);unverifiedCalls.addAll(nested.unverifiedCalls);indirect|=nested.indirect;
     }
     private void expression(ExpressionNode node,Set<String> scope){
+        if(node==null)return;
         switch(node){
             case IdentifierExpr i->{}
             case LiteralExpr l->{}

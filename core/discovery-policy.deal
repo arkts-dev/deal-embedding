@@ -1,5 +1,4 @@
 import * as decoded from "./decoded";
-import * as tables from "std/table";
 
 export class Suggestion { title: string; brief: string; supportingFactIds: string[]; capabilityIds: string[]; }
 export class Capture { facts: Record<string, unknown>[]; capabilityIds: string[]; catalogue: string; }

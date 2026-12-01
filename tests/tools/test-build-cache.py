@@ -52,7 +52,7 @@ class PairCacheTest(unittest.TestCase):
             for name in ('tools/build-stage.py', 'tools/build-cache.py'):
                 target = work / name; target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(root / name, target)
-            for name in ('dependencies/deal/std/value', 'dependencies/deal-ui/ui/value',
+            for name in ('dependencies/deal/deal/runtime.js', 'dependencies/deal-ui/ui/value',
                          'ui/platform.dealui-pack', 'api/graphics.d.deal', 'api/day.d.deal', 'api/probe.d.deal',
                          'build/embedding-consumer/assets/generation/session.d.deal',
                          'build/embedding-consumer/assets/embedding/prop-constraints.json',

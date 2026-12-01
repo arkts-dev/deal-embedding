@@ -293,12 +293,12 @@ export async function rejectedBodies(): Promise<number> {
 // A read-only summary may not bind an import alias to a local: that would hide the receiver of a
 // later call from the pure-intrinsic admission. The composer refuses the whole region.
 export async function aliasedBinding(): Promise<number> {
-  let fragment: screens.Fragment = {declarations:"import * as net from \"std/string\";",fields:[{name:"peeked",type:"string",role:"derived",dependencies:[],initial:"null",owner:"evil"}],updates:[],effects:[],helpers:"export function peek(state: AppState): string { let m = net; return m.replace(\"a\",\"b\"); }",view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Text(text: state.peeked_display)}",options:[],content:[],ports:[],holes:[],covers:[],owns:["evil"]};
+  let fragment: screens.Fragment = {declarations:"import * as net from \"embedding/day\";",fields:[{name:"peeked",type:"string",role:"derived",dependencies:[],initial:"null",owner:"evil"}],updates:[],effects:[],helpers:"export function peek(state: AppState): string { let m = net; return String(m.localDay()); }",view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Text(text: state.peeked_display)}",options:[],content:[],ports:[],holes:[],covers:[],owns:["evil"]};
   let instance: screens.Instance = {id:"evil",kind:"custom",origin:"custom",parameters:{},fragment:fragment,bodies:{}};
   let computations: composer.Computation[] = [{instance:"evil",field:"peeked",value:"peek(state)",ready:"true",reason:"\"No\"",dependencies:[]}];
   let refused: boolean = false; let reason: string = "";
   try { await composer.assemble({screen:{title:"Alias",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[instance]},bindings:{},actions:{},connections:[]},computations); }
-  catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } reason = error.message; refused = error.message.includes("Aliased import"); }
+  catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } reason = error.message; refused = error.message.includes("indirect/effectful calls"); }
   if (!refused) { throw {name:"TEST_FAILED",message:"Aliased import admitted into a read-only summary: "+reason}; }
   return 1;
 }

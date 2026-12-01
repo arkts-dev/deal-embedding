@@ -1,5 +1,4 @@
 import * as embedding from "embedding";
-import * as tables from "std/table";
 import * as s from "./construction-schema";
 import * as data from "embedding/policy-data";
 import * as plans from "./plan";
@@ -195,7 +194,7 @@ export async function issueDescriptorWith(registry: Registry, raw: Record<string
 // binding rejects here and publishes nothing.
 export async function issueComposition(registry: Registry, bindingsRaw: Record<string, unknown>, actionsRaw: Record<string, unknown>, original: string, facts: string): Promise<string[]> {
   let rejected: string[] = []; let viaDescriptor: string[] = [];
-  for (let id of tables.keys(actionsRaw)) {
+  for (let id of Object.keys(actionsRaw)) {
     let action: Record<string, unknown> = actionsRaw[id] as Record<string, unknown>;
     let bindingId: string = s.identifier(action.binding);
     if (!Object.hasOwn(bindingsRaw,bindingId)) { rejected[rejected.length] = id+": descriptor names an unissued binding"; continue; }
@@ -206,7 +205,7 @@ export async function issueComposition(registry: Registry, bindingsRaw: Record<s
       rejected[rejected.length] = id+": "+error.message;
     }
   }
-  for (let id of tables.keys(bindingsRaw)) {
+  for (let id of Object.keys(bindingsRaw)) {
     if (s.contains(viaDescriptor,id)) { continue; }
     // An inexpressible binding keeps its need open with the located reason and issues no callable.
     try { issueBindingWith(registry,id,bindingsRaw[id] as Record<string, unknown>,"",blankEvidence(original,facts)); }

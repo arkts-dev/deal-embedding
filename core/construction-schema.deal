@@ -1,10 +1,9 @@
-import * as tables from "std/table";
 import * as decoded from "./decoded";
 
 export function reject(message: string): never { throw {name:"CONSTRUCTION_SCHEMA",message:message}; }
 export function closed(value: Record<string, unknown>, required: readonly string[], optional: readonly string[]): void {
   for (let key of required) { if (!Object.hasOwn(value,key)) { reject("Missing field: "+key); } }
-  for (let key of tables.keys(value)) { if (!contains(required,key) && !contains(optional,key)) { reject("Unknown field: "+key); } }
+  for (let key of Object.keys(value)) { if (!contains(required,key) && !contains(optional,key)) { reject("Unknown field: "+key); } }
 }
 export function contains(values: readonly string[], value: string): boolean { return values.includes(value); }
 // Declared kinds are checked, never cast: a value of another runtime kind rejects here.
@@ -14,14 +13,14 @@ export function text(value: unknown): string { if (typeof value === "string") { 
 export function truth(value: unknown): boolean { if (typeof value === "boolean") { return value; } reject("Expected boolean"); }
 export function nonblank(value: unknown): string { let result: string = text(value); if (result.trim() === "") { reject("Expected nonblank text"); } return result; }
 export function identifier(value: unknown): string {
-  let name: string = text(value); let index: number = 0;
-  for (let ch of name) {
-    let alphabet: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    if (index > 0) { alphabet = alphabet+"0123456789_"; }
-    if (!alphabet.includes(ch)) { reject("Invalid identifier: "+name); }
-    index = index+1;
+  const name = text(value);
+  for (let index = 0; index < name.length; index++) {
+    const ch = name.substring(index,index+1);
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    if (index > 0) alphabet += "0123456789_";
+    if (!alphabet.includes(ch)) reject("Invalid identifier: "+name);
   }
-  if (index < 1 || index > 64) { reject("Identifier length"); }
+  if (name.length < 1 || name.length > 64) reject("Identifier length");
   return name;
 }
 export function unique(ids: string[], value: string): void { if (contains(ids,value)) { reject("Duplicate identity: "+value); } ids[ids.length] = value; }

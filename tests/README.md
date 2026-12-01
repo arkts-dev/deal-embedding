@@ -350,7 +350,7 @@ Android instrumentation sources are in `tests/android/`; the APK is `build/v08-c
 
 Generation and catalogue runtime reuse content-validated pair compilations via `tests/tools/compile-pair.py`.
 The key and validation include candidate source/metadata, provider declarations, target/freshness,
-compiler classes, JDK, standard/UI modules and packaged declarations/projections. Cached output bytes
+compiler classes, JDK, UI modules and packaged declarations/projections. Cached output bytes
 are validated before copying into the caller's tree; failed compiles retain no valid cache record.
 Runtime sessions, admission checks and assertions execute afresh, never from cached verdicts.
 
