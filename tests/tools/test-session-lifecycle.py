@@ -15,7 +15,8 @@ CLASSES = STAGE / 'classes'
 CLASSES.mkdir(parents=True, exist_ok=True)
 LIBRARY = ROOT / 'build/embedding-library/classes'
 run(['javac', '--release', '21', '-cp', LIBRARY, '-d', CLASSES,
-     ROOT / 'tests/tools/fixtures/SessionLifecycleTest.java'], check=True, timeout=30)
+     ROOT / 'tests/tools/fixtures/SessionLifecycleTest.java',
+     UI / 'src/test/java/deal/ui/UiCheckpointTest.java'], check=True, timeout=30)
 run(['java', '-Ddeal.home=' + str(DEAL), '-cp', str(CLASSES) + ':' + str(LIBRARY),
      'SessionLifecycleTest', ROOT, UI, STAGE], check=True, timeout=60)
 HOST = ROOT / 'android/assets/embedding/bindings'
@@ -30,3 +31,8 @@ script = STAGE / 'session.test.js'
 script.write_text(source)
 run(['node', '--require', ROOT / 'tests/tools/fixtures/session-host-preload.js',
      script, STAGE / 'out', HOST], check=True, timeout=30)
+# Also run the upstream entry unmodified, with its own compiled synthetic pack. The host preload
+# projects exactly that pack using the production projection functions, not the embedding vocabulary.
+run(['java', '-ea', '-Ddeal.home=' + str(DEAL), '-cp', str(CLASSES) + ':' + str(LIBRARY),
+     'deal.ui.UiCheckpointTest', HOST, ROOT / 'tests/tools/fixtures/session-host-preload.js'],
+    cwd=UI, check=True, timeout=60)
