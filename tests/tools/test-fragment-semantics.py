@@ -23,7 +23,7 @@ run(['javac', '--release', '21', '-cp', str(compiler), '-d', str(classes),
 source = stage / 'src'
 run(['java', '-cp', str(classes) + ':' + str(compiler), 'FragmentSemanticsTest', str(source)], check=True)
 (stage / 'deal.json').write_text(json.dumps({'languageVersion': '1.6', 'backend': 'js', 'moduleRoots': ['src']}))
-for case, expected in [('current', '15:5:3'), ('templates', 'value 4  `:outer inner 3 😀:'),
+for case, expected in [('preservation', '1:11:1:22'), ('current', '15:5:3'), ('templates', 'value 4  `:outer inner 3 😀:'),
                        ('updates', '😀 1:1:3:3:1:10:2:11:24:9:value 4'),
                        ('inferred', '3:1:3:row:2:true'),
                        # An array of functions keeps its grouping in both printers, so the element type is
@@ -44,4 +44,4 @@ for case, expected in [('current', '15:5:3'), ('templates', 'value 4  `:outer in
             str(output / (name + '.js'))], capture_output=True, text=True, check=True).stdout
     assert len(set(results.values())) == 1, results
     assert json.loads(results['original']) == expected, results
-print('fragment semantics: templates, updates, stable loop refinements, unknown-context literals and imported push, function-array grouping, and contextual receivers through conditional aliases, direct conditionals and container operations; original == structural printer == contextual qualifier')
+print('fragment semantics: preservation with identical literals/comments and distinct owners, templates, updates, stable loop refinements, unknown-context literals and imported push, function-array grouping, and contextual receivers through conditional aliases, direct conditionals and container operations; original == structural printer == contextual qualifier')

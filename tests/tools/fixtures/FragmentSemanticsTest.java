@@ -96,6 +96,7 @@ export function run(): string {
   return `${value}:${sum}:${functions.length}`;
 }
 """;
+        emitPreservation(output);
         emit(output,"current","",current,Map.of());
         Files.writeString(output.resolve("append.deal"),"export function add(values: number[]): number { return values.push(2); }\n");
         emit(output,"templates","",templates,Map.of());
@@ -105,6 +106,20 @@ export function run(): string {
         FragmentSyntax.HOST.remove();
         emit(output,"grouping","",grouping,Map.of());
         emit(output,"receivers","export class AppState { ns: number; }\n",receivers,Map.of("ns","qualified_ns"));
+    }
+    private static void emitPreservation(Path output) throws Exception {
+        var partial=new StringBuilder();var complete=new StringBuilder();
+        for(String owner:List.of("left","right")) {
+            String start="export function "+owner+"("+owner+": AppState): AppState { /* 😀 {value: 1} */ let text: string = \"{value: 1}\"; return ";
+            partial.append(start).append("{value: 1}; }\n");
+            complete.append(start).append("{value: 1, foreign: ").append(owner).append(".foreign}; }\n");
+        }
+        String run="export function run(): string { let a: AppState = {value: 0, foreign: 11}; let b: AppState = {value: 0, foreign: 22}; let x: AppState = left(a); let y: AppState = right(b); return `${x.value}:${x.foreign}:${y.value}:${y.foreign}`; }\nexport function main(): void { return; }\n";
+        String original="export class AppState { value: number; foreign: number; }\n"+complete+run;
+        var qualified=FragmentQualifier.qualify("",partial.toString(),"export view Panel(): View { }",Map.of(),Map.of("value","value"),Map.of("value","number"),List.of("foreign"),List.of("value"));
+        Files.writeString(output.resolve("preservation_original.deal"),original);
+        Files.writeString(output.resolve("preservation_syntax.deal"),FragmentSyntax.qualify(original,Map.of()));
+        Files.writeString(output.resolve("preservation_qualified.deal"),"export class AppState { value: number; foreign: number; }\n"+qualified.get("helpers")+run);
     }
     /** The exact syntax facts both printers must keep, independent of the layout they choose. */
     private static String compact(String source) { return source.replaceAll("\\s+",""); }

@@ -3,7 +3,41 @@ import java.nio.file.*;
 import deal.ui.UiParser;
 
 public final class FragmentQualifierTest {
+    private static void preservationRanges() {
+        String view="export view Panel(): View { }";
+        String declaration="export function declared(third: AppState): AppState { /* {value: 1} */ return {value: 1}; }";
+        String helpers="// 😀 before all node ranges\r\nexport function first(left: AppState): AppState { /* {value: 1} */ let text: string = \"{value: 1}\"; return {value: 1}; }\r\n"
+            +"export function second(right: AppState): AppState { return {value: 1}; }\r\n"
+            +"export function repeated(state: AppState, flag: boolean): AppState { if(flag) { return {value: 1}; } return {value: 1}; }\r\n"
+            +"export function trailing(state: AppState): AppState { return {value: 1, /* keep 😀 } */}; }\r\n"
+            +"export function nested(state: AppState): AppState { let read: (item: AppState) => number = (item: AppState): number => item.value; return {value: read({value: 1})}; }";
+        for(boolean rename:List.of(false,true)) {
+            var names=rename?Map.of("declared","qualified_declared","first","qualified_first","second","qualified_second","repeated","qualified_repeated","trailing","qualified_trailing","nested","qualified_nested"):Map.<String,String>of();
+            String field=rename?"qualified_value":"value";
+            var result=FragmentQualifier.qualify(declaration,helpers,view,names,Map.of("value",field),Map.of("value","number"),List.of("foreign","foreign"),List.of("value"));
+            String declarations=(String)result.get("declarations"),code=(String)result.get("helpers");
+            // Lookalike comments/strings retain exact bytes; no insertion may be addressed by text.
+            if(!declarations.contains("/* {value: 1} */")||!code.contains("/* {value: 1} */")||!code.contains("\"{value: 1}\"")||!code.contains("/* keep 😀 } */"))throw new AssertionError("Preservation corrupted authored text: "+declarations+code);
+            var checked=FragmentSyntax.checked(Map.of(FragmentSyntax.MODULE,"class AppState { "+field+": number; foreign: number; }\n"+declarations+code));
+            FragmentSyntax.valid(checked);
+            int literals=0;
+            for(var entry:checked.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls().entrySet())if(entry.getKey() instanceof deal.ast.ObjectLiteralExpr literal&&entry.getValue().name().equals("AppState")) {
+                var properties=literal.properties().stream().filter(p->p.name().equals("foreign")).toList();
+                if(properties.size()!=1)throw new AssertionError("Preservation inserted zero/multiple times: "+code);
+                var property=properties.getFirst();
+                var owner=checked.modules().get(FragmentSyntax.MODULE).ast().statements().stream().map(FragmentSyntax::unwrap).filter(n->n instanceof deal.ast.FunctionDeclaration f&&f.span().startScalarOffset()<=literal.span().startScalarOffset()&&f.span().endScalarOffset()>=literal.span().endScalarOffset()).map(n->(deal.ast.FunctionDeclaration)n).findFirst().orElseThrow();
+                if(!(property.value() instanceof deal.ast.MemberAccessExpr member)||!member.field().equals("foreign")||!(member.object() instanceof deal.ast.IdentifierExpr receiver)||!receiver.name().equals(owner.params().getFirst().name()))throw new AssertionError("Wrong preservation owner: "+owner.name()+" "+code);
+                literals++;
+            }
+            if(literals!=8)throw new AssertionError("Missing AppState constructions: "+literals);
+        }
+        var empty=FragmentQualifier.qualify("","export function empty(state: AppState): AppState { return {}; }",view,Map.of(),Map.of(),Map.of(),List.of("foreign"),List.of());
+        var checked=FragmentSyntax.checked(Map.of(FragmentSyntax.MODULE,"class AppState { foreign: number; }\n"+empty.get("helpers")));
+        FragmentSyntax.valid(checked);
+    }
     public static void main(String[] args) throws Exception {
+        preservationRanges();
+        if(args.length>0&&args[0].equals("preservation-ranges")){System.out.println("preservation ranges: comments/strings, identical literals, owners/regions, renames, nested returns, empty/trailing literals and UTF-16 passed");return;}
         var names=Map.of("Row","f_a_Row","Apply","f_a_Apply","apply","f_a_apply","helper","f_a_helper","Panel","f_a_Panel","json","f_a_json");
         var fields=Map.of("value","f_a_value","rows","f_a_rows");
         var types=Map.of("value","number","rows","Row[]");

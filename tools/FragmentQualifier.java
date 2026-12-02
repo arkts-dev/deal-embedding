@@ -26,26 +26,37 @@ public final class FragmentQualifier {
         var source=prepare(declarations+"\n"+helpers,types,unissued,writable);
         FragmentSyntax.valid(source);
         source=FragmentSyntax.rename(source,names,fields);
-        var outDeclarations=new StringBuilder();var outHelpers=new StringBuilder();
-        for(var n:source.modules().get(FragmentSyntax.MODULE).ast().statements()){
-            var d=FragmentSyntax.unwrap(n);if(d instanceof ImportDeclaration||d instanceof ClassDeclaration c&&c.name().equals("AppState"))continue;
-            String original=FragmentSyntax.name(d);boolean firstRegion=declarationsNames.stream().anyMatch(old->names.getOrDefault(old,old).equals(original));
-            (firstRegion?outDeclarations:outHelpers).append(FragmentSyntax.print(source,n)).append('\n');
-        }
+        var preservation=new TreeMap<Integer,String>(Comparator.reverseOrder());
         if(!preserved.isEmpty()) {
             // Global composed fields need no local nominal replicas: append their unchanged reads only
             // to checked AppState literals, after the local binding-preserving projection.
-            var patches=new ArrayList<Map.Entry<ObjectLiteralExpr,String>>();
             for(var e:source.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls().entrySet())if(e.getKey() instanceof ObjectLiteralExpr literal&&e.getValue().name().equals("AppState")){
                 var owner=source.modules().get(FragmentSyntax.MODULE).ast().statements().stream().map(FragmentSyntax::unwrap).filter(n->n instanceof FunctionDeclaration f&&contains(f.span(),literal.span())).map(n->(FunctionDeclaration)n).findFirst().orElseThrow();
                 String parameter=owner.params().stream().filter(p->p.type() instanceof NamedType t&&t.name().equals("AppState")).map(Parameter::name).findFirst().orElseThrow(()->new IllegalArgumentException("AppState construction outside owner reducer requires full initialization"));
                 var supplied=new HashSet<String>();literal.properties().forEach(p->supplied.add(p.name()));
-                StringBuilder extra=new StringBuilder();for(String field:preserved)if(!supplied.contains(field))extra.append(", ").append(quote(field)).append(": ").append(parameter).append('.').append(field);
-                patches.add(Map.entry(literal,extra.toString()));
+                var extra=new ArrayList<String>();for(String field:preserved)if(supplied.add(field))extra.add(quote(field)+": "+parameter+'.'+field);
+                if(!extra.isEmpty()){
+                    String original=FragmentSyntax.print(source,literal);
+                    var tokens=new deal.lexer.Lexer(original,FragmentSyntax.MODULE).tokenize().tokens().stream().filter(t->t.type()!=deal.ast.TokenType.EOF).toList();
+                    boolean comma=tokens.size()>1&&tokens.get(tokens.size()-2).lexeme().equals(",");
+                    preservation.put(literal.span().endScalarOffset()-1,(literal.properties().isEmpty()||comma?"":", ")+String.join(", ",extra));
+                }
             }
-            // Print compiler nodes once and attach composer-issued opaque preservation fields; no
-            // generic expression printing or resolution is performed by this adapter.
-            for(var target:List.of(outDeclarations,outHelpers))for(var patch:patches){String literal=FragmentSyntax.print(source,patch.getKey());int at=target.indexOf(literal);if(at>=0)target.insert(at+literal.lastIndexOf('}'),patch.getValue());}
+        }
+        var outDeclarations=new StringBuilder();var outHelpers=new StringBuilder();
+        for(var n:source.modules().get(FragmentSyntax.MODULE).ast().statements()){
+            var d=FragmentSyntax.unwrap(n);if(d instanceof ImportDeclaration||d instanceof ClassDeclaration c&&c.name().equals("AppState"))continue;
+            String original=FragmentSyntax.name(d);boolean firstRegion=declarationsNames.stream().anyMatch(old->names.getOrDefault(old,old).equals(original));
+            // With no print-context edits the checked printer retains the node's exact source slice.
+            // Address each closing brace by its compiler UTF-16 range, never by matching literal text.
+            var printed=new StringBuilder(FragmentSyntax.print(source,n));
+            int start=n.span().startScalarOffset(),end=n.span().endScalarOffset();
+            for(var patch:preservation.entrySet())if(patch.getKey()>=start&&patch.getKey()<end){
+                int at=patch.getKey()-start;
+                if(printed.charAt(at)!='}')throw new IllegalStateException("AppState preservation range does not end at a closing brace");
+                printed.insert(at,patch.getValue());
+            }
+            (firstRegion?outDeclarations:outHelpers).append(printed).append('\n');
         }
         Map<String,String> qualifiedTypes=new LinkedHashMap<>();types.forEach((key,value)->qualifiedTypes.put(key,qualifiedType(value,names)));
         return Map.of("declarations",outDeclarations.toString(),"helpers",outHelpers.toString(),"view",adapter.view(FragmentRegions.parseView(view)),"types",qualifiedTypes,"unissuedWrites",new ArrayList<>(unissued),"viewActions",new ArrayList<>(adapter.viewActions),"roots",adapter.roots);
