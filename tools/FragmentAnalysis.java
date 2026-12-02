@@ -8,9 +8,13 @@ public final class FragmentAnalysis {
     private FragmentAnalysis() {}
     public static Map<String,Object> functions(String source){return functions(source,Map.of());}
     public static Map<String,Object> functions(String source,Map<String,String> types){
+        return analyze(source,types,null);
+    }
+    private static Map<String,Object> analyze(String source,Map<String,String> types,String rootName){
         var snapshot=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
-        var roots=new LinkedHashMap<String,BindingRef>();
-        for(var n:snapshot.modules().get(FragmentSyntax.MODULE).ast().statements())if(FragmentSyntax.unwrap(n) instanceof FunctionDeclaration f)roots.put(f.name(),FragmentSyntax.binding(snapshot,f));
+        // Keep the full checked closure, but ask the compiler only for the requested entry's
+        // transitive effects. Function analysis still requests every declared entry.
+        var roots=roots(snapshot,rootName);
         var effects=EffectAnalysis.summarize(snapshot,new LinkedHashSet<>(roots.values()));
         var out=new LinkedHashMap<String,Object>();roots.forEach((name,binding)->out.put(name,project(snapshot,binding,effects.get(binding))));
         // Invalid source may still expose a forbidden call, but its compiler unknowns remain in
@@ -23,16 +27,23 @@ public final class FragmentAnalysis {
         }
         var dependencies=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true);
         FragmentSyntax.valid(dependencies);
-        var dependencyRoots=new LinkedHashMap<String,BindingRef>();
-        for(var n:dependencies.modules().get(FragmentSyntax.MODULE).ast().statements())if(FragmentSyntax.unwrap(n) instanceof FunctionDeclaration f&&roots.containsKey(f.name()))dependencyRoots.put(f.name(),FragmentSyntax.binding(dependencies,f));
+        var dependencyRoots=roots(dependencies,rootName);
+        dependencyRoots.keySet().retainAll(roots.keySet());
         var dependencyEffects=EffectAnalysis.summarize(dependencies,new LinkedHashSet<>(dependencyRoots.values()));
         dependencyRoots.forEach((name,binding)->{ @SuppressWarnings("unchecked") var fact=(Map<String,Object>)out.get(name);fact.put("reads",reads(dependencies,binding,dependencyEffects.get(binding))); });
         return out;
     }
+    static Map<String,BindingRef> roots(SourceSnapshot snapshot,String rootName){
+        var roots=new LinkedHashMap<String,BindingRef>();
+        for(var n:snapshot.modules().get(FragmentSyntax.MODULE).ast().statements())if(FragmentSyntax.unwrap(n) instanceof FunctionDeclaration f&&(rootName==null||f.name().equals(rootName)))roots.put(f.name(),FragmentSyntax.binding(snapshot,f));
+        return roots;
+    }
     public static Map<String,Object> expression(String source){return expression(source,Map.of());}
     public static Map<String,Object> expression(String source,Map<String,String> types){return expression(source,types,"");}
     public static Map<String,Object> expression(String source,Map<String,String> types,String context){
-        return functions(context+"\nfunction fragmentExpression(state: AppState): unknown { return "+source+"; }",types).get("fragmentExpression") instanceof Map<?,?> m?copy(m):Map.of();
+        String rootName="fragmentExpression";
+        while(context.contains(rootName)||source.contains(rootName))rootName+="_";
+        return analyze(context+"\nfunction "+rootName+"(state: AppState): unknown { return "+source+"; }",types,rootName).get(rootName) instanceof Map<?,?> m?copy(m):Map.of();
     }
     private static Map<String,Object> copy(Map<?,?> values){var result=new LinkedHashMap<String,Object>();values.forEach((k,v)->result.put((String)k,v));return result;}
     private static String bindingName(SourceSnapshot s,BindingRef b){return FragmentSyntax.name(s.node(s.binding(b).declaration()));}

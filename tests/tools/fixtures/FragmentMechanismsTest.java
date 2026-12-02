@@ -4,7 +4,56 @@ import java.util.*;
 public final class FragmentMechanismsTest {
     private static String quote(String value) { return "\""+deal.codegen.jvm.JvmJson.escapeString(value)+"\""; }
     private static String request(String operation,String input) { return "{\"function\":"+quote(operation)+",\"input\":"+quote(input)+"}"; }
+    private static void expressionRoots() {
+        var types=Map.of("value","number","other","number","ns","number[]");
+        String unrelated="function unrelated(state: AppState): number { state.ns[0] = 9; return Date.now(); } ";
+        record Case(String context,String expression,String read,String write,String call,boolean indirect) {}
+        var cases=List.of(
+            new Case(unrelated,"state.value","state.value",null,null,false),
+            new Case("function leaf(state: AppState): number { return state.other; } function middle(state: AppState): number { return leaf(state); } "+unrelated,"middle(state)","state.other",null,"leaf",false),
+            new Case("function leaf(state: AppState): number { state.ns[0] = 7; return state.value; } function middle(state: AppState): number { return leaf(state); }","middle(state)","state.value","state.ns[]","leaf",false),
+            new Case("function leaf(state: AppState): number { return state.other; } function invoke(callback: () => number): number { return callback(); }","invoke((): number => leaf(state))","state.other",null,"leaf",false),
+            new Case("function leaf(state: AppState): number { return state.other; }","state.ns.map((n: number): number => leaf(state)+n).length","state.other",null,"leaf",false),
+            new Case("function leaf(): number { return Date.now(); } function middle(): number { return leaf(); }","middle()",null,null,"Date.now",false),
+            new Case("function recurse(): number { return recurse(); }","recurse()",null,null,"recurse",true),
+            new Case("function broken(): number { return missing; }","state.value","state.value",null,null,true),
+            new Case("function partial(state: AppState): AppState { return {value: state.other}; }","partial(state).value","state.other",null,"partial",false)
+        );
+        for(var test:cases) {
+            String source=test.context()+"\nfunction fragmentExpression(state: AppState): unknown { return "+test.expression()+"; }";
+            var safety=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+            var selected=FragmentAnalysis.roots(safety,"fragmentExpression");
+            if(!selected.keySet().equals(Set.of("fragmentExpression")))throw new AssertionError("Expression selected unrelated roots: "+selected);
+            if(!FragmentAnalysis.roots(safety,null).containsKey("fragmentExpression"))throw new AssertionError("Function entry omitted");
+            if(safety.diagnostics().stream().noneMatch(d->d.severity().equals("error"))) {
+                var dependency=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true);
+                if(!FragmentAnalysis.roots(dependency,"fragmentExpression").keySet().equals(Set.of("fragmentExpression")))throw new AssertionError("Dependency projection selected unrelated roots");
+            }
+            var expected=(Map<?,?>)FragmentAnalysis.functions(source,types).get("fragmentExpression");
+            var actual=FragmentAnalysis.expression(test.expression(),types,test.context());
+            if(!actual.equals(expected))throw new AssertionError("Selected-root facts differ: "+test+"\n"+expected+"\n"+actual);
+            if(test.read()!=null&&!((Collection<?>)actual.get("reads")).contains(test.read()))throw new AssertionError("Transitive read lost: "+test+actual);
+            if(test.write()!=null&&!((Collection<?>)actual.get("borrowedWrites")).contains(test.write()))throw new AssertionError("Transitive write lost: "+test+actual);
+            if(test.call()!=null&&!((Collection<?>)actual.get("calls")).contains(test.call()))throw new AssertionError("Transitive call lost: "+test+actual);
+            if(!Boolean.valueOf(test.indirect()).equals(actual.get("indirect")))throw new AssertionError("Safety completeness changed: "+test+actual);
+        }
+        var clean=FragmentAnalysis.expression("state.value",types,unrelated);
+        if(!((Collection<?>)clean.get("calls")).isEmpty()||!((Collection<?>)clean.get("writes")).isEmpty())throw new AssertionError("Uncalled context contaminated effects: "+clean);
+        var partial=FragmentAnalysis.expression("partial(state).value",types,"function partial(state: AppState): AppState { return {value: state.other}; }");
+        if(((Collection<?>)partial.get("reads")).contains("state.ns"))throw new AssertionError("Synthetic dependency returned: "+partial);
+        String occupied="function fragmentExpression(state: AppState): number { return state.other; } function fragmentExpression_(state: AppState): number { return state.value; }";
+        var collision=FragmentAnalysis.expression("fragmentExpression(state)",types,occupied);
+        if(!((Collection<?>)collision.get("reads")).contains("state.other")||Boolean.TRUE.equals(collision.get("indirect")))throw new AssertionError("Expression wrapper captured context: "+collision);
+        var previous=FragmentSyntax.HOST.get();
+        try {
+            FragmentSyntax.HOST.set(Map.of("expression-dependency.deal","export function clock(): number { return Date.now(); }"));
+            var imported=FragmentAnalysis.expression("helper.clock()",types,"import * as helper from \"expression-dependency\";");
+            if(!((Collection<?>)imported.get("calls")).contains("Date.now")||Boolean.TRUE.equals(imported.get("indirect")))throw new AssertionError("Imported transitive effect lost: "+imported);
+        } finally { FragmentSyntax.HOST.set(previous); }
+    }
     public static void main(String[] args) throws Exception {
+        expressionRoots();
+        if(args.length==1&&args[0].equals("expression-roots")) { System.out.println("expression roots: safety/dependency selection, transitive reads/writes/callbacks/imports/unknowns and full-closure checking passed"); return; }
         // Lexer-only failures must retain their actual diagnostic, including its source span.
         for(String malformed:List.of("// 😀\r\nlet x = @;", "let x = \"\\q\";")) {
             var lexerDiagnostics=new deal.lexer.Lexer(malformed,"fragment.deal").tokenize().diagnostics();
