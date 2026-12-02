@@ -581,7 +581,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     // A scalar read implementation is a part kind of this instance: the issued slot's allowed kind
     // must be one this instance re-derives at admission, so the instance states it too.
     if (built.covers.length > 0 && !s.contains(partKinds,"scalar_read")) { partKinds[partKinds.length] = "scalar_read"; }
-    declarations = declarations+built.declarations; helpers = helpers+built.helpers; view = view+built.view;
+    declarations = built.imports+declarations+built.declarations; helpers = helpers+built.helpers; view = view+built.view;
     for (let deadline of built.deadlines as screens.Deadline[]) { deadlines[deadlines.length] = deadline; }
   }
   // The runtime text-generation part is a part kind of this instance for the same reason: a filled slot
@@ -598,7 +598,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     // identity, so no generated source names its own driver.
     for (let carrier of issued.readings) { if (!s.contains(readings,carrier)) { readings[readings.length] = carrier; } }
     if (issued.covers.length > 0 && !s.contains(partKinds,"text_generation")) { partKinds[partKinds.length] = "text_generation"; }
-    declarations = declarations+issued.declarations; helpers = helpers+issued.helpers; view = view+issued.view;
+    declarations = issued.imports+declarations+issued.declarations; helpers = helpers+issued.helpers; view = view+issued.view;
   }
   let clockEmitted: boolean = false; let sessionClock: boolean = false; let restoreFields: string = ""; let resumeFields: string = ""; let drivers: screens.Driver[] = [];
   // The wall-clock tolerance is host configuration; the driver delivers the monotone reading with each

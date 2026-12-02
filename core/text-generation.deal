@@ -70,7 +70,7 @@ export class Candidate {
 }
 export class Built {
   fields: screens.Field[]; updates: screens.Handler[]; effects: screens.Handler[];
-  computations: composer.Computation[]; declarations: string; helpers: string; view: string; covers: string[];
+  computations: composer.Computation[]; imports: string; declarations: string; helpers: string; view: string; covers: string[];
   readings: string[];
 }
 // The specification's own runtime bounds, stated once here so reuse, dispatch and the cache cannot
@@ -283,7 +283,7 @@ function helpersFor(candidate: Candidate): string {
   return result;
 }
 export function build(plan: plans.Plan, candidates: Candidate[], first: selecting.Result, second: selecting.Result, intervalMs: number): Built {
-  let built: Built = {fields:[],updates:[],effects:[],computations:[],declarations:"",helpers:"",view:"",covers:[],readings:[]};
+  let built: Built = {fields:[],updates:[],effects:[],computations:[],imports:"",declarations:"",helpers:"",view:"",covers:[],readings:[]};
   let shared: boolean = false;
   for (let candidate of candidates) {
     if (!admitted(candidate,first,second) || s.contains(built.covers,candidate.need)) { continue; }
@@ -296,7 +296,8 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     if (!shared) {
       for (let entry of sharedFields()) { built.fields[built.fields.length] = entry; }
       built.helpers = built.helpers+sharedHelpers();
-      built.declarations = built.declarations+"import * as session from \"embedding/session\"; export class TextNow { now: number; }";
+      built.imports = "import * as session from \"embedding/session\";";
+      built.declarations = built.declarations+"export class TextNow { now: number; }";
       built.updates[built.updates.length] = {action:"TextNow",function:"publishTextNow"};
       // The reading carrier: a private Session identity, never a renderer control. The Session binding
       // dispatches it with the host wall reading it took for the press or the completion, and nothing
@@ -322,7 +323,8 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     built.fields[built.fields.length] = field(p+"outcome","string","authoritative","\"none\"");
     built.fields[built.fields.length] = field(p+"status","string","authoritative","\"Not generated\"");
     built.fields[built.fields.length] = field(p+"label","string","derived","null");
-    built.declarations = built.declarations+"import * as textProvider_"+id+" from "+literals.quote(candidate.module)+"; export class Change_"+id+" {value: string;} export class Generate_"+id+" {sequence: number;} export class Generated_"+id+" {sequence: number;prompt: string;scope: string;ok: boolean;text: string;code: string;outcome: string;message: string;}";
+    built.imports = built.imports+"import * as textProvider_"+id+" from "+literals.quote(candidate.module)+";";
+    built.declarations = built.declarations+"export class Change_"+id+" {value: string;} export class Generate_"+id+" {sequence: number;} export class Generated_"+id+" {sequence: number;prompt: string;scope: string;ok: boolean;text: string;code: string;outcome: string;message: string;}";
     built.updates[built.updates.length] = {action:"Change_"+id,function:"change_"+id};
     built.updates[built.updates.length] = {action:"Generate_"+id,function:"start_"+id};
     built.updates[built.updates.length] = {action:"Generated_"+id,function:"complete_"+id};
