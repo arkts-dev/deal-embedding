@@ -72,9 +72,9 @@ function syntaxRejection(deal,dealui,offending,family){
 // the authored view text, and the progress mode's repair changes the reported statement itself, so its
 // second check reports the repaired one.
 function syntaxOffending(mode,checks){
- if(mode==='syntax-progress')return checks===1?'{f_whole_value: 3.0}':'{f_whole_value: 4.0}';
+ if(mode==='syntax-progress')return checks===1?'{f_whole_value: 3}':'{f_whole_value: 4}';
  if(mode==='syntax-view'||mode==='syntax-contract')return 'Retained authored text';
- return '{f_whole_value: 3.0}';
+ return '{f_whole_value: 3}';
 }
 // The five modes' check verdicts. A repair that renames unrelated source repeats the identical diagnostic
 // over the identical offending source and place; a repair of the offending source repeats the identical
@@ -1546,8 +1546,8 @@ async function run(mode){
       const local=position=>'let '+locals[position]+': number = Date.now';
       let file='deal',search,replace;
       if(mode==='syntax-progress'){
-       search=editIndex===1?'{f_whole_value: 3.0}':'{f_whole_value: 4.0}';
-       replace=editIndex===1?'{f_whole_value: 4.0}':'{f_whole_value: 5.0}';
+       search=editIndex===1?'{f_whole_value: 3}':'{f_whole_value: 4}';
+       replace=editIndex===1?'{f_whole_value: 4}':'{f_whole_value: 5}';
       } else if(family.startsWith('UI')){file='dealui';search='label: "'+labels[editIndex-1]+'"';replace='label: "'+labels[editIndex]+'"';}
       else {search=local(editIndex-1);replace=local(editIndex);}
       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file,search,replace}]}),finish:'stop',refusal:''};break;

@@ -152,7 +152,7 @@ export async function clockPart(): Promise<string> {
   let focusSlot: screens.Slot = {id:"focus",need:"focus",reads:["span"],writes:[],provider:false,allowedKinds:["clock"],valueType:"number",status:"filled",instance:"parts",reason:""};
   let result: composer.Result = await composer.assemble({screen:{title:"Focus",target:"screen",layout:{kind:"stack",positions:[]},slots:[focusSlot],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
   // The constant length converts to exactly 60000 checked milliseconds of this part's duration.
-  insist((result.source.deal).includes("let value: number = 60000.0;"),"Constant countdown duration was not converted to 60000 milliseconds");
+  insist((result.source.deal).includes("let value: number = 60000;"),"Constant countdown duration was not converted to 60000 milliseconds");
   insist((result.source.deal).includes("export class f_parts_Tick_focus") && (result.source.deal).includes("export class f_parts_Ready_focus"),"Clock driver actions missing");
   // The private driver identities are compiler metadata, including the qualified runtime fields it
   // reads and the host interval; generated source only carries the issued carriers.
@@ -197,13 +197,13 @@ export async function clockPart(): Promise<string> {
   let after: string[] = (result.source.deal).split("export function f_parts_restorePaused");
   insist(after.length === 2,"Clock restore normalization missing");
   let normalization: string = (after[1]).substring(0,2000);
-  insist((normalization).includes("f_parts_running_focus: false") && (normalization).includes("f_parts_anchor_focus: (-1.0)") && (normalization).includes("f_parts_sample_focus: (-1.0)") && (normalization).includes("f_parts_wall_focus: (-1.0)") && (normalization).includes("f_parts_notice_focus: \"\""),"Clock restore normalization is incomplete: "+normalization);
+  insist((normalization).includes("f_parts_running_focus: false") && (normalization).includes("f_parts_anchor_focus: -1") && (normalization).includes("f_parts_sample_focus: -1") && (normalization).includes("f_parts_wall_focus: -1") && (normalization).includes("f_parts_notice_focus: \"\""),"Clock restore normalization is incomplete: "+normalization);
   // A restore starts the Session epoch untrusted and advances it, so evidence captured before the
   // restore is stale; nothing re-trusts it by restoring.
-  insist((normalization).includes("f_parts_clockEpoch: (state.f_parts_clockEpoch + 1.0)") && (normalization).includes("f_parts_clockTrust: false"),"Clock restore does not advance the Session trust epoch: "+normalization);
+  insist((normalization).includes("f_parts_clockEpoch: state.f_parts_clockEpoch+1") && (normalization).includes("f_parts_clockTrust: false"),"Clock restore does not advance the Session trust epoch: "+normalization);
   insist(!(normalization).includes("f_parts_trusted_focus"),"a per-clock trust boolean survived the Session trust epoch");
-  insist((normalization).includes("f_parts_pending_focus: (-1.0)") && (normalization).includes("f_parts_request_focus: 0.0"),"Clock restore normalization leaves prepared driver state: "+normalization);
-  insist((normalization).includes("f_parts_elapsed_focus: state.f_parts_elapsed_focus") && (normalization).includes("f_parts_completed_focus: state.f_parts_completed_focus"),"Clock restore normalization must retain authoritative elapsed/completed: "+normalization);
+  insist((normalization).includes("f_parts_pending_focus: -1") && (normalization).includes("f_parts_request_focus: 0"),"Clock restore normalization leaves prepared driver state: "+normalization);
+  insist((normalization).includes("\"f_parts_elapsed_focus\": state.f_parts_elapsed_focus") && (normalization).includes("\"f_parts_completed_focus\": state.f_parts_completed_focus"),"Clock restore normalization must retain authoritative elapsed/completed: "+normalization);
   insist((result.source.deal).includes("export function f_parts_restore(state: AppState): AppState"),"Clock restore normalization is not wired to recompute");
   insist((result.source.deal).includes("f_parts_sample_focus: number;") && !(result.source.deal).includes("f_parts_sample_focus: number | null;"),"Runtime sampling state lost");
   return s.encode(result);
@@ -223,7 +223,7 @@ export async function clockInputPart(): Promise<string> {
   insist(bindings.source(registry,"focus").getter === "f_parts_remaining_focus" && bindings.source(registry,"focus").ready === "f_parts_remaining_focus_ready","the countdown publication issued no remaining source");
   insist(bindings.source(registry,"lap").getter === "f_parts_duration_lap" && bindings.source(registry,"lap").ready === "f_parts_duration_lap_ready","the stopwatch publication issued no duration source");
   let result: composer.Result = await composer.assemble({screen:{title:"Timer",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
-  insist((result.source.deal).includes("let value: number = ((state.f_parts_minutes as number) * 60000.0);"),"Editable countdown duration was not converted by checked arithmetic");
+  insist((result.source.deal).includes("let value: number = (state.f_parts_minutes as number) * 60000;"),"Editable countdown duration was not converted by checked arithmetic");
   return s.encode(result);
 }
 // A negative constant length never becomes a clock: the shared checked conversion refuses it and the
@@ -1417,7 +1417,7 @@ export async function clockNeedSource(): Promise<string> {
   // The slot carries the kind its accepted alternative declares and its filling instance implements.
   let slots: screens.Slot[] = [{id:"remaining",need:"remaining",reads:[],writes:[],provider:false,allowedKinds:["scalar_read"],valueType:"number",status:"filled",instance:"parts",reason:""}];
   let result: composer.Result = await composer.assemble({screen:{title:"Remaining",target:"screen",layout:{kind:"stack",positions:[]},slots:slots,instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations);
-  insist((result.source.deal).includes("(state.f_parts_remaining as number) * 1000.0"),"The live need length was not converted by checked arithmetic");
+  insist((result.source.deal).includes("(state.f_parts_remaining as number) * 1000"),"The live need length was not converted by checked arithmetic");
   insist((result.source.deal).includes("export function publish_f_parts_remaining(state: AppState): number"),"The filled live-need slot issued no publication");
   insist((result.source.deal).includes("export function ready_f_parts_remaining(state: AppState): boolean"),"The filled live-need slot issued no readiness");
   insist(result.metadata.slots[0].allowedKinds.length === 1 && result.metadata.slots[0].allowedKinds[0] === "scalar_read","the live-need slot did not carry the kind its filling instance implements");
@@ -1994,8 +1994,8 @@ export async function entriesNeedPart(): Promise<string> {
   insist(built.instance.fragment.covers.length === 1 && built.instance.fragment.covers[0] === "spend","Entries part covers no need");
   insist(bindings.source(registry,"spend").getter === "f_parts_count_spend" && bindings.source(registry,"spend").ready === "f_parts_count_spend_ready","the entries publication issued no count source");
   let result: composer.Result = await composer.assembleWith({screen:{title:"Log",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[built.instance]},bindings:{},actions:{},connections:[]},built.computations,registry,null);
-  insist((result.source.deal).includes("records_spend: f_parts_Entry_spend[];"),"Entries records field missing");
-  insist((result.source.deal).includes("nextKey_spend: number;") && (result.source.deal).includes("removed_spend: (f_parts_Removed_spend | null);"),"Entries key/undo state missing");
+  insist((result.source.deal).includes("records_spend: (f_parts_Entry_spend)[];"),"Entries records field missing");
+  insist((result.source.deal).includes("nextKey_spend: number;") && (result.source.deal).includes("removed_spend: (f_parts_Removed_spend) | null;"),"Entries key/undo state missing");
   insist((result.source.deal).includes("export function f_parts_count_spend(state: AppState): number"),"Entries count helper missing");
   insist((result.source.deal).includes("export function f_parts_total_spend(state: AppState): number"),"Entries total helper missing");
   insist((result.source.deal).includes("Date.now()"),"Add action captures no wall-clock timestamp");

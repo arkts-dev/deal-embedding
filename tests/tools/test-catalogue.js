@@ -140,7 +140,7 @@ const tableInstance=instances.data_table;
 assert.deepEqual(literal(tableInstance,'headers'),['Item','Amount','Note']);
 assert.deepEqual(literal(tableInstance,'row_0'),['Rent','40','paid']);
 assert.deepEqual(literal(tableInstance,'row_1'),['Food','2.5','quote " \u0001 '+astral+' \ud800'],'the emitted literal round-trips exact UTF-16 units');
-assert.equal(tableInstance.fragment.view.includes('ui.Table(headers: state.headers, columns: 3.0) {ui.TableRow(cells: state.row_0)ui.TableRow(cells: state.row_1)}'),true,tableInstance.fragment.view);
+assert.equal(tableInstance.fragment.view.includes('ui.Table(headers: state.headers, columns: 3) {ui.TableRow(cells: state.row_0)ui.TableRow(cells: state.row_1)}'),true,tableInstance.fragment.view);
 const emptyTable=instances.empty_table;
 assert.deepEqual(emptyTable.fragment.fields,[],'an empty table seeds nothing');
 assert(emptyTable.fragment.view.includes('ui.Text(text: "No disclosed rows", style: "muted")'),emptyTable.fragment.view);
@@ -157,10 +157,10 @@ assert(!emptyTimeline.fragment.view.includes('ui.Timeline('),'an empty rail bind
 const bars=instances.bar_chart;
 assert.deepEqual(series(bars,'series'),[0,2.5,10]);
 assert.deepEqual(literal(bars,'categories'),['Mon','Tue','Wed']);
-assert(bars.fragment.view.includes('ui.Sparkline(series: state.series, maximum: 10.0, categories: state.categories, bars: true, minimum: 0.0)'),bars.fragment.view);
+assert(bars.fragment.view.includes('ui.Sparkline(series: state.series, maximum: 10, categories: state.categories, bars: true, minimum: 0)'),bars.fragment.view);
 const trend=instances.trend_chart;
 assert.deepEqual(series(trend,'series'),[-2,0.25,3]);
-assert(trend.fragment.view.includes('ui.Sparkline(series: state.series, maximum: 3.0, categories: state.categories, minimum: (-3.0))'),trend.fragment.view);
+assert(trend.fragment.view.includes('ui.Sparkline(series: state.series, maximum: 3, categories: state.categories, minimum: -3)'),trend.fragment.view);
 assert(!trend.fragment.view.includes('bars:'),'the trend chart is a line chart');
 const emptyChart=instances.empty_chart;
 assert.deepEqual(emptyChart.fragment.fields,[],'an empty chart seeds nothing');
@@ -194,9 +194,9 @@ const spotlightComponents=[...instances.spotlight.fragment.view.matchAll(/ui\.([
 assert(spotlightComponents.length>=2&&spotlightComponents.every(name=>cardProfile.has(name)),'the spotlight presentation leaves the frozen card profile: '+instances.spotlight.fragment.view);
 // --- assembly: the emitted sections compose without a computation and keep declaration order.
 const assembled=results.assembly;
-assert(assembled.deal.includes('f_section_table_headers: string[];'),'the table headers are a typed state field');
-assert(assembled.deal.includes('f_section_bars_series: [0.0, 2.5]'),assembled.deal);
-assert(assembled.deal.includes('f_section_trend_series: [(-2.0), 0.25]'),assembled.deal);
+assert(assembled.deal.includes('f_section_table_headers: (string)[];'),'the table headers are a typed state field');
+assert(assembled.deal.includes('f_section_bars_series: [0,2.5]'),assembled.deal);
+assert(assembled.deal.includes('f_section_trend_series: [-2,0.25]'),assembled.deal);
 assert(!assembled.deal.includes('@ui-update')&&!assembled.deal.includes('@ui-effect'),'a read-only section issues no update or effect');
 assert(!/\bready\b/.test(assembled.deal),'a read-only section issues no derived readiness');
 const panels=['table','bars','trend','rail','facts','details','spot'].map(name=>assembled.dealui.indexOf('f_section_'+name+'_Panel(state: state)'));
