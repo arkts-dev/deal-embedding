@@ -5,6 +5,8 @@
 // failures are the mechanism's own: the transport adds framing and nothing else.
 const cp=require('child_process');
 module.exports=function openTransport(classpath,className){
+ const callTimeout=process.env.DEAL_SYNTAX_TIMEOUT_MS===undefined?15000:Number(process.env.DEAL_SYNTAX_TIMEOUT_MS);
+ if(!Number.isSafeInteger(callTimeout)||callTimeout<=0)throw Error('Invalid diagnostic syntax timeout');
  const child=cp.spawn('java',['-cp',classpath,className||'FragmentMechanisms','serve'],{stdio:['pipe','pipe','inherit']});
  let text='',waiter=null,closed=false,exitCode=null;
  const cleanup=()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');};
@@ -43,13 +45,14 @@ module.exports=function openTransport(classpath,className){
   }
  });
  return {
-  invoke(functionName,input){
+  invoke(functionName,input,modules={}){
+   const started=Date.now();
    return new Promise((resolve,reject)=>{
     if(closed)return reject(Error('Syntax transport closed (exit '+exitCode+')'));
     if(waiter)return reject(Error('Syntax transport admits one call at a time'));
-    const timer=setTimeout(()=>{const error=Error('Syntax transport call timed out: '+functionName);stop(error);child.kill('SIGKILL');},15000);
-    waiter={resolve:value=>{clearTimeout(timer);resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}};
-    try{child.stdin.write(JSON.stringify({function:functionName,input})+'\n');}
+    const timer=setTimeout(()=>{const error=Error('Syntax transport call timed out: '+functionName);stop(error);child.kill('SIGKILL');},callTimeout);
+    waiter={resolve:value=>{clearTimeout(timer);if(process.env.DEAL_SYNTAX_TIMING)console.error('syntax '+functionName+' bytes='+input.length+' ms='+(Date.now()-started));resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}};
+    try{child.stdin.write(JSON.stringify({function:functionName,input,modules})+'\n');}
     catch(error){const settle=waiter;waiter=null;settle.reject(error);}
    });
   },

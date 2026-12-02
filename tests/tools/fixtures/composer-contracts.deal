@@ -58,6 +58,9 @@ export async function rejects(): Promise<null> {
   rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Array inspection hid an effectful argument");
   instance.fragment.helpers = instance.fragment.helpers+" export function indirect(candidate: AppState): number { return Date.now() + candidate.value; }"; calculation.value = "indirect(state)";
   rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; } insist(rejected,"Transitive clock read admitted");
+  instance.fragment.helpers = instance.fragment.helpers+" export function computedClock(): number { let table: Record<string, unknown> = {[String(Date.now())]: 1}; return Object.keys(table).length; }";
+  calculation.value = "computedClock()";
+  rejected = false; try { await composer.assemble(composition([instance]),[calculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA" && error.message.includes("Date.now"); } insist(rejected,"Computed-key clock admitted");
   calculation.value = "state.value * 2";
   // A call reads the value it is invoked on, and a local that borrows the state parameter names the state
   // value it borrows: both spell out a declared read, so each is refused with no dependency and admitted
@@ -71,7 +74,7 @@ export async function rejects(): Promise<null> {
   let declared: composer.Result = await composer.assemble(composition([instance]),[reading]);
   insist(declared.source.deal.includes("export function recompute(candidate: AppState): AppState"),"The declared receiver read emitted no recomputation");
   reading.value = "aliasRead(state)"; reading.dependencies = [];
-  rejected = false; located = ""; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && (located).includes("Undeclared computation read: state.steps.length"),"A read through a state alias escaped the declared dependencies: "+located);
+  rejected = false; located = ""; try { await composer.assemble(composition([instance]),[reading]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA"; located = error.message; } insist(rejected && (located).includes("Undeclared computation read: state.steps"),"A read through a state alias escaped the declared dependencies: "+located);
   reading.dependencies = ["f_calculation_steps"];
   declared = await composer.assemble(composition([instance]),[reading]);
   insist(declared.source.deal.includes("export function recompute(candidate: AppState): AppState"),"The declared alias read emitted no recomputation");
@@ -81,6 +84,11 @@ export async function rejects(): Promise<null> {
   shadowed.fragment.helpers = shadowed.fragment.helpers+" export function bridgeRestoredState(state: AppState): AppState { return state; }";
   let producer: composer.Computation = {instance:"shadow",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_shadow_value"]};
   rejected = false; try { await composer.assemble(composition([shadowed]),[producer]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA" && error.message.includes("Composer-owned declaration"); } insist(rejected,"Composer-owned persistence role shadowed");
+  let conditional: screens.Instance = fragment("conditional","3"); cleanView(conditional);
+  conditional.fragment.fields[conditional.fragment.fields.length] = {name:"ns",type:"number[]",role:"authoritative",dependencies:[],initial:"[]",owner:conditional.id};
+  conditional.fragment.helpers = conditional.fragment.helpers+" export function borrowed(state: AppState, flag: boolean): number { let xs: number[] = []; flag ? xs = state.ns : xs = []; xs[0] = 9; return 0; }";
+  let conditionalCalculation: composer.Computation = {instance:"conditional",field:"double",value:"borrowed(state,true)",ready:"true",reason:"\"Unavailable\"",dependencies:["f_conditional_ns"]};
+  rejected = false; try { await composer.assemble(composition([conditional]),[conditionalCalculation]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA" && error.message.includes("Borrowed state is written"); } insist(rejected,"Conditional borrowed mutation admitted");
   return null;
 }
 export async function construct(): Promise<string> {
@@ -1104,7 +1112,8 @@ export async function assemblyRejects(): Promise<null> {
   // alias write would escape every qualified-resource check, so assembly rejects it with the target.
   let conditionalWrite: screens.Instance[] = [owner("a",3)];
   conditionalWrite[0].fragment.declarations = conditionalWrite[0].fragment.declarations+" export class Row { text: string; }";
-  conditionalWrite[0].fragment.helpers = conditionalWrite[0].fragment.helpers+" export function conditionalWrite(state: AppState, action: Change): AppState { let row: Row = action.flag ? state.value : action.fresh; row.text = \"x\"; return {value: 1}; }";
+  conditionalWrite[0].fragment.fields[conditionalWrite[0].fragment.fields.length] = {name:"items",type:"Row[]",role:"authoritative",dependencies:[],initial:"[]",owner:"a"};
+  conditionalWrite[0].fragment.helpers = conditionalWrite[0].fragment.helpers+" export function conditionalWrite(state: AppState, action: Change): AppState { let row: Row = action.value > 0 ? state.items[0] : {text: \"fresh\"}; row.text = \"x\"; return {value: 1}; }";
   conditionalWrite[0].fragment.updates[0] = {action:"Change",function:"conditionalWrite"};
   refused = false; let conditionalReason: string = "";
   try { await composer.assembleWith(assembly(conditionalWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; conditionalReason = (error as Error).message; }
@@ -1173,7 +1182,7 @@ export async function assemblyRejects(): Promise<null> {
   let blockWrite: screens.Instance[] = [owner("a",3)];
   blockWrite[0].fragment.declarations = blockWrite[0].fragment.declarations+" export class Row { text: string; }";
   blockWrite[0].fragment.fields[blockWrite[0].fragment.fields.length] = {name:"items",type:"Row[]",role:"authoritative",dependencies:[],initial:"[]",owner:"a"};
-  blockWrite[0].fragment.helpers = blockWrite[0].fragment.helpers+" export function blockWrite(state: AppState, action: Change): AppState { let row: Row = action.row; if (action.flag) { row = state.items[0]; } row.text = \"x\"; return {value: 1}; }";
+  blockWrite[0].fragment.helpers = blockWrite[0].fragment.helpers+" export function blockWrite(state: AppState, action: Change): AppState { let row: Row = {text: \"fresh\"}; if (action.value > 0) { row = state.items[0]; } row.text = \"x\"; return {value: 1}; }";
   blockWrite[0].fragment.updates[0] = {action:"Change",function:"blockWrite"};
   refused = false; let blockReason: string = "";
   try { await composer.assembleWith(assembly(blockWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; blockReason = (error as Error).message; }
@@ -1211,7 +1220,7 @@ export async function assemblyRejects(): Promise<null> {
   // A reducer whose write summary the tooling cannot complete is refused rather than trusted as a
   // slot write set.
   let unverifiedWrite: screens.Instance[] = [owner("a",3)];
-  unverifiedWrite[0].fragment.helpers = unverifiedWrite[0].fragment.helpers+" export function unverifiedWrite(state: AppState, action: Change): AppState { let bump = function(): number { return 1; }; return {value: action.value + bump()}; }";
+  unverifiedWrite[0].fragment.helpers = unverifiedWrite[0].fragment.helpers+" export function unbounded(): number { return unbounded(); } export function unverifiedWrite(state: AppState, action: Change): AppState { return {value: action.value + unbounded()}; }";
   unverifiedWrite[0].fragment.updates[0] = {action:"Change",function:"unverifiedWrite"};
   refused = false; let unverifiedReason: string = "";
   try { await composer.assembleWith(assembly(unverifiedWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; unverifiedReason = (error as Error).message; }
@@ -1310,7 +1319,7 @@ export async function assemblyRejects(): Promise<null> {
   // The same call inside the declared effect of the owner is the admitted position.
   let effectStorage: screens.Instance = effectOwner(false);
   effectStorage.fragment.declarations = "import * as store from \"host/storage\";"+effectStorage.fragment.declarations;
-  effectStorage.fragment.helpers = effectStorage.fragment.helpers+" export async function performStored(state: AppState, action: Start): Promise<Done> { let saved: string = store.load(\"k\"); return {value: state.value+1}; }";
+  effectStorage.fragment.helpers = effectStorage.fragment.helpers+" export async function performStored(state: AppState, action: Start): Promise<Done> { let saved: string | null = await store.load(\"k\"); return {value: state.value+1}; }";
   effectStorage.fragment.effects = [{action:"Start",function:"performStored"}];
   effectStorage.definition = screens.issueDefinition(effectStorage.fragment);
   let effectAccepted: composer.Result = await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectStorage]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null);
@@ -1746,7 +1755,7 @@ export async function customGapCalculation(): Promise<string> {
   insist(ownedBy(owners,"f_gap_note_ready") === "composer","the derived support resource was owned by the written instance: "+s.encode(metadata.owners));
   // The prepared display and readiness the composition issues for the alias are the forms the calculation
   // reads, so the emitted recomputation never names the publisher's bare nullable resource.
-  insist((assembled.deal).includes("state.f_base_double_display * 2.0"),"the written calculation did not read the projected prepared display: "+assembled.deal);
+  insist((assembled.deal).includes("state.f_base_double_display * 2"),"the written calculation did not read the projected prepared display: "+assembled.deal);
   insist((assembled.deal).includes("state.f_base_double_ready ?"),"the written calculation did not read the publisher's issued readiness: "+assembled.deal);
   insist((assembled.deal).includes("if (state.f_base_double_ready && (true))"),"the written calculation lost the publisher's readiness guard: "+assembled.deal);
   // The base composition's own issued calculation joins the written one, and the written value stays out of

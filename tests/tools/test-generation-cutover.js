@@ -1877,7 +1877,7 @@ async function run(mode){
      value={optionId:null,text:null,cancelled:true};break;
     }
     case 'embedding/fragment-syntax':{
-     try { value=await syntaxTransport().invoke(request.function,request.args[0]); }
+     try { value=await syntaxTransport().invoke(request.function,request.args[0],Object.fromEntries(contracts.map(c=>[c.module+'.d.deal',declaration(c)]))); }
      catch(failure){if(!failure.syntaxDiagnostic)throw failure;error={code:'FRAGMENT_SYNTAX',message:failure.message};}
      break;
     }

@@ -186,7 +186,7 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   let declared: Record<string, unknown>[] = decoded.records(facts.fields);
   let readable: Record<string, string> = readableTypes(input,declared);
   let initializers: Record<string, unknown>[] = [];
-  for (let value of declared) { initializers[initializers.length] = {function:"analyzeExpression",input:s.encode({source:s.nonblank(value.initial),types:readable})}; }
+  for (let value of declared) { initializers[initializers.length] = {function:"analyzeExpression",input:s.encode({source:s.nonblank(value.initial),types:readable,context:regions.classes+"\n"+regions.functions})}; }
   let analyses: Record<string, unknown>[] = [];
   if (initializers.length > 0) { analyses = decoded.records(JSON.parse(await syntax.batch(s.encode({requests:initializers})))); }
   let fields: screens.Field[] = []; let calculations: composer.Computation[] = []; let index: number = 0;
@@ -247,7 +247,7 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
     let scenes: plans.Need[] = [];
     for (let need of (input.plan as plans.Plan).needs) { if (need.type === "scene" && s.contains(covers,need.id)) { scenes[scenes.length] = need; } }
     if (scenes.length > 0) {
-      let reducers: Record<string, unknown> = JSON.parse(await syntax.analyzeFunctions(s.encode({source:regions.classes+"\n"+regions.functions})));
+      let reducers: Record<string, unknown> = JSON.parse(await syntax.analyzeFunctions(s.encode({source:regions.classes+"\n"+regions.functions,types:readable})));
       let views: Record<string, unknown>[] = s.records(facts,"views");
       // The plan is the admission's readiness source: a numeric read input is ready through its issued
       // field, so the scene policy proves the start snapshots it under that guard.

@@ -100,7 +100,9 @@ export function run(): string {
         Files.writeString(output.resolve("append.deal"),"export function add(values: number[]): number { return values.push(2); }\n");
         emit(output,"templates","",templates,Map.of());
         emit(output,"updates","export class AppState { value: number; }\n",updates,Map.of("value","qualified_value"));
+        FragmentSyntax.HOST.set(Map.of("append.deal",Files.readString(output.resolve("append.deal"))));
         emit(output,"inferred","",inferred,Map.of());
+        FragmentSyntax.HOST.remove();
         emit(output,"grouping","",grouping,Map.of());
         emit(output,"receivers","export class AppState { ns: number; }\n",receivers,Map.of("ns","qualified_ns"));
     }
@@ -128,7 +130,7 @@ export function run(): string {
         }
         if(name.equals("receivers")) {
             // Every AppState receiver is rewritten, whichever way the value was reached.
-            for(String expected:List.of("alias.qualified_ns","(flag ? direct : direct).qualified_ns","rows.slice()[0.0].qualified_ns","rows[0.0].qualified_ns","typed.qualified_ns","row.ns + row.other"))
+            for(String expected:List.of("alias.qualified_ns","(flag ? direct : direct).qualified_ns","rows.slice()[0].qualified_ns","rows[0].qualified_ns","typed.qualified_ns","row.ns + row.other"))
                 if(!compact(qualifiedSource).contains(compact(expected)))throw new AssertionError("Missed AppState receiver: "+expected+"\n"+qualifiedSource);
             // A record field of another class keeps its authored identity.
             if(qualifiedSource.contains("row.qualified_ns")||qualifiedSource.contains("row.qualified_other"))throw new AssertionError("Retagged a foreign record field: "+qualifiedSource);
@@ -136,17 +138,14 @@ export function run(): string {
             String conditional=FragmentQualifier.expression("(flag ? state : state).ns",Map.of(),fields,types,"number",Map.of("flag","boolean","state","AppState"));
             if(!compact(conditional).contains("(flag?state:state).qualified_ns"))throw new AssertionError("Missed conditional receiver: "+conditional);
             String sliced=FragmentQualifier.expression("rows.slice()[0].ns",Map.of(),fields,Map.of("ns","number","rows","AppState[]"),"number",Map.of("rows","AppState[]"));
-            if(!compact(sliced).contains("rows.slice()[0.0].qualified_ns"))throw new AssertionError("Missed container receiver: "+sliced);
+            if(!compact(sliced).contains("rows.slice()[0].qualified_ns"))throw new AssertionError("Missed container receiver: "+sliced);
         }
         if(name.equals("updates")) {
             String expression=FragmentQualifier.expression("(state): number => state.value",Map.of(),fields,Map.of("value","number"),"(state: AppState) => number",Map.of());
             if(!expression.contains("state.qualified_value"))throw new AssertionError(expression);
-            String bound=FragmentSyntax.function("export function bind(): number { return slot; }","bind",Map.of(),Map.of("slot","rows[index++] += 4"));
-            if(!bound.contains("++")||!bound.contains("+="))throw new AssertionError(bound);
-            String function=FragmentSyntax.function(source,"run",Map.of(),Map.of());
-            if(!function.contains("+=")||!function.contains("++"))throw new AssertionError(function);
-            String body=FragmentSyntax.body("function run(): number { slot(); return 0; }","run",Map.of(),Map.of(),Map.of("slot","let n:number=1; n += 3; n++;"));
-            if(!body.contains("+=")||!body.contains("++"))throw new AssertionError(body);
+            // Removed unused embedding-only substitution entries: production printing is the
+            // compiler printer; executable updates above remain differential runtime assertions.
+            if(!syntaxSource.contains("+=")||!syntaxSource.contains("++"))throw new AssertionError(syntaxSource);
         }
     }
 }

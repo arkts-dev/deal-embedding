@@ -2,16 +2,19 @@ import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as syntax from "embedding/fragment-syntax";
 
-export class Facts { functions: Record<string, unknown>; aliases: string[]; }
+export class Facts { functions: Record<string, unknown>; source: string; }
 export async function inspect(source: string, imports: Record<string, string>, types: Record<string, string>, declarations: string): Promise<Facts> {
   // The AST summary tracks captured call targets and refuses unresolved/indirect calls. Do not scan
   // source spellings: comments, templates, shorthand and shadowed locals are not import bindings.
-  return {functions:JSON.parse(await syntax.analyzeFunctions(s.encode({source:declarations+"\n"+source,types}))),aliases:Object.keys(imports)};
+  return {functions:JSON.parse(await syntax.analyzeFunctions(s.encode({source:declarations+"\n"+source,types}))),source:declarations+"\n"+source};
 }
 // The call chain to the rejected construct, so a located reason names the helper that carries it. An
 // empty chain (the computation's own expression) adds no clause instead of a dangling separator.
 function chain(path: string[]): string { if (path.length === 0) { return ""; } return " via "+path.join(">"); }
 function check(fact: Record<string, unknown>, facts: Facts, reads: string[], path: string[]): void {
+  for (let call of decoded.strings(fact.calls)) {
+    if (call === "Date.now" || call === "Math.random") { s.reject("Nondeterministic recomputation call: "+call+chain(path)); }
+  }
   if (fact.indirect as boolean) { s.reject("Recomputation requires checked read-only summary for indirect/effectful calls"+chain(path)); }
   // Fresh local computation is legal (docs/spec-v0.8.md:363): a container this helper allocated
   // itself is written without reaching any committed value, so its element and field writes are the
@@ -24,17 +27,10 @@ function check(fact: Record<string, unknown>, facts: Facts, reads: string[], pat
     if (parts[0] === "state") { if (parts.length < 2 || !s.contains(reads,parts[1])) { s.reject("Undeclared computation read: "+read); } }
   }
   for (let call of decoded.strings(fact.calls)) {
-    let parts: string[] = call.split(".");
-    if (["Array.isArray","String","Number","Number.isFinite","Number.isNaN","JSON.stringify","Math.floor","Math.ceil","Math.sqrt","Math.abs","Math.round","Math.min","Math.max","Math.pow"].includes(call)) { }
-    else if (Object.hasOwn(fact,"intrinsics") && decoded.strings(fact.intrinsics).includes(call)) { }
-    // Pure receiver intrinsics: the ECMAScript string and nonmutating array operations return fresh
-    // values and never write, so a case-insensitive match or a slice stays a read-only summary. Mutators
-    // (push/pop/splice/sort/reverse) are absent. Callback-taking toSorted is admitted separately
-    // only from compiler-resolved intrinsic facts, including the comparator's transitive summary.
-    // A pure receiver intrinsic is admitted only when its receiver root is the state or a local value:
-    // a call on an import alias stays effectful and rejected.
-    else if (parts.length >= 2 && s.contains(["toLowerCase","toUpperCase","substring","slice","trim","split","replace","includes","startsWith","endsWith","indexOf","lastIndexOf","join"],parts[parts.length-1]) && (parts[0] === "state" || !s.contains(facts.aliases,parts[0]))) { }
-    else if (parts.length === 1 && Object.hasOwn(facts.functions,call)) {
+    // A complete compiler effect summary owns builtin resolution, callback effects and freshness.
+    // No receiver spelling or duplicated builtin method inventory grants purity here.
+    if (Object.hasOwn(fact,"intrinsics") && decoded.strings(fact.intrinsics).includes(call)) { }
+    else if (Object.hasOwn(facts.functions,call)) {
       if (s.contains(path,call)) { s.reject("Recursive recomputation helper lacks bounded read-only summary"); }
       const next = path.concat([call]);
       check(facts.functions[call] as Record<string, unknown>,facts,reads,next);
@@ -46,6 +42,6 @@ export function checkedExpression(encoded: string, facts: Facts, reads: string[]
   check(fact,facts,reads,[]);
 }
 export async function expression(source: string, facts: Facts, reads: string[]): Promise<void> {
-  checkedExpression(await syntax.analyzeExpression(s.encode({source:source})),facts,reads);
+  checkedExpression(await syntax.analyzeExpression(s.encode({source:source,context:facts.source})),facts,reads);
 }
 export function main(): void { return; }

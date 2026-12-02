@@ -39,14 +39,14 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
  await new Promise(resolve=>setImmediate(resolve));
  for(const request of JSON.parse(vm.runInContext('dealCapabilities.take()',context))){
   assert.equal(request.module,'embedding/fragment-syntax');
-  const output=await transport.invoke(request.function,request.args[0]);transportCalls++;
+  const output=await transport.invoke(request.function,request.args[0],{'demo/facts.d.deal':fs.readFileSync('tests/tools/fixtures/providers/facts.d.deal','utf8')});transportCalls++;
   context.reply={id:request.id,ok:true,value:output};vm.runInContext('dealCapabilities.deliver([reply])',context);
  }
  if(vm.runInContext('finished',context)){
   assert.equal(vm.runInContext('failure',context),null);
   if(group==='all'||group==='basics') { const result=JSON.parse(vm.runInContext('result',context));
   fs.writeFileSync(path.join(stage,'experience.deal'),result.source.deal);fs.writeFileSync(path.join(stage,'experience.dealui'),result.source.dealui);fs.writeFileSync(path.join(stage,'metadata.json'),JSON.stringify(result.metadata));
-  assert(result.source.deal.includes('action.value'));assert(!result.source.deal.includes('action.f_calculation_value'));assert(result.source.deal.includes('f_calculation_double_ready: state.f_calculation_double_ready'));
+  assert(result.source.deal.includes('action.value'));assert(!result.source.deal.includes('action.f_calculation_value'));assert(result.source.deal.includes('"f_calculation_double_ready": state.f_calculation_double_ready'));
   const boolean=JSON.parse(vm.runInContext('boolean',context));
   fs.mkdirSync(path.join(stage,'boolean'),{recursive:true});
   fs.writeFileSync(path.join(stage,'boolean','experience.deal'),boolean.source.deal);fs.writeFileSync(path.join(stage,'boolean','experience.dealui'),boolean.source.dealui);fs.writeFileSync(path.join(stage,'boolean','metadata.json'),JSON.stringify(boolean.metadata));

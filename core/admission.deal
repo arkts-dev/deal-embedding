@@ -123,9 +123,9 @@ export function stores(facts: Record<string, unknown>, effects: string[], update
 }
 // An initializer is never an effect position: it seeds authoritative state during construction, so
 // any store use there is refused before the call could run.
-export async function initializer(value: screens.Field, aliases: string[]): Promise<Verdict> {
+export async function initializer(value: screens.Field, aliases: string[], context: string, types: Record<string, string>): Promise<Verdict> {
   if (aliases.length === 0) { return accepted(); }
-  let facts: Record<string, unknown> = JSON.parse(await syntax.analyzeExpression(s.encode({source:value.initial})));
+  let facts: Record<string, unknown> = JSON.parse(await syntax.analyzeExpression(s.encode({source:value.initial,context:context,types:types})));
   let use: string = storeUse(facts,aliases);
   if (use === "") { return accepted(); }
   return refused("ADMISSION_STORE",value.name+" initializer uses "+use);
@@ -147,13 +147,15 @@ export async function instance(value: screens.Instance, providers: string[]): Pr
   if (value.kind !== "live_figure") {
     for (let module of imported) { if (module === "embedding/probe") { return refused("ADMISSION_IMPORT","embedding/probe in "+value.id); } }
   }
-  let functions: Record<string, unknown> = JSON.parse(await syntax.analyzeFunctions(s.encode({source:value.fragment.helpers})));
+  let context: string = value.fragment.declarations+"\n"+value.fragment.helpers;
+  let types: Record<string, string> = {}; for (let field of value.fragment.fields) { types[field.name] = field.type; }
+  let functions: Record<string, unknown> = JSON.parse(await syntax.analyzeFunctions(s.encode({source:context,types:types})));
   let effects: string[] = []; let updates: string[] = [];
   for (let handler of value.fragment.effects) { effects[effects.length] = s.identifier(handler.function); }
   for (let handler of value.fragment.updates) { updates[updates.length] = s.identifier(handler.function); }
   verdict = stores(functions,effects,updates,aliases);
   if (verdict.code !== "") { return verdict; }
-  for (let field of value.fragment.fields) { verdict = await initializer(field,aliases); if (verdict.code !== "") { return verdict; } }
+  for (let field of value.fragment.fields) { verdict = await initializer(field,aliases,context,types); if (verdict.code !== "") { return verdict; } }
   return accepted();
 }
 // The whole composition is admitted before emission: one verdict, in instance order.

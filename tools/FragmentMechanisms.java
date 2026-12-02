@@ -5,11 +5,22 @@ import java.util.*;
 /** JSON transport for compiler syntax mechanisms. No composition, admission or recovery policy. */
 public final class FragmentMechanisms {
     private FragmentMechanisms() {}
-    /** One generation invocation; caches immutable successful transport strings, never compiler objects. */
+    /** One generation invocation; memoizes mechanism strings and bounded checked compiler artifacts,
+     * never compiled DEAL admission verdicts. */
     public static final class Session {
         private final Map<String,String> values = new LinkedHashMap<>();
         private int retained;
+        private final Map<String,String> modules;
+        public Session() { this(Map.of()); }
+        public Session(Map<String,String> modules) { this.modules=Map.copyOf(modules); }
+        private final Map<Map<String,String>,deal.amend.SourceSnapshot> snapshots=new LinkedHashMap<>();
+        private final Map<FragmentSyntax.TransformKey,deal.amend.SourceSnapshot> transforms=new LinkedHashMap<>();
         public String invoke(String function, String input) {
+            var previous=FragmentSyntax.HOST.get();var previousSnapshots=FragmentSyntax.SNAPSHOTS.get();var previousTransforms=FragmentSyntax.TRANSFORMS.get();
+            FragmentSyntax.HOST.set(modules);FragmentSyntax.SNAPSHOTS.set(snapshots);FragmentSyntax.TRANSFORMS.set(transforms);
+            try { return invokeInContext(function,input); } finally { FragmentSyntax.HOST.set(previous);FragmentSyntax.SNAPSHOTS.set(previousSnapshots);FragmentSyntax.TRANSFORMS.set(previousTransforms); }
+        }
+        private String invokeInContext(String function,String input) {
             String key = function+"\n"+input;
             String cached = values.get(key);
             if (cached != null) return cached;
@@ -41,11 +52,11 @@ public final class FragmentMechanisms {
             return encode(results);
         }
         if (function.equals("appendViewNodes")) return FragmentRegions.appendViewNodes(text(value,"source"),text(value,"nodes"));
-        if (function.equals("expression")) return FragmentQualifier.expression(text(value,"source"),strings(value,"names"),strings(value,"fields"),strings(value,"types"),text(value,"expected"),strings(value,"variables"));
+        if (function.equals("expression")) return FragmentQualifier.expression(text(value,"source"),strings(value,"names"),strings(value,"fields"),strings(value,"types"),text(value,"expected"),strings(value,"variables"),value.containsKey("context")?text(value,"context"):"");
         return encode(switch(function) {
             case "imports" -> FragmentSyntax.parse(text(value,"source")).statements().stream().filter(statement -> statement instanceof deal.ast.ImportDeclaration).map(statement -> ((deal.ast.ImportDeclaration)statement).modulePath()).toList();
             case "analyzeFunctions" -> FragmentAnalysis.functions(text(value,"source"),value.containsKey("types")?strings(value,"types"):Map.of());
-            case "analyzeExpression" -> FragmentAnalysis.expression(text(value,"source"),value.containsKey("types")?strings(value,"types"):Map.of());
+            case "analyzeExpression" -> FragmentAnalysis.expression(text(value,"source"),value.containsKey("types")?strings(value,"types"):Map.of(),value.containsKey("context")?text(value,"context"):"");
             case "describe" -> FragmentRegions.describe(text(value,"classes"),text(value,"fields"),text(value,"functions"),text(value,"view"));
             case "qualify" -> FragmentQualifier.qualify(text(value,"declarations"),text(value,"helpers"),text(value,"view"),strings(value,"names"),strings(value,"fields"),strings(value,"types"),value.containsKey("preserved") ? ((List<?>)value.get("preserved")).stream().map(item -> (String)item).toList() : List.of(),value.containsKey("writable") ? ((List<?>)value.get("writable")).stream().map(item -> (String)item).toList() : new ArrayList<>(strings(value,"fields").keySet()));
             default -> throw new IllegalArgumentException("Unknown syntax mechanism");
@@ -67,7 +78,7 @@ public final class FragmentMechanisms {
         if(value instanceof String text)return "\""+JvmJson.escapeString(text)+"\"";
         if(value instanceof Number || value instanceof Boolean)return value.toString();
         if(value instanceof Map<?,?> map)return map.entrySet().stream().map(e->encode(e.getKey())+":"+encode(e.getValue())).collect(java.util.stream.Collectors.joining(",","{","}"));
-        if(value instanceof List<?> list)return list.stream().map(FragmentMechanisms::encode).collect(java.util.stream.Collectors.joining(",","[","]"));
+        if(value instanceof Collection<?> list)return list.stream().map(FragmentMechanisms::encode).collect(java.util.stream.Collectors.joining(",","[","]"));
         throw new IllegalArgumentException("Unsupported syntax transport value");
     }
     /**
@@ -82,7 +93,7 @@ public final class FragmentMechanisms {
             Map<String,Object> reply = new LinkedHashMap<>();
             try {
                 Map<String,Object> value = request(line);
-                reply.put("ok",true); reply.put("value",invoke(text(value,"function"),text(value,"input")));
+                reply.put("ok",true); reply.put("value",new Session(value.containsKey("modules")?strings(value,"modules"):Map.of()).invoke(text(value,"function"),text(value,"input")));
             } catch (RuntimeException error) {
                 reply.put("ok",false); reply.put("error",error.getClass().getSimpleName()+": "+(error.getMessage()==null ? "Invalid fragment syntax" : error.getMessage()));
             }

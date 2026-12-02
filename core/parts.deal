@@ -753,7 +753,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     // elapsed/completed/end record are retained. The Session clock epoch advances so evidence captured
     // before the restore is stale and the restored Session starts untrusted; the issued driver metadata
     // names this function and the epoch/trust fields the expiry driver reads.
-    helpers = helpers+"export function restorePaused(state: AppState): AppState { return {clockEpoch: state.clockEpoch+1, clockTrust: false, "+restoreFields+"}; } export function restore(state: AppState): AppState { return recompute(restorePaused(state)); }";
+    helpers = helpers+"export function restorePaused(state: AppState): AppState { return {clockEpoch: state.clockEpoch+1, clockTrust: false, "+restoreFields+"}; }";
     // A resume is a Session lifecycle event, not a renderer event: the issued carrier keeps the run
     // authoritative state, clears every clock sampling anchor and advances the Session epoch so
     // evidence captured before the suspend is stale. The private driver dispatches it with the

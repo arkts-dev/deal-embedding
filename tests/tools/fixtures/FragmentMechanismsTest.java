@@ -40,7 +40,7 @@ public final class FragmentMechanismsTest {
         }
         String repeated="import * as session from \"embedding/session\";\n";
         var analysed=FragmentAnalysis.functions(repeated+repeated+"export function probe(state: AppState): number { return state.ns.toSorted((a: number,b: number): number => a-b).length; }",Map.of("ns","number[]"));
-        if(!analysed.toString().contains("intrinsics=[state.ns.toSorted]"))throw new AssertionError("Repeated composition import lost compiler facts: "+analysed);
+        if(!analysed.toString().contains("intrinsics=[Array.prototype.toSorted]"))throw new AssertionError("Repeated composition import lost compiler facts: "+analysed);
         // Current loop syntax must not hide borrowed writes, including an update reached by continue.
         for(String body:List.of(
                 "for (let i = 0; i < state.ns.length; i++) state.ns[i] = 9;",
@@ -52,6 +52,29 @@ public final class FragmentMechanismsTest {
         var localLoop=FragmentAnalysis.functions("export function probe(state: AppState): number { let ns: number[] = []; for (let i = 0; i < 2; i++) ns.push(i); return ns.length; }",Map.of("ns","number[]"));
         var localFacts=(Map<?,?>)localLoop.get("probe");
         if(!((List<?>)localFacts.get("writes")).isEmpty()||!((List<?>)localFacts.get("borrowedWrites")).isEmpty())throw new AssertionError("Fresh loop container treated as borrowed: "+localLoop);
+        // Compiler effects cover computed keys and may-alias joins; fresh copies are not borrowed.
+        var clock=(Map<?,?>)FragmentAnalysis.functions("function probe(): Record<string, unknown> { return {[String(Date.now())]: 1}; }").get("probe");
+        if(!clock.get("calls").toString().contains("Date.now")||!((Collection<?>)clock.get("unknowns")).isEmpty())throw new AssertionError(clock);
+        var joined=(Map<?,?>)FragmentAnalysis.functions("function probe(state: AppState, flag: boolean): number { let xs: number[] = []; flag ? xs = state.ns : xs = []; xs[0] = 9; return 0; }",Map.of("ns","number[]")).get("probe");
+        if(((Collection<?>)joined.get("borrowedWrites")).isEmpty())throw new AssertionError(joined);
+        var copied=(Map<?,?>)FragmentAnalysis.functions("function probe(state: AppState): number { let xs = state.ns.slice(); xs[0] = 9; return xs.length; }",Map.of("ns","number[]")).get("probe");
+        if(!((Collection<?>)copied.get("writes")).isEmpty()||!((Collection<?>)copied.get("borrowedWrites")).isEmpty())throw new AssertionError(copied);
+        try {
+            FragmentQualifier.qualify("","export function helper():number{return 1;} export function caller():number{let f_helper:()=>number=():number=>2;return helper();}","export view Panel(): View {}",Map.of("helper","f_helper"),Map.of(),Map.of());
+            throw new AssertionError("Capture admitted");
+        }catch(IllegalArgumentException rejection){if(!rejection.getMessage().contains("capture"))throw rejection;}
+        var partial=(Map<?,?>)FragmentAnalysis.functions("function probe(state: AppState): AppState { return {value: state.other+1}; }",Map.of("value","number","other","number","untouched","number")).get("probe");
+        if(!partial.get("reads").equals(List.of("state.other")))throw new AssertionError("Synthetic preservation dependency: "+partial);
+        var explicit=(Map<?,?>)FragmentAnalysis.functions("function probe(state: AppState): AppState { return {value: state.other+1, untouched: state.untouched}; }",Map.of("value","number","other","number","untouched","number")).get("probe");
+        if(!((Collection<?>)explicit.get("reads")).contains("state.untouched"))throw new AssertionError("Authored preservation read erased: "+explicit);
+        var forged=(Map<?,?>)FragmentAnalysis.functions("function probe(state: AppState): AppState { return {value: /*embedding-preservation*/state.other}; }",Map.of("value","number","other","number")).get("probe");
+        if(!forged.get("reads").equals(List.of("state.other")))throw new AssertionError("Authored marker erased dependency: "+forged);
+        var reused=(Map<?,?>)FragmentAnalysis.functions("function helper(state: AppState): number { return state.other; } function probe(state: AppState): AppState { return {value: helper(state)}; }",Map.of("value","number","other","number")).get("probe");
+        if(!((Collection<?>)reused.get("reads")).contains("state.other"))throw new AssertionError("Transitive authored read erased: "+reused);
+        var trailing=FragmentQualifier.prepare("function probe(state: AppState): AppState { return {value: 1,}; }",Map.of("value","number","other","number"),new HashSet<>(),List.of("value","other"));
+        FragmentSyntax.valid(trailing);
+        var invalidFact=(Map<?,?>)FragmentAnalysis.functions("function probe(): number { return 1; } function broken(): number { return missing; }").get("probe");
+        if(!Boolean.TRUE.equals(invalidFact.get("indirect")))throw new AssertionError("Invalid source established summary safety: "+invalidFact);
         String valid="{\"source\":\"state.value + 1\",\"expected\":\"number\",\"names\":{},\"fields\":{\"value\":\"f_value\"},\"types\":{\"value\":\"number\"},\"variables\":{\"state\":\"AppState\"}}";
         String invalid=valid.replace("state.value + 1","(");
         String batch="{\"requests\":["+request("expression",valid)+","+request("expression",invalid)+","+request("analyzeExpression","{\"source\":\"true\"}")+"]}";

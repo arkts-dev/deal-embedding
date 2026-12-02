@@ -29,7 +29,7 @@ public final class FragmentRegionsTest {
         Map<String,Object> facts = FragmentRegions.describe(classes,fields,functions,view);
         if (((List<?>)facts.get("fields")).size() != 3 || ((List<?>)facts.get("classes")).size() != 1 || ((List<?>)facts.get("views")).size() != 1) throw new AssertionError("Missing parsed region facts");
         String renamed = FragmentSyntax.qualify("export class Action { value: number; } export function apply(state: AppState, action: Action): AppState { return state; }",Map.of("Action","f_section_Action","apply","f_section_apply"));
-        if (!renamed.contains("class f_section_Action") || !renamed.contains("function f_section_apply") || !renamed.contains("action:f_section_Action")) throw new AssertionError("AST declaration qualification");
+        if (!renamed.contains("class f_section_Action") || !renamed.contains("function f_section_apply") || !renamed.contains("action: f_section_Action")) throw new AssertionError("AST declaration qualification");
         FragmentSyntax.parse(renamed);
         for (String bad : List.of("count: number = 0", "count = 0;", "count: number;", "count: number = [;", "count: number = 0; garbage")) {
             boolean rejected = false;
