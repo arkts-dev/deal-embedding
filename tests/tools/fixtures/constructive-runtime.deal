@@ -288,7 +288,7 @@ export async function negatives(): Promise<string> {
   // A member read admits its receiver and the field against the type the statement needs, and a field the
   // record does not carry fails that admission. The row is the loop binding, which borrows the state array
   // without an element access or an assertion of its own; its sibling only carries a value.
-  results[results.length] = await rejection("export function probe(state: AppState): number { let held: Record<string, unknown>[] = []; for (let row of state.menu) { try { held = state.menu; let absent: Record<string, unknown> = row.absent; held = []; } catch (e) { } } held[0] = {id: \"stolen\"}; return held.length; }","probe(state)",["f_gap_menu"]);
+  results[results.length] = await rejection("export function probe(state: AppState): number { let held: Record<string, unknown>[] = []; for (let row of state.menu) { try { held = state.menu; let absent: Record<string, unknown> = row.absent as Record<string, unknown>; held = []; } catch (e) { } } held[0] = {id: \"stolen\"}; return held.length; }","probe(state)",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let held: Record<string, unknown>[] = []; for (let row of state.menu) { try { held = state.menu; let absent: Record<string, unknown> = {id: \"none\"}; held = []; } catch (e) { } } held[0] = {id: \"ok\"}; return held.length; }","probe(state)",["f_gap_menu"]);
   // An element access checks its position at run time whether it reads or writes, so a write at a position
   // the array does not hold unwinds the same way a read does and the write after the catch stays refused.
