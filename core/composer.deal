@@ -1732,7 +1732,7 @@ export async function assembleWith(composition: screens.Composition, computation
   for (let instance of composition.screen.instances) {
     if (!Object.hasOwn(instance,"drivers")) { continue; }
     if ((instance.drivers as screens.Driver[]).length > 0) {
-      let localNames: Record<string, unknown> = namesByInstance[instance.id] as Record<string, unknown>;
+      let localNames: Record<string, string> = namesByInstance[instance.id] as Record<string, string>;
       if (Object.hasOwn(localNames,"restore")) { s.reject("Composer-owned clock restore declaration: "+instance.id); }
       if (!Object.hasOwn(localNames,"restorePaused")) { s.reject("Clock driver without restore normalization: "+instance.id); }
       declarations = declarations+"export function "+qualified(instance.id,"restore")+"(state: AppState): AppState { return recompute("+qualified(instance.id,"restorePaused")+"(state)); }\n";

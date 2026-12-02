@@ -21,7 +21,7 @@ for(const name of ['sandbox.js','protocol-host.js'])vm.runInContext(fs.readFileS
 const groups={
  validation:[['rejects'],['disclosureReplay'],['assemblyRejects'],['effectCompletion'],['definitionConflict'],['admissionCases'],['readerConnection'],['bindingReasons'],['customWholeTrigger'],['sceneRejects']],
  basics:[['construct','result'],['booleanFigure','boolean'],['writtenFormula'],['writtenFormulaCases'],['writtenFormulaPart','written'],['customCalculation','customCalculation'],['customGapCalculation','customGapCalculation']],
- clocks:[['clockPart','clock'],['clockInputPart','clockInput'],['clockNeedSource','clockNeed'],['clockDurationUnbuilt'],['clockRejects']],
+ clocks:[['clockRestoreNames'],['clockPart','clock'],['clockInputPart','clockInput'],['clockNeedSource','clockNeed'],['clockDurationUnbuilt'],['clockRejects']],
  operations:[['planOperation','operation'],['descriptorDraft','descriptor'],['contextOperation','contextOperation'],['triggerOperations','trigger'],['stopwatchTrigger'],['assemblyCases','assembly']],
  entries:[['entriesNeedPart','entries'],['entriesEmptyPart','entriesEmpty'],['rowTapPart','rowTap'],['seedDefaults','seedDefaults'],['figureRejects','figureRejects'],['entryAggregateCases','entryAggregate']],
  presentation:[['presentationCases','presentation'],['foreignAction','foreign'],['numericTextCase','numericText']],

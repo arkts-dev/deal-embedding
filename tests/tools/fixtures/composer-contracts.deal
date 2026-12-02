@@ -114,6 +114,24 @@ export async function construct(): Promise<string> {
   insist((result.source.deal).includes("state.f_calculation_double = value;") && !(result.source.deal).includes("state = {"),"recompute expanded a full-state copy per derived branch");
   return s.encode(result);
 }
+// Clock restore lookup must retain the invariant string-valued name map produced by assembly.
+// A small owner reaches the real metadata path without depending on full countdown generation.
+export async function clockRestoreNames(): Promise<null> {
+  let driver: screens.Driver = {need:"focus",sample:"sample",tick:"tick",start:"start",pause:"pause",reset:"reset",resume:"resume",request:"value",running:"value",restore:"restore",epoch:"value",trust:"value",intervalMs:1000};
+  let instance: screens.Instance = {id:"clock",kind:"clock",origin:"part",parameters:{},fragment:{declarations:"",fields:[{name:"value",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"clock"}],updates:[],effects:[],helpers:"export function restorePaused(state: AppState): AppState { return state; }",view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Text(text: \"Clock\") }",options:[],content:[],ports:[],holes:[],covers:[],owns:["clock"]},bodies:{},drivers:[driver]};
+  let result: composer.Result = await composer.assemble(composition([instance]),[]);
+  insist(result.metadata.clockDrivers.length === 1 && result.metadata.clockDrivers[0].restore === "f_clock_restore","Clock restore metadata lookup failed");
+  insist(result.source.deal.includes("export function f_clock_restore(state: AppState): AppState { return recompute(f_clock_restorePaused(state)); }"),"Clock restore wrapper was not wired to normalization and recompute");
+  instance.fragment.helpers = "";
+  let rejected: boolean = false;
+  try { await composer.assemble(composition([instance]),[]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA" && error.message.includes("Clock driver without restore normalization: clock"); }
+  insist(rejected,"Missing clock normalization did not produce its policy rejection");
+  instance.fragment.helpers = "export function restorePaused(state: AppState): AppState { return state; } export function restore(state: AppState): AppState { return state; }";
+  rejected = false;
+  try { await composer.assemble(composition([instance]),[]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; rejected = error.name === "CONSTRUCTION_SCHEMA" && error.message.includes("Composer-owned clock restore declaration: clock"); }
+  insist(rejected,"Authored clock restore did not produce its policy rejection");
+  return null;
+}
 // The clock part issues a monotone countdown: an authoritative elapsed/running/completed trio, a
 // checked millisecond duration from the issued length source, a clamped remaining, a once-only
 // completion and a restart that clears elapsed. It assembles and compiles as emitted source.
