@@ -924,7 +924,10 @@ export async function fill(context: selecting.Context, plan: plans.Plan, entries
 }
 async function literal(value: unknown, type: string): Promise<string> {
   // Compiler mechanism handles control characters and authored Unicode without textual substitution.
-  return await syntax.expression(s.encode({source:s.encode(value),expected:type,names:{},fields:{},types:{},variables:{}}));
+  return await literalWithContext(value,type,"");
+}
+async function literalWithContext(value: unknown, type: string, context: string): Promise<string> {
+  return await syntax.expression(s.encode({source:s.encode(value),expected:type,names:{},fields:{},types:{},variables:{},context:context}));
 }
 // Each kind issues its own fragment from the one table above. These helpers keep field, port and
 // action identities uniform so a kind cannot drift into a second convention.
@@ -1297,7 +1300,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
   } else if (kind === "search_list") {
     let rows: Record<string, unknown>[] = s.records(parameters,"items");
     declarations = declarations+"export class Entry { id: string; label: string; detail: string; done: boolean; }";
-    fields[fields.length] = authoredField(id,"rows","Entry[]",await literal(rows,"Entry[]"));
+    fields[fields.length] = authoredField(id,"rows","Entry[]",await literalWithContext(rows,"Entry[]",declarations));
     fields[fields.length] = derivedField(id,"result","string");
     ports[ports.length] = readerPort("query","string","\"\"");
     // Unicode simple-case-insensitive label substring matching is the shared row-match rule; the
@@ -1307,7 +1310,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
   } else if (kind === "master_list") {
     let rows: Record<string, unknown>[] = s.records(parameters,"items");
     declarations = declarations+"export class Entry { id: string; label: string; detail: string; done: boolean; } export class Pick { index: number; }";
-    fields[fields.length] = authoredField(id,"rows","Entry[]",await literal(rows,"Entry[]"));
+    fields[fields.length] = authoredField(id,"rows","Entry[]",await literalWithContext(rows,"Entry[]",declarations));
     fields[fields.length] = authoredField(id,"items","unknown[]",await literal(rows,"unknown[]"));
     fields[fields.length] = authoredField(id,"selected","number","-1");
     ports[ports.length] = publishPort("items","unknown[]"); ports[ports.length] = publishPort("selected","number");
