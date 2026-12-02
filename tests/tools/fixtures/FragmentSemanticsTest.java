@@ -97,6 +97,7 @@ export function run(): string {
 }
 """;
         emitPreservation(output);
+        emitReturns(output);
         emit(output,"current","",current,Map.of());
         Files.writeString(output.resolve("append.deal"),"export function add(values: number[]): number { return values.push(2); }\n");
         emit(output,"templates","",templates,Map.of());
@@ -106,6 +107,20 @@ export function run(): string {
         FragmentSyntax.HOST.remove();
         emit(output,"grouping","",grouping,Map.of());
         emit(output,"receivers","export class AppState { ns: number; }\n",receivers,Map.of("ns","qualified_ns"));
+    }
+    private static void emitReturns(Path output) throws Exception {
+        String partial="export function local(state: AppState): AppState { let next: AppState = {value: state.other+1}; let alias: AppState = next; return alias; }\n"
+            +"export function choice(state: AppState): AppState { return state.ready ? {value: state.other+2} : state; }\n"
+            +"export function transitive(state: AppState): AppState { return local(state); }\n";
+        String complete=partial.replace("{value: state.other+1}","{value: state.other+1, other: state.other, ready: state.ready}").replace("{value: state.other+2}","{value: state.other+2, other: state.other, ready: state.ready}");
+        String run="export function run(): string { let on: AppState = {value: 3, other: 10, ready: true}; let off: AppState = {value: 4, other: 20, ready: false}; let a: AppState = local(on); let b: AppState = choice(on); let c: AppState = choice(off); let d: AppState = transitive(off); return `${a.value}:${a.other}:${b.value}:${b.other}:${c.value}:${c.other}:${d.value}:${d.other}`; }\nexport function main(): void { return; }\n";
+        String declaration="export class AppState { value: number; other: number; ready: boolean; }\n";
+        var types=Map.of("value","number","other","number","ready","boolean");
+        var qualified=FragmentQualifier.qualify("",partial,"export view Panel(): View { }",Map.of(),Map.of(),types);
+        String original=declaration+complete+run;
+        Files.writeString(output.resolve("returns_original.deal"),original);
+        Files.writeString(output.resolve("returns_syntax.deal"),FragmentSyntax.qualify(original,Map.of()));
+        Files.writeString(output.resolve("returns_qualified.deal"),declaration+qualified.get("helpers")+run);
     }
     private static void emitPreservation(Path output) throws Exception {
         var partial=new StringBuilder();var complete=new StringBuilder();

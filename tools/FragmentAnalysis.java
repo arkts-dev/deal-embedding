@@ -25,7 +25,7 @@ public final class FragmentAnalysis {
             out.values().forEach(value->{ @SuppressWarnings("unchecked") var fact=(Map<String,Object>)value; fact.put("indirect",true); });
             return out;
         }
-        var dependencies=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true);
+        var dependencies=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true,FragmentQualifier.observedPreservation(snapshot,effects.values()));
         FragmentSyntax.valid(dependencies);
         var dependencyRoots=roots(dependencies,rootName);
         dependencyRoots.keySet().retainAll(roots.keySet());
@@ -100,7 +100,7 @@ public final class FragmentAnalysis {
             }
         }
         var unknowns=effect.unknowns().stream().map(u->u.kind().name()).distinct().sorted().toList();
-        var guards=new StateChanges(s,(FunctionDeclaration)s.node(s.binding(function).declaration()));
+        var guards=new StateChanges(s,(FunctionDeclaration)s.node(s.binding(function).declaration()),effect);
         guards.inspect();
         // Every compiler-reported state write must remain visible even if no direct syntactic site
         // names it (helper calls/aliases): the scene projection then has no proof of a dominating guard.
@@ -121,12 +121,15 @@ public final class FragmentAnalysis {
     /** Embedding-specific update projection: contextual AppState literals supply resource values.
      * Branch predicates are syntax evidence for scene admission, not a second alias/effect analysis. */
     private static final class StateChanges {
-        final SourceSnapshot source;final FunctionDeclaration function;
+        final SourceSnapshot source;final FunctionDeclaration function;final EffectSummary effect;
+        final Map<Object,Set<AccessPath>> origins=new IdentityHashMap<>();
+        final Set<AccessPath> locatedReturns=new HashSet<>();
         final Set<String> supplies=new TreeSet<>();final Map<String,Set<String>> byGuard=new TreeMap<>(),writes=new TreeMap<>();
         final Map<Object,BindingRef> targets=new IdentityHashMap<>();
-        StateChanges(SourceSnapshot source,FunctionDeclaration function){
-            this.source=source;this.function=function;
+        StateChanges(SourceSnapshot source,FunctionDeclaration function,EffectSummary effect){
+            this.source=source;this.function=function;this.effect=effect;
             for(var reference:source.references()) reference.target().ifPresent(target->targets.put(source.node(reference.occurrence()),target));
+            for(var alias:effect.aliases())origins.computeIfAbsent(source.node(alias.at()),k->new HashSet<>()).addAll(alias.targets());
         }
         String resource(ExpressionNode n){
             var target=targets.get(n);
@@ -144,7 +147,33 @@ public final class FragmentAnalysis {
                 else if((b.op()==BinaryOp.EQ||b.op()==BinaryOp.NEQ)&&b.right() instanceof LiteralExpr l&&l.value() instanceof LiteralValue.BooleanLiteral v)atom(b.left(),positive==(b.op()==BinaryOp.EQ? v.value():!v.value()),out);
             }
         }
-        void inspect(){block(function.body(),new TreeSet<>());}
+        void inspect(){
+            block(function.body(),new TreeSet<>());
+            // Return origins also cover helper calls and control flow for which syntax supplies no
+            // guard proof. Never lose those supplies, and never invent a dominating predicate.
+            for(var origin:effect.returns())if(!locatedReturns.contains(origin))supply(origin,Set.of());
+        }
+        void supply(AccessPath origin,Set<String> guard){
+            if(!origin.steps().isEmpty()||!(origin.root() instanceof HeapRoot.Allocation allocation))return;
+            Object node=source.node(allocation.site());
+            if(!(node instanceof ObjectLiteralExpr literal))return;
+            var owner=source.modules().get(allocation.site().module()).checks().constructedClassDecls().get(literal);
+            if(owner==null||!owner.name().equals("AppState"))return;
+            for(var p:literal.properties()){
+                String path="state."+p.name();if(path.equals(resource(p.value())))continue;
+                supplies.add(path);record(byGuard,guard,path);
+            }
+        }
+        void returned(ExpressionNode value,Set<String> guard){
+            if(value instanceof ConditionalExpr choice){
+                var yes=new TreeSet<>(guard);atom(choice.condition(),true,yes);returned(choice.consequent(),yes);
+                var no=new TreeSet<>(guard);atom(choice.condition(),false,no);returned(choice.alternate(),no);
+                return;
+            }
+            for(var origin:origins.getOrDefault(value,Set.of()))if(effect.returns().contains(origin)){
+                locatedReturns.add(origin);supply(origin,guard);
+            }
+        }
         void record(Map<String,Set<String>> map,Set<String> guard,String path){map.computeIfAbsent(String.join("&",guard),k->new TreeSet<>()).add(path);}
         boolean block(Block block,Set<String> guard){
             for(var n:block.statements()){
@@ -160,13 +189,7 @@ public final class FragmentAnalysis {
                     if(exits&&otherExits)return true;if(exits)guard=no;
                 }else if(n instanceof ReturnStatement returned){
                     Set<String> returnGuard=guard;
-                    returned.expr().ifPresent(value->{
-                        var owner=source.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls().get(value);
-                        if(value instanceof ObjectLiteralExpr literal&&owner!=null&&owner.name().equals("AppState"))for(var p:literal.properties()){
-                            String path="state."+p.name();if(path.equals(resource(p.value())))continue;
-                            supplies.add(path);record(byGuard,returnGuard,path);
-                        }
-                    });return true;
+                    returned.expr().ifPresent(value->returned(value,returnGuard));return true;
                 }else if(n instanceof ThrowStatement)return true;
                 else if(n instanceof Block nested){if(block(nested,new TreeSet<>(guard)))return true;}
                 else if(n instanceof ExpressionStatement e&&e.expr() instanceof AssignmentExpr a){String path=resource(a.target());if(path!=null)record(writes,guard,path);}

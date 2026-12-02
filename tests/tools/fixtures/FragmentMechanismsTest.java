@@ -51,7 +51,48 @@ public final class FragmentMechanismsTest {
             if(!((Collection<?>)imported.get("calls")).contains("Date.now")||Boolean.TRUE.equals(imported.get("indirect")))throw new AssertionError("Imported transitive effect lost: "+imported);
         } finally { FragmentSyntax.HOST.set(previous); }
     }
+    private static void returnProjection() {
+        var types=Map.of("value","number","other","number","untouched","number","ready","boolean","ns","number[]");
+        record Case(String body,List<String> reads,List<String> supplies,Map<String,Set<String>> guards) {}
+        var cases=List.of(
+            new Case("return {value: 1};",List.of(),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("let next: AppState = {value: 1}; let alias: AppState = next; return alias;",List.of(),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("return state.ready ? {value: 1} : state;",List.of("state.ready"),List.of("state.value"),Map.of("state.ready",Set.of("state.value"))),
+            new Case("return state.ready ? {value: state.other} : {other: state.value};",List.of("state.other","state.ready","state.value"),List.of("state.other","state.value"),Map.of("state.ready",Set.of("state.value"),"!state.ready",Set.of("state.other"))),
+            new Case("let next: AppState = state.ready ? {value: state.other} : state; return next;",List.of("state.other","state.ready"),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("if(state.ready) { let next: AppState = {value: state.other}; return next; } return state;",List.of("state.other","state.ready"),List.of("state.value"),Map.of("state.ready",Set.of("state.value"))),
+            new Case("let unused: AppState = {value: 1}; return state;",List.of(),List.of(),Map.of()),
+            new Case("let next: AppState = {value: state.other}; return {value: next.value};",List.of("state.other"),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("let next: AppState = {value: 1}; return {value: next.other};",List.of("state.other"),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("let next: AppState = {value: 1}; let x: number = next.other; return next;",List.of("state.other"),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("let next: AppState = {value: state.value}; return next;",List.of("state.value"),List.of(),Map.of()),
+            new Case("return {value: pick({value: 1})};",List.of("state.other"),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("if(state.ready) { return state; } let next: AppState = {value: 1}; return next;",List.of("state.ready"),List.of("state.value"),Map.of("!state.ready",Set.of("state.value"))),
+            new Case("try { let next: AppState = {value: 1}; return next; } catch(error) { return state; }",List.of(),List.of("state.value"),Map.of("",Set.of("state.value"))),
+            new Case("let next: AppState = {value: 1}; let unrelated: Record<string, unknown> = {__fragmentPreserved: true}; return next;",List.of(),List.of("state.value"),Map.of("",Set.of("state.value")))
+        );
+        for(var test:cases){
+            String text="function pick(candidate: AppState): number { return candidate.other; } function update(state: AppState): AppState { "+test.body()+" }";
+            var fact=(Map<?,?>)FragmentAnalysis.functions(text,types).get("update");
+            if(!fact.get("reads").equals(test.reads())||!fact.get("supplies").equals(test.supplies())||!fact.get("suppliesByGuard").equals(test.guards())||Boolean.TRUE.equals(fact.get("indirect")))throw new AssertionError("Return projection: "+test+"\n"+fact);
+            // Safety always checks real preservation, never the dependency-only opaque inputs.
+            var safety=FragmentQualifier.prepare(text,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+            FragmentSyntax.valid(safety);
+            if(safety.modules().get(FragmentSyntax.MODULE).source().contains("PRESERVATION_INPUT"))throw new AssertionError("Opaque preservation escaped into safety");
+        }
+        String helper="function helper(candidate: AppState): AppState { let next: AppState = {value: candidate.other}; return next; } function update(state: AppState): AppState { return helper(state); }";
+        var transitive=(Map<?,?>)FragmentAnalysis.functions(helper,types).get("update");
+        if(!transitive.get("reads").equals(List.of("state.other"))||!transitive.get("supplies").equals(List.of("state.value")))throw new AssertionError("Helper return projection: "+transitive);
+        var observed=FragmentAnalysis.expression("helper(state).other",types,helper);
+        if(!observed.get("reads").equals(List.of("state.other")))throw new AssertionError("Authored helper result read lost: "+observed);
+        var borrowed=(Map<?,?>)FragmentAnalysis.functions("function update(state: AppState): AppState { let next: AppState = {value: 1}; next.ns[0] = 9; return next; }",types).get("update");
+        if(!((Collection<?>)borrowed.get("borrowedWrites")).contains("state.ns[]"))throw new AssertionError("Non-direct preservation hid borrowed mutation: "+borrowed);
+        var invalid=(Map<?,?>)FragmentAnalysis.functions("function update(state: AppState): AppState { let next: AppState = {value: missing}; return next; }",types).get("update");
+        if(!Boolean.TRUE.equals(invalid.get("indirect")))throw new AssertionError("Invalid closure became a safety proof: "+invalid);
+    }
     public static void main(String[] args) throws Exception {
+        returnProjection();
+        if(args.length==1&&args[0].equals("return-projection")){System.out.println("return projection: aliases, conditionals, transitive returns, authored reads, supplies/guards and safety passed");return;}
         expressionRoots();
         if(args.length==1&&args[0].equals("expression-roots")) { System.out.println("expression roots: safety/dependency selection, transitive reads/writes/callbacks/imports/unknowns and full-closure checking passed"); return; }
         // Lexer-only failures must retain their actual diagnostic, including its source span.

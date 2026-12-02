@@ -70,20 +70,45 @@ public final class FragmentQualifier {
     // Dependency checking substitutes only composer-added preservation with opaque typed inputs.
     // Safety/emission always use the real owner reads; this projection is never executed.
     static SourceSnapshot prepare(String text,Map<String,String> types,Set<String> unissued,List<String> writable,boolean dependencies){
+        return prepare(text,types,unissued,writable,dependencies,Map.of());
+    }
+    // The two checking projections retain the same AppState construction order. Match only within
+    // this invocation, never carry node references or offsets between their different revisions.
+    static List<ObjectLiteralExpr> constructions(SourceSnapshot source){
+        return source.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls().entrySet().stream()
+            .filter(e->e.getKey() instanceof ObjectLiteralExpr&&e.getValue().name().equals("AppState"))
+            .map(e->(ObjectLiteralExpr)e.getKey()).sorted(Comparator.comparingInt(n->n.span().startScalarOffset())).toList();
+    }
+    static Map<Integer,Set<String>> observedPreservation(SourceSnapshot safety,Collection<EffectSummary> effects){
+        var literals=constructions(safety);var indices=new IdentityHashMap<Object,Integer>();
+        for(int i=0;i<literals.size();i++)indices.put(literals.get(i),i);
+        var observed=new HashMap<Integer,Set<String>>();
+        for(var effect:effects)for(var read:effect.reads())if(read.root() instanceof HeapRoot.Allocation allocation&&allocation.site().module().equals(FragmentSyntax.MODULE)){
+            Integer index=indices.get(safety.node(allocation.site()));if(index==null||read.steps().isEmpty())continue;
+            var fields=observed.computeIfAbsent(index,k->new HashSet<>());
+            switch(read.steps().getFirst()){
+                case PathStep.Field f->fields.add(FragmentSyntax.name(safety.node(safety.binding(f.declaration()).declaration())));
+                case PathStep.Key k->fields.add(k.value());
+                case PathStep.Element ignored->fields.addAll(literals.get(index).properties().stream().map(Property::name).toList());
+            }
+        }
+        return observed;
+    }
+    static SourceSnapshot prepare(String text,Map<String,String> types,Set<String> unissued,List<String> writable,boolean dependencies,Map<Integer,Set<String>> observed){
         var source=FragmentSyntax.check(text,types);
         var opaque=new StringBuilder();
         String prefix="fragmentPreserved";while(text.contains(prefix))prefix+="_";
         var opaqueTypes=new LinkedHashMap<String,String>();
         var constructions=source.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls();
-        var replacements=new ArrayList<Map.Entry<ObjectLiteralExpr,String>>();
-        var directReturns=Collections.newSetFromMap(new IdentityHashMap<ExpressionNode,Boolean>());
+        var insertions=new TreeMap<Integer,String>(Comparator.reverseOrder());
         var functions=new ArrayList<FunctionDeclaration>();
         for(var ref:source.nodes().keySet()) {
             Object node=source.node(ref);
-            if(node instanceof ReturnStatement returned) returned.expr().ifPresent(directReturns::add);
             if(node instanceof FunctionDeclaration function) functions.add(function);
         }
-        for(var e:constructions.entrySet())if(e.getKey() instanceof ObjectLiteralExpr literal&&e.getValue().name().equals("AppState")){
+        var literals=constructions(source);
+        for(int index=0;index<literals.size();index++){
+            var literal=literals.get(index);var declaration=constructions.get(literal);
             var owner=functions.stream().filter(f->contains(f.body().span(),literal.span())).min(Comparator.comparingInt(f->f.span().endScalarOffset()-f.span().startScalarOffset())).orElseThrow(()->new IllegalArgumentException("AppState construction requires owner context"));
             var parameter=owner.params().stream().filter(p->p.type() instanceof NamedType n&&n.name().equals("AppState")).findFirst();
             var supplied=new HashSet<String>();var values=new ArrayList<String>();
@@ -93,10 +118,10 @@ public final class FragmentQualifier {
                 boolean unchanged=p.value() instanceof MemberAccessExpr m&&m.field().equals(p.name())&&m.object() instanceof IdentifierExpr id&&parameter.isPresent()&&id.name().equals(parameter.get().name());
                 if(!writable.contains(p.name())&&!unchanged)unissued.add(p.name());
             }
-            for(var field:e.getValue().fields())if(!supplied.contains(field.name())){
+            for(var field:declaration.fields())if(!supplied.contains(field.name())){
                 if(parameter.isEmpty())throw new IllegalArgumentException("AppState construction outside owner reducer requires full initialization");
                 String value=parameter.get().name()+"."+field.name();
-                if(dependencies&&directReturns.contains(literal)){
+                if(dependencies&&!observed.getOrDefault(index,Set.of()).contains(field.name())){
                     String type=FragmentSyntax.type(field.type());
                     String name=opaqueTypes.get(type);
                     if(name==null){name=prefix+opaqueTypes.size();opaqueTypes.put(type,name);
@@ -109,16 +134,15 @@ public final class FragmentQualifier {
                 String original=FragmentSyntax.print(source,literal);
                 var tokens=new deal.lexer.Lexer(original,FragmentSyntax.MODULE).tokenize().tokens().stream().filter(t->t.type()!=deal.ast.TokenType.EOF).toList();
                 boolean comma=tokens.size()>1&&tokens.get(tokens.size()-2).lexeme().equals(",");
-                replacements.add(Map.entry(literal,original.substring(0,original.lastIndexOf('}'))+(supplied.isEmpty()||comma?"":", ")+String.join(", ",values)+"}"));
+                insertions.put(literal.span().endScalarOffset()-1,(supplied.isEmpty()||comma?"":", ")+String.join(", ",values));
             }
         }
         // These are compiler node ranges, applied only to the private checking projection. The authored
         // revision-bound editing path never passes here. Checked SourceTransform owns subsequent edits.
-        if(replacements.isEmpty())return source;
-        String projected=source.modules().get(FragmentSyntax.MODULE).source();
-        replacements.sort(Comparator.comparingInt((Map.Entry<ObjectLiteralExpr,String> e)->e.getKey().span().startScalarOffset()).reversed());
-        for(var e:replacements){var span=e.getKey().span();projected=projected.substring(0,span.startScalarOffset())+e.getValue()+projected.substring(span.endScalarOffset());}
-        var modules=FragmentSyntax.modules();modules.put(FragmentSyntax.MODULE,projected+opaque);return FragmentSyntax.checked(modules);
+        if(insertions.isEmpty())return source;
+        var projected=new StringBuilder(source.modules().get(FragmentSyntax.MODULE).source());
+        for(var e:insertions.entrySet())projected.insert(e.getKey().intValue(),e.getValue());
+        var modules=FragmentSyntax.modules();modules.put(FragmentSyntax.MODULE,projected.toString()+opaque);return FragmentSyntax.checked(modules);
     }
     private static boolean contains(Span outer,Span inner){return outer.startScalarOffset()<=inner.startScalarOffset()&&outer.endScalarOffset()>=inner.endScalarOffset();}
     public static String expression(String text,Map<String,String> names,Map<String,String> fields,Map<String,String> types,String expected,Map<String,String> variables){return expression(text,names,fields,types,expected,variables,"");}

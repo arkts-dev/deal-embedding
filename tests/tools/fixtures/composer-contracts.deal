@@ -1080,6 +1080,18 @@ export async function assemblyCases(): Promise<string> {
   insist(s.contains(providerResult.metadata.slots[0].writes,"f_p_value"),"A supplying reducer issued no written resource");
   return s.encode(result);
 }
+export async function nonDirectReturnChain(): Promise<null> {
+  let instance: screens.Instance = {id:"chain",kind:"custom",origin:"custom",parameters:{},fragment:{declarations:"export class First {} export class Second {}",fields:[{name:"value",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"chain"},{name:"other",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"chain"}],updates:[{action:"First",function:"first"},{action:"Second",function:"second"}],effects:[],helpers:"export function first(state: AppState, action: First): AppState { let next: AppState = {value: 1}; return next; } export function second(state: AppState, action: Second): AppState { return state.value > 0 ? {other: state.value} : state; }",view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Text(text: \"Chain\") }",options:[],content:[],ports:[],holes:[],covers:[],owns:["chain"]},bodies:{}};
+  let chain: screens.Composite = {action:"Chain",arms:[{instance:"chain",action:"First"},{instance:"chain",action:"Second"}]};
+  let result: composer.Result = await composer.assemble(assembly([instance],[],[chain],"screen"),[]);
+  insist(result.metadata.composites.length === 1,"Non-direct returns created a false ordering cycle");
+  // Conversely, authored dependencies through the same return shapes must still form a real cycle.
+  instance.fragment.helpers = instance.fragment.helpers.replace("{value: 1}","{value: state.other}");
+  let rejected: boolean = false;
+  try { await composer.assemble(assembly([instance],[],[chain],"screen"),[]); } catch(error) { rejected = (error as Error).message.includes("Composite arms form a synchronous ordering cycle: Chain"); }
+  insist(rejected,"Non-direct returns hid a real authored dependency cycle");
+  return null;
+}
 export async function assemblyRejects(): Promise<null> {
   // The second arm reads the first arm's field through a local helper.
   let cyclic: screens.Instance = owner("a",3);
