@@ -201,8 +201,7 @@ function copyExpression(fields: Field[], changes: Record<string, string>, state:
   }
   return result+"}";
 }
-async function expression(value: string, expected: string, context: string, names: Record<string, string>, fields: Record<string, string>, types: Record<string, string>, variable: string): Promise<string> {
-  let variables: Record<string, string> = {}; if (variable !== "") { variables[variable] = "AppState"; }
+async function expression(value: string, expected: string, context: string, names: Record<string, string>, fields: Record<string, string>, types: Record<string, string>, variables: Record<string, string>): Promise<string> {
   return await syntax.expression(s.encode({source:value,expected:expected,names:names,fields:fields,types:types,variables:variables,context:context}));
 }
 // The permitted module surface of generated source. Assembly admits it before emitting anything;
@@ -567,14 +566,14 @@ export async function assembleWith(composition: screens.Composition, computation
     let resolvedTypes: Record<string, string> = decoded.stringRecord(qualifiedSource.types);
     let item: Prepared = {id:instance.id,declarations:qualifiedSource.declarations as string,helpers:qualifiedSource.helpers as string,view:qualifiedSource.view as string,fields:[],updates:instance.fragment.updates,effects:instance.fragment.effects,viewName:qualified(instance.id,views[0].name as string)};
     for (let source of instance.fragment.fields) {
-      let initial: string = "null"; if (source.role !== "derived") { initial = await expression(source.initial,source.type,instance.fragment.declarations+"\n"+instance.fragment.helpers+holes,names,fieldNames,types,""); }
+      let initial: string = "null"; if (source.role !== "derived") { initial = await expression(source.initial,source.type,instance.fragment.declarations+"\n"+instance.fragment.helpers+holes,names,fieldNames,types,{capturedTime:"number"}); }
       let current: Field = {instance:instance.id,local:source.name,name:qualified(instance.id,source.name),type:resolvedTypes[source.name] as string,role:source.role,initial:initial};
       s.unique(storageNames,current.name);
       if (current.role === "derived") { s.unique(storageNames,current.name+"_ready"); s.unique(storageNames,current.name+"_reason"); if (displayable(current.type)) { s.unique(storageNames,current.name+"_display"); } }
       item.fields[item.fields.length] = current; allFields[allFields.length] = current;
     }
     for (let port of unsupplied) {
-      let fallback: string = await expression(port.fallback as string,port.type,instance.fragment.declarations+"\n"+instance.fragment.helpers+holes,names,fieldNames,types,"");
+      let fallback: string = await expression(port.fallback as string,port.type,instance.fragment.declarations+"\n"+instance.fragment.helpers+holes,names,fieldNames,types,{});
       let current: Field = {instance:instance.id,local:port.getter,name:qualified(instance.id,port.getter),type:resolvedTypes[port.getter] as string,role:"authoritative",initial:fallback};
       s.unique(storageNames,current.name);
       item.fields[item.fields.length] = current; allFields[allFields.length] = current;
