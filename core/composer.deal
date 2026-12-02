@@ -345,6 +345,21 @@ export async function assembleWith(composition: screens.Composition, computation
         if (displayable(entry.type)) { stateTypes[entry.name+"_display"] = entry.type; }
       }
     }
+    // Reader ports are part of the checked local state even before their publisher names are
+    // qualified. Reuse the issued projection, including a derived publisher's readiness family.
+    for (let port of instance.fragment.ports) { if (port.direction === "read") {
+      stateTypes[port.getter] = port.type;
+      for (let connection of composition.connections) { if (connection.readerInstance === instance.id && connection.readerPort === port.name) {
+        for (let publisher of composition.screen.instances) { if (publisher.id === connection.writerInstance) {
+          for (let writer of publisher.fragment.ports) { if (writer.name === connection.writerPort) {
+            for (let field of publisher.fragment.fields) { if (field.name === writer.getter) {
+              let projected: Record<string, string> = readerTypes(field,port.getter);
+              for (let name of Object.keys(projected)) { stateTypes[name] = projected[name] as string; }
+            } }
+          } }
+        } }
+      } }
+    } }
     ownershipFacts[instance.id] = JSON.parse(await syntax.analyzeFunctions(s.encode({source:instance.fragment.declarations+"\n"+instance.fragment.helpers+"\n"+holes,types:stateTypes})));
   }
   let allComputations: Computation[] = [];
