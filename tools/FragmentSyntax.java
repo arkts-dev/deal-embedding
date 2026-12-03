@@ -1,6 +1,8 @@
 import deal.ast.*;
 import deal.amend.*;
 import deal.checker.ModuleResolver;
+import deal.diagnostics.CompilerDiagnostic;
+import deal.diagnostics.DiagnosticClassification;
 import deal.types.Type;
 import deal.lexer.Lexer;
 import deal.parser.Parser;
@@ -11,6 +13,36 @@ import java.util.*;
 public final class FragmentSyntax {
     private FragmentSyntax() {}
     static final String MODULE="fragment.deal";
+    /** A failure the compiler evidenced as a diagnostic about the fragment source this mechanism was
+     * given. Only this responsibility authorizes source repair (docs/spec-v0.8.md:707). */
+    public static final class Diagnostic extends IllegalArgumentException {
+        public Diagnostic(String message) { super(message); }
+        public Diagnostic(String message,Throwable cause) { super(message,cause); }
+    }
+    /** A failure of the mechanism or of the compiler context it was given: its own request, the host
+     * declaration closure, the compiler contract or the transport. It reports no diagnostic about the
+     * supplied fragment source, so it is never source repair evidence. */
+    public static final class Fault extends RuntimeException {
+        public Fault(String message) { super(message); }
+        public Fault(String message,Throwable cause) { super(message,cause); }
+    }
+    /** Who a failure is attributable to, read from the compiler producer rather than from message text.
+     * A diagnostic the producer locates in a module this mechanism did not receive from the caller is a
+     * verdict about the host declaration context, and one it classifies against another contract than
+     * the source contract is a compiler, runtime or host contract fault: neither is a diagnostic about
+     * the supplied fragment source. A diagnostic the producer leaves unlocated stays that source's own
+     * verdict, as before, so no verdict is dropped for want of a range. An unproven failure is never
+     * reported as source repair evidence (deal DiagnosticCode/DiagnosticClassification). */
+    static void evidence(List<CompilerDiagnostic> diagnostics,String supplied,String message) {
+        for(var diagnostic:diagnostics) {
+            if(!diagnostic.severity().equals("error"))continue;
+            String file=diagnostic.range().file();
+            if(!file.isEmpty()&&!file.equals(supplied))throw new Fault(message);
+            var classification=DiagnosticClassification.forCode(diagnostic.code());
+            if(!file.isEmpty()&&classification!=null&&classification.responsibility()!=DiagnosticClassification.Responsibility.SOURCE_CONTRACT)throw new Fault(message);
+        }
+        throw new Diagnostic(message);
+    }
     static final ModuleResolver NONE=new ModuleResolver() {
         public Map<String,Type> resolveModule(String module,String from,Set<String> active) throws ModuleNotFoundException { throw new ModuleNotFoundException(module); }
         public deal.checker.Symbol.ClassSymbol resolveClassSymbol(String name,String module,String from) throws ModuleNotFoundException { throw new ModuleNotFoundException(module); }
@@ -27,7 +59,7 @@ public final class FragmentSyntax {
                 var excerpt=deal.diagnostics.DiagnosticExcerpt.fromSource(file,source,diagnostic.range());
                 if(excerpt!=null&&retained.add(excerpt))evidence.append("\nSOURCE ").append(file).append(" UTF-16 [").append(excerpt.startScalarOffset()).append(',').append(excerpt.endScalarOffset()).append(")\n").append(excerpt.text());
             }
-            throw new IllegalArgumentException(evidence.toString());
+            evidence(diagnostics,file,evidence.toString());
         }
         return parsed.program();
     }
@@ -38,12 +70,12 @@ public final class FragmentSyntax {
     }
     static BindingRef binding(SourceSnapshot s,Object declaration){return s.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&s.node(r.occurrence())==declaration).map(r->r.target().orElseThrow()).findFirst().orElseThrow();}
     static String print(SourceSnapshot s,Object n){return SourcePrinter.print(s,ref(s,n),new PrintContext(Map.of(),Map.of())).source();}
-    static void valid(SourceSnapshot s){if(s.diagnostics().stream().anyMatch(d->d.severity().equals("error")))throw new IllegalArgumentException("Checked fragment rejected: "+s.diagnostics());}
+    static void valid(SourceSnapshot s){if(s.diagnostics().stream().anyMatch(d->d.severity().equals("error")))evidence(s.diagnostics(),MODULE,"Checked fragment rejected: "+s.diagnostics());}
     record TransformKey(Revision revision,List<SourceEdit> edits) {}
     static final ThreadLocal<Map<TransformKey,SourceSnapshot>> TRANSFORMS=ThreadLocal.withInitial(LinkedHashMap::new);
     static SourceSnapshot transform(SourceSnapshot s,List<SourceEdit> edits){
         var key=new TransformKey(s.revision(),List.copyOf(edits));var cache=TRANSFORMS.get();var previous=cache.get(key);if(previous!=null)return previous;
-        var result=SourceTransform.apply(s,edits);if(!result.accepted())throw new IllegalArgumentException("Checked fragment transformation rejected: "+result.diagnostics());
+        var result=SourceTransform.apply(s,edits);if(!result.accepted())evidence(result.diagnostics(),MODULE,"Checked fragment transformation rejected: "+result.diagnostics());
         if(cache.size()>=24)cache.remove(cache.keySet().iterator().next());cache.put(key,result.snapshot());return result.snapshot();
     }
     static String appState(Map<String,String> types){var out=new StringBuilder("class AppState {\n");types.forEach((n,t)->out.append(n).append(": ").append(t).append(";\n"));return out.append("}\n").toString();}
@@ -102,7 +134,7 @@ public final class FragmentSyntax {
             for(var field:c.fields())if(aliases.containsKey(field.name())){
                 String representative=aliases.get(field.name());
                 var target=c.fields().stream().filter(f->f.name().equals(representative)).findFirst().orElseThrow();
-                if(!deal.types.Types.equals(source.binding(binding(source,field)).type(),source.binding(binding(source,target)).type()))throw new IllegalArgumentException("Converging readers have different checked types");
+                if(!deal.types.Types.equals(source.binding(binding(source,field)).type(),source.binding(binding(source,target)).type()))throw new Diagnostic("Converging readers have different checked types");
                 spellings.put(binding(source,field),representative);
             }
         String printed=SourcePrinter.print(source,ref(source,source.modules().get(MODULE).ast()),new PrintContext(spellings,Map.of())).source();
@@ -124,7 +156,7 @@ public final class FragmentSyntax {
                 // Only unchanged copy-through can collapse. Never discard an authored assignment.
                 String receiver=null;
                 for(var p:group){
-                    if(!(p.value() instanceof MemberAccessExpr m)||!m.field().equals(p.name())||!(m.object() instanceof IdentifierExpr id)||receiver!=null&&!receiver.equals(id.name()))throw new IllegalArgumentException("Converging readers cannot supply a field: "+p.name());
+                    if(!(p.value() instanceof MemberAccessExpr m)||!m.field().equals(p.name())||!(m.object() instanceof IdentifierExpr id)||receiver!=null&&!receiver.equals(id.name()))throw new Diagnostic("Converging readers cannot supply a field: "+p.name());
                     receiver=((IdentifierExpr)((MemberAccessExpr)p.value()).object()).name();
                 }
                 for(var p:group.subList(1,group.size())){

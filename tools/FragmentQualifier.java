@@ -32,7 +32,7 @@ public final class FragmentQualifier {
             // to checked AppState literals, after the local binding-preserving projection.
             for(var e:source.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls().entrySet())if(e.getKey() instanceof ObjectLiteralExpr literal&&e.getValue().name().equals("AppState")){
                 var owner=source.modules().get(FragmentSyntax.MODULE).ast().statements().stream().map(FragmentSyntax::unwrap).filter(n->n instanceof FunctionDeclaration f&&contains(f.span(),literal.span())).map(n->(FunctionDeclaration)n).findFirst().orElseThrow();
-                String parameter=owner.params().stream().filter(p->p.type() instanceof NamedType t&&t.name().equals("AppState")).map(Parameter::name).findFirst().orElseThrow(()->new IllegalArgumentException("AppState construction outside owner reducer requires full initialization"));
+                String parameter=owner.params().stream().filter(p->p.type() instanceof NamedType t&&t.name().equals("AppState")).map(Parameter::name).findFirst().orElseThrow(()->new FragmentSyntax.Diagnostic("AppState construction outside owner reducer requires full initialization"));
                 var supplied=new HashSet<String>();literal.properties().forEach(p->supplied.add(p.name()));
                 var extra=new ArrayList<String>();for(String field:preserved)if(supplied.add(field))extra.add(quote(field)+": "+parameter+'.'+field);
                 if(!extra.isEmpty()){
@@ -106,17 +106,17 @@ public final class FragmentQualifier {
         var literals=constructions(source);
         for(int index=0;index<literals.size();index++){
             var literal=literals.get(index);var declaration=constructions.get(literal);
-            var owner=functions.stream().filter(f->contains(f.body().span(),literal.span())).min(Comparator.comparingInt(f->f.span().endScalarOffset()-f.span().startScalarOffset())).orElseThrow(()->new IllegalArgumentException("AppState construction requires owner context"));
+            var owner=functions.stream().filter(f->contains(f.body().span(),literal.span())).min(Comparator.comparingInt(f->f.span().endScalarOffset()-f.span().startScalarOffset())).orElseThrow(()->new FragmentSyntax.Diagnostic("AppState construction requires owner context"));
             var parameter=owner.params().stream().filter(p->p.type() instanceof NamedType n&&n.name().equals("AppState")).findFirst();
             var supplied=new HashSet<String>();var values=new ArrayList<String>();
             for(var p:literal.properties()){
-                if(p.key()!=null)throw new IllegalArgumentException("Computed AppState field is not an issued owner field");
+                if(p.key()!=null)throw new FragmentSyntax.Diagnostic("Computed AppState field is not an issued owner field");
                 supplied.add(p.name());
                 boolean unchanged=p.value() instanceof MemberAccessExpr m&&m.field().equals(p.name())&&m.object() instanceof IdentifierExpr id&&parameter.isPresent()&&id.name().equals(parameter.get().name());
                 if(!writable.contains(p.name())&&!unchanged)unissued.add(p.name());
             }
             for(var field:declaration.fields())if(!supplied.contains(field.name())){
-                if(parameter.isEmpty())throw new IllegalArgumentException("AppState construction outside owner reducer requires full initialization");
+                if(parameter.isEmpty())throw new FragmentSyntax.Diagnostic("AppState construction outside owner reducer requires full initialization");
                 String value=parameter.get().name()+"."+field.name();
                 if(dependencies&&!observed.getOrDefault(index,Set.of()).contains(field.name())){
                     // A throwing helper makes every later authored read unreachable. A checked
@@ -192,7 +192,7 @@ public final class FragmentQualifier {
     }
     private String stateField(String field) {
         String resolved=fields.get(field);
-        if(resolved==null)throw new IllegalArgumentException("Unissued AppState field: "+field);
+        if(resolved==null)throw new FragmentSyntax.Diagnostic("Unissued AppState field: "+field);
         return resolved;
     }
     private String uiPath(UiModel.PathExpr expression, Map<String,UiModel.TypeRef> scope) {

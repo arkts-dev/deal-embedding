@@ -69,9 +69,14 @@ internal class ExperienceGenerator(private val context: Context, private val con
                             JSONObject().put("content",response.content).put("finish",response.finish).put("refusal",response.refusal)
                         }
                         "embedding/fragment-syntax"->{
+                            // The mechanism evidences who a failure is attributable to. Only a diagnostic it
+                            // reports about the supplied fragment source is source repair feedback; a fault of
+                            // the mechanism, the compiler context it was given or the transport keeps its own
+                            // classification and never reaches the writer as a diagnostic to repair.
                             try{syntax.invoke(function,args.getString(0))}
+                            catch(error:FragmentSyntax.Diagnostic){reject(request,"FRAGMENT_SYNTAX",error.message ?: "Invalid fragment syntax");continue}
                             catch(error:deal.ui.UiDiagnostic){reject(request,"FRAGMENT_SYNTAX",error.message ?: "Invalid fragment view syntax");continue}
-                            catch(error:IllegalArgumentException){reject(request,"FRAGMENT_SYNTAX",error.message ?: "Invalid fragment syntax");continue}
+                            catch(error:RuntimeException){reject(request,"FRAGMENT_FAULT",error.message ?: error.javaClass.simpleName);continue}
                         }
                         "embedding/lookup"->{
                             // One mechanism call carries an issued batch; the host performs the concurrent

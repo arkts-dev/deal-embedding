@@ -45,12 +45,17 @@ async function step(name){
     assert.equal(request.module,'embedding/fragment-syntax','unissued mechanism reached: '+request.module);
     let output;
     try { output={status:0,stdout:await transport.invoke(request.function,request.args[0])}; }
-    catch(error) { if(!error.syntaxDiagnostic)throw error; output={status:1,stderr:String(error)}; }
+    catch(error) {
+     // Only a failure the mechanism evidences as a diagnostic about the supplied fragment is a
+     // capability rejection the compiled policy can catch; a mechanism or transport fault is this
+     // harness's own failure and is never dressed as source feedback.
+     if(!error.syntaxDiagnostic)throw error; output={status:1,stderr:String(error)};
+    }
     // A rejected fragment is a capability failure the compiled policy can catch, exactly as the
     // production generation bridge reports it; a toolchain fault is never reported as a rejection.
     if(output.error||output.status===null)throw Error('Fragment mechanism did not run: '+String(output.error||'no exit status'));
-    // The bridge reports every typed syntax diagnostic as FRAGMENT_SYNTAX; anything else is a fault.
-    if(output.status!==0&&!/IllegalArgumentException|UiDiagnostic/.test(String(output.stderr)))throw Error('Fragment mechanism failed: '+output.stderr);
+    // The mechanism evidenced which failures are its own, so a rejection that reaches here is that
+    // source diagnostic; nothing here reads the failure's text.
     context.reply=output.status===0?{id:request.id,ok:true,value:output.stdout}:{id:request.id,ok:false,error:{code:'FRAGMENT_SYNTAX',message:String(output.stderr).slice(0,4000)}};
    }
    vm.runInContext('dealCapabilities.deliver([reply])',context);

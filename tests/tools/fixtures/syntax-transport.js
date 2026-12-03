@@ -39,7 +39,11 @@ module.exports=function openTransport(classpath,className){
    if(reply&&reply.ok===true&&typeof reply.value==='string')settle.resolve(reply.value);
    else {
     const error=Error(reply&&typeof reply.error==='string'?reply.error:'Syntax transport reply without a value');
-    error.syntaxDiagnostic=!!(reply&&/^(IllegalArgumentException|UiDiagnostic):/.test(reply.error));
+    // The mechanism states who its failure is attributable to. Only a diagnostic it reports about the
+    // supplied fragment source is source repair evidence; a fault of the mechanism, its compiler context
+    // or this transport is not, and a reply that states neither is never read as repair evidence.
+    error.responsibility=reply&&reply.fault==='source'?'source':reply&&reply.fault==='framework'?'framework':undefined;
+    error.syntaxDiagnostic=error.responsibility==='source';
     settle.reject(error);
    }
   }

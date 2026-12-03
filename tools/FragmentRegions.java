@@ -27,7 +27,8 @@ public final class FragmentRegions {
     private static DiagnosticRange range(String file, int start, int end) {
         return new DiagnosticRange(file,1,1,1,1,start,end,end-start,RangeOrigin.SOURCE);
     }
-    /** Preserve the UI parser's existing identity/location at the early fragment boundary. */
+    /** Preserve the UI parser's existing identity/location at the early fragment boundary. The view this
+     * mechanism was given is the source the verdict is about, so its diagnostic stays source feedback. */
     static UiModel.ViewModule parseView(String source) {
         try { return UiParser.parseViews(Path.of("fragment.dealui"),source); }
         catch (deal.ui.UiDiagnostic error) {
@@ -36,40 +37,47 @@ public final class FragmentRegions {
             int from=source.lastIndexOf('\n',Math.max(0,start-1))+1;
             int to=source.indexOf('\n',end);
             if(to<0)to=source.length();
-            throw new IllegalArgumentException(error.file()+":"+error.line()+":"+error.column()+"-"+error.endLine()+":"+error.endColumn()+": "+error.code()+": "+error.getMessage()
+            throw new FragmentSyntax.Diagnostic(error.file()+":"+error.line()+":"+error.column()+"-"+error.endLine()+":"+error.endColumn()+": "+error.code()+": "+error.getMessage()
                     +"\nSOURCE "+error.file()+" UTF-16 ["+from+","+to+")\n"+source.substring(from,to),error);
         }
     }
+    /** A view node set is appended to an already accepted pair. A pair that is no longer in the issued
+     * root shape, a missing pack import or an insertion that no longer parses is a fact of this
+     * mechanism and its context, never a diagnostic about authored source. */
+    private static deal.ui.UiModel.ViewModule acceptedView(String source) {
+        try { return UiParser.parseViews(Path.of("experience.dealui"),source); }
+        catch (deal.ui.UiDiagnostic error) { throw new FragmentSyntax.Fault("Accepted view no longer parses: "+error.code()+": "+error.getMessage(),error); }
+    }
     /** Insert nodes in the parsed root view, preserving every original UTF-16 source unit. */
     public static String appendViewNodes(String source, String nodes) {
-        var module = UiParser.parseViews(Path.of("experience.dealui"),source);
+        var module = acceptedView(source);
         var roots = module.views().stream().filter(UiModel.View::root).toList();
-        if (roots.size()!=1) throw new IllegalArgumentException("Expected one root view");
+        if (roots.size()!=1) throw new FragmentSyntax.Fault("Expected one root view");
         var root=roots.getFirst();
-        if (root.nodes().size()!=1 || !(root.nodes().getFirst() instanceof UiModel.Call call)) throw new IllegalArgumentException("Expected one root view call");
+        if (root.nodes().size()!=1 || !(root.nodes().getFirst() instanceof UiModel.Call call)) throw new FragmentSyntax.Fault("Expected one root view call");
         // Composer may delegate its root to a fragment view. Add a sibling notice in a new
         // container rather than treating that valid call as an absent child block.
         if (call.childBlock()==null) {
             String alias=module.imports().stream().filter(i -> i.specifier().equals("./platform.dealui-pack"))
-                    .map(UiModel.Import::alias).findFirst().orElseThrow(() -> new IllegalArgumentException("Missing UI pack import"));
+                    .map(UiModel.Import::alias).findFirst().orElseThrow(() -> new FragmentSyntax.Fault("Missing UI pack import"));
             int start=offset(source,call.span().line(),call.span().column());
             int end=offset(source,call.span().endLine(),call.span().endColumn())+1;
             String result=source.substring(0,start)+alias+".Column() {\n"+source.substring(start,end)+"\n"+nodes+"}\n"+source.substring(end);
-            UiParser.parseViews(Path.of("experience.dealui"),result);
+            acceptedView(result);
             return result;
         }
         var span = call.childBlock();
         int offset=offset(source,span.endLine(),span.endColumn());
-        if (offset>=source.length() || source.charAt(offset)!='}') throw new IllegalArgumentException("Invalid root view terminator");
+        if (offset>=source.length() || source.charAt(offset)!='}') throw new FragmentSyntax.Fault("Invalid root view terminator");
         String result=source.substring(0,offset)+"\n"+nodes+source.substring(offset);
-        UiParser.parseViews(Path.of("experience.dealui"),result);
+        acceptedView(result);
         return result;
     }
     private static int offset(String source, int line, int column) {
         int offset=0;
         for(int current=1;current<line;current++) {
             int next=source.indexOf('\n',offset);
-            if(next<0)throw new IllegalArgumentException("Invalid view range");
+            if(next<0)throw new FragmentSyntax.Fault("Invalid view range");
             offset=next+1;
         }
         return offset+column-1;
@@ -143,14 +151,14 @@ public final class FragmentRegions {
                 } else if (node instanceof FunctionDeclaration f) {
                     callable.add(Map.of("name",f.name(),"exported",exported,"async",f.isAsync(),"result",FragmentSyntax.type(f.returnType()),"parameters",f.params().stream().map(p -> Map.of("name",p.name(),"type",FragmentSyntax.type(p.type()))).toList()));
                 } else if (node instanceof ImportDeclaration i) imports.add(Map.of("alias",i.alias(),"module",i.modulePath()));
-                else throw new IllegalArgumentException("Custom declaration region contains executable top-level syntax"+excerpt(region+".fragment.deal",source,statement.span().range()));
+                else throw new FragmentSyntax.Diagnostic("Custom declaration region contains executable top-level syntax"+excerpt(region+".fragment.deal",source,statement.span().range()));
             }
         }
         var lexed = new Lexer(fields,"fields.fragment.deal").tokenize();
         if (!lexed.diagnostics().isEmpty()) {
             StringBuilder invalid = new StringBuilder("Invalid field syntax: ").append(lexed.diagnostics());
             for (var diagnostic : lexed.diagnostics()) invalid.append(excerpt("fields.fragment.deal",fields,diagnostic.range()));
-            throw new IllegalArgumentException(invalid.toString());
+            throw new FragmentSyntax.Diagnostic(invalid.toString());
         }
         int depth = 0, start = 0;
         for (var token : lexed.tokens()) {
@@ -159,17 +167,17 @@ public final class FragmentRegions {
                 case RBRACE,RPAREN,RBRACKET -> depth--;
                 default -> {}
             }
-            if (depth < 0) throw new IllegalArgumentException("Unbalanced field syntax"+excerpt("fields.fragment.deal",fields,token.range("fields.fragment.deal")));
+            if (depth < 0) throw new FragmentSyntax.Diagnostic("Unbalanced field syntax"+excerpt("fields.fragment.deal",fields,token.range("fields.fragment.deal")));
             if (token.type() == TokenType.SEMICOLON && depth == 0) {
                 int fieldStart = start; int fieldEnd = token.endScalarOffset();
                 String field = slice(fields,fieldStart,fieldEnd); start = fieldEnd;
                 String fieldSource="let " + field;
                 var parsed = FragmentSyntax.parse(fieldSource,"fields.fragment.deal").statements();
-                if (parsed.size() != 1 || !(parsed.getFirst() instanceof VariableDeclaration v) || v.typeAnnotation().isEmpty() || v.initializer()==null) throw new IllegalArgumentException("Expected name: Type = expression field"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",fieldStart,fieldEnd)));
+                if (parsed.size() != 1 || !(parsed.getFirst() instanceof VariableDeclaration v) || v.typeAnnotation().isEmpty() || v.initializer()==null) throw new FragmentSyntax.Diagnostic("Expected name: Type = expression field"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",fieldStart,fieldEnd)));
                 state.add(Map.of("name",v.name(),"type",FragmentSyntax.type(v.typeAnnotation().get()),"initial",FragmentSyntax.expression(v.initializer(),fieldSource)));
             }
         }
-        if (depth != 0 || !slice(fields,start,fields.length()).isBlank()) throw new IllegalArgumentException("Unterminated field declaration"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",start,fields.length())));
+        if (depth != 0 || !slice(fields,start,fields.length()).isBlank()) throw new FragmentSyntax.Diagnostic("Unterminated field declaration"+excerpt("fields.fragment.deal",fields,range("fields.fragment.deal",start,fields.length())));
         UiModel.ViewModule parsedView = parseView(view);
         return Map.of("classes",declared,"imports",imports,"functions",callable,"fields",state,
             "viewImports",parsedView.imports().stream().map(i -> Map.of("alias",i.alias(),"module",i.specifier())).toList(),

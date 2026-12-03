@@ -265,7 +265,36 @@ public final class FragmentMechanismsTest {
         if(!output.equals(FragmentMechanisms.invoke("batch",batch)))throw new AssertionError("Batch/cache mismatch");
         if(!output.contains(quote(direct)) || !output.contains("FRAGMENT_SYNTAX") || !output.contains("\\\"reads\\\""))throw new AssertionError("Missing success/failure/continuation results: "+output);
         for(int i=0;i<2;i++)try { session.invoke("expression",invalid);throw new AssertionError("Invalid syntax admitted"); }catch(IllegalArgumentException expected) { }
-        try { session.invoke("batch","{\"requests\":["+request("batch","{}")+"]}");throw new AssertionError("Recursive batch admitted"); }catch(IllegalArgumentException expected) { }
+        try { session.invoke("batch","{\"requests\":["+request("batch","{}")+"]}");throw new AssertionError("Recursive batch admitted"); }catch(FragmentSyntax.Fault expected) { }
+        // Who a failure is attributable to is the compiler producer's own answer, never the exception
+        // class or its text. A request missing its required context is a fault of this mechanism, so it
+        // is not reported as a diagnostic about the fragment source.
+        try { FragmentMechanisms.invoke("describe","{}");throw new AssertionError("Missing context admitted"); }
+        catch(FragmentSyntax.Diagnostic failure) { throw new AssertionError("Missing context became source feedback: "+failure.getMessage()); }
+        catch(FragmentSyntax.Fault expected) { }
+        String unissuedSpelling="{\"declarations\":\"\",\"helpers\":"+quote("export function probe(): number { return 1; }")+",\"view\":"+quote("export view Main(): View { ui.Text(text: \"hi\") }")+",\"names\":{\"probe\":\"not a name\"},\"fields\":{},\"types\":{}}";
+        // A compiler verdict that falls on a module this mechanism did not receive from the caller is a
+        // fault of the declaration context it was given, not a diagnostic about the supplied source.
+        String brokenClosure=quote("export function value(): number { let x: number = ; }");
+        var hostBefore=FragmentSyntax.HOST.get();
+        try {
+            FragmentSyntax.HOST.set(Map.of("host/broken.d.deal", "export function value(): number { let x: number = ; }"));
+            try { FragmentMechanisms.invoke("qualify",unissuedSpelling);throw new AssertionError("Broken declaration context admitted"); }
+            catch(FragmentSyntax.Diagnostic failure) { throw new AssertionError("Compiler context became source feedback: "+failure.getMessage()); }
+            catch(FragmentSyntax.Fault expected) { }
+        } finally { FragmentSyntax.HOST.set(hostBefore); }
+        // An unlocated verdict the compiler places in no other module stays the supplied source's own
+        // verdict, so an authored spelling the printer refuses is still source feedback.
+        try { FragmentMechanisms.invoke("qualify",unissuedSpelling);throw new AssertionError("Unissued spelling admitted"); }
+        catch(FragmentSyntax.Diagnostic expected) { }
+        // A genuine authored defect is still this mechanism's source diagnostic.
+        try { FragmentMechanisms.invoke("describe","{\"classes\":\"\",\"fields\":\"\",\"functions\":"+quote("export function probe(): number { let x: number = ; }")+",\"view\":\"\"}");throw new AssertionError("Authored syntax defect admitted"); }
+        catch(FragmentSyntax.Diagnostic expected) { }
+        // One batch item's evidenced source diagnostic stays that item's verdict; a fault of the mechanism
+        // or its compiler context inside one item is the call's failure, never a per-item source verdict.
+        String faulted="{\"requests\":["+request("expression",valid)+","+request("describe","{}")+"]}";
+        try { FragmentMechanisms.invoke("batch",faulted);throw new AssertionError("Batch fault became a per-item verdict"); }
+        catch(FragmentSyntax.Fault expected) { }
         // The line transport a long-lived harness uses: one call per line, the same results as one
         // process per call, a failure answered on its own line and no result retained between calls.
         // It runs through the real process entries so what the harness consumes is what is tested.
@@ -280,26 +309,29 @@ public final class FragmentMechanismsTest {
         String appended=FragmentMechanisms.invoke("appendViewNodes","{\"source\":"+quote(view)+",\"nodes\":"+quote(nodes)+"}");
         Process transport=new ProcessBuilder("java","-cp",System.getProperty("java.class.path"),"FragmentMechanisms","serve").redirectError(ProcessBuilder.Redirect.INHERIT).start();
         try(java.io.Writer requests=new java.io.OutputStreamWriter(transport.getOutputStream(),java.nio.charset.StandardCharsets.UTF_8)) {
-            requests.write(request("expression",valid)+"\n"+request("expression",invalid)+"\n"+request("expression",valid)+"\n"+request("appendViewNodes","{\"source\":"+quote(view)+",\"nodes\":"+quote(nodes)+"}")+"\n"+request("expression",other)+"\n");
+            requests.write(request("expression",valid)+"\n"+request("expression",invalid)+"\n"+request("expression",valid)+"\n"+request("appendViewNodes","{\"source\":"+quote(view)+",\"nodes\":"+quote(nodes)+"}")+"\n"+request("expression",other)+"\n"+request("describe","{}")+"\n"+"{\"function\":\"qualify\",\"input\":"+quote(unissuedSpelling)+",\"modules\":{\"host/broken.d.deal\":"+brokenClosure+"},\"reset\":true}\n");
         }
         byte[] streamed=transport.getInputStream().readAllBytes();
         if(transport.waitFor()!=0)throw new AssertionError("Line transport exited "+transport.exitValue());
         String wire=new String(streamed,java.nio.charset.StandardCharsets.UTF_8);
         if(!wire.endsWith("\n"))throw new AssertionError("Line transport replied without its line terminator: "+wire);
         String[] answered=wire.split("\n",-1);
-        if(answered.length!=6 || !answered[5].isEmpty())throw new AssertionError("Line transport answered "+(answered.length-1)+" of 5 requests: "+wire);
+        if(answered.length!=8 || !answered[7].isEmpty())throw new AssertionError("Line transport answered "+(answered.length-1)+" of 7 requests: "+wire);
         if(!answered[0].equals("{\"ok\":true,\"value\":"+quote(first)+"}"))throw new AssertionError("Line transport changed the result: "+answered[0]);
-        if(!answered[1].startsWith("{\"ok\":false,\"error\":\"")||answered[1].contains("\"value\""))throw new AssertionError("Line transport admitted invalid syntax: "+answered[1]);
+        if(!answered[1].startsWith("{\"ok\":false,\"fault\":\"source\",\"error\":\"")||answered[1].contains("\"value\""))throw new AssertionError("Line transport admitted invalid syntax: "+answered[1]);
         if(!answered[2].equals(answered[0]))throw new AssertionError("Line transport did not repeat an unchanged result: "+answered[2]);
         // One reply must stay one line even when the result carries CR/LF of its own.
         if(!answered[3].equals("{\"ok\":true,\"value\":"+quote(appended)+"}"))throw new AssertionError("Line transport framed a multiline result wrongly: "+answered[3]);
         if(!answered[4].equals("{\"ok\":true,\"value\":"+quote(second)+"}"))throw new AssertionError("Line transport lost the last result: "+answered[4]);
+        // The two failures a mechanism owns report framework responsibility, so a harness reading this
+        // line can never turn them into source repair feedback.
+        for(int index:new int[]{5,6}) if(!answered[index].startsWith("{\"ok\":false,\"fault\":\"framework\",\"error\":\"")||answered[index].contains("\"value\""))throw new AssertionError("Line transport reported a mechanism fault as source: "+answered[index]);
         if(!appended.replace("\n"+nodes,"").equals(view) || !appended.contains(nodes+"} }\r\n// trailing"))throw new AssertionError("Root insertion changed original bytes: "+appended);
         String delegated="// 😀 preserved\r\nimport * as widgets from \"./platform.dealui-pack\";\r\nexport view Panel(): View { widgets.Column() {} }\r\n// @ui-root\r\nexport view Main(): View { Panel() }\r\n// after";
         String wrapped=FragmentRegions.appendViewNodes(delegated,"widgets.Text(text: \"Missing\")\n");
         if(!wrapped.contains("widgets.Column() {\nPanel()\nwidgets.Text(text: \"Missing\")\n}"))throw new AssertionError("Delegated root not wrapped: "+wrapped);
         if(!wrapped.startsWith(delegated.substring(0,delegated.indexOf("Panel() }"))) || !wrapped.endsWith(" }\r\n// after"))throw new AssertionError("Unrelated delegated source changed");
-        try {FragmentRegions.appendViewNodes("export view Main(): View {}",nodes);throw new AssertionError("Unrooted view accepted");}catch(IllegalArgumentException expected) { }
-        System.out.println("syntax transport: batch equals individual results, per-item failure ordering, binding-sensitive memo, both process entries and multiline line framing passed");
+        try {FragmentRegions.appendViewNodes("export view Main(): View {}",nodes);throw new AssertionError("Unrooted view accepted");}catch(FragmentSyntax.Fault expected) { }
+        System.out.println("syntax transport: batch equals individual results, per-item failure ordering, evidenced source/framework responsibility, binding-sensitive memo, both process entries and multiline line framing passed");
     }
 }

@@ -34,18 +34,24 @@ public final class FragmentMechanisms {
         return invoke(function,input,FragmentMechanisms::invoke);
     }
     private static Map<String,Object> request(String json) {
-        return object(decode(JvmJson.decode(json,"record",new deal.semantic.ir.SourceOrigin("syntax transport",deal.semantic.ir.SourceSpan.synthetic("syntax transport"),deal.semantic.ir.SourceOriginKind.SYNTHETIC,new deal.semantic.ir.AnchorId(0),null),"syntax transport",Map.of())));
+        try { return object(decode(JvmJson.decode(json,"record",new deal.semantic.ir.SourceOrigin("syntax transport",deal.semantic.ir.SourceSpan.synthetic("syntax transport"),deal.semantic.ir.SourceOriginKind.SYNTHETIC,new deal.semantic.ir.AnchorId(0),null),"syntax transport",Map.of()))); }
+        catch (FragmentSyntax.Fault error) { throw error; }
+        catch (RuntimeException error) { throw new FragmentSyntax.Fault("Invalid syntax transport request: "+(error.getMessage()==null?error.getClass().getSimpleName():error.getMessage()),error); }
     }
     private static String invoke(String function, String input, java.util.function.BiFunction<String,String,String> call) {
         Map<String,Object> value = request(input);
         if (function.equals("batch")) {
             List<Object> results = new ArrayList<>();
-            for (Object item : (List<?>)value.get("requests")) {
+            if (!(value.get("requests") instanceof List<?> requests)) throw new FragmentSyntax.Fault("Expected syntax batch requests");
+            for (Object item : requests) {
                 Map<String,Object> request = object(item);
                 String operation = text(request,"function");
-                if (!Set.of("describe","qualify","expression","analyzeFunctions","analyzeExpression","elaborateExpression").contains(operation)) throw new IllegalArgumentException("Unknown batched syntax mechanism");
+                if (!Set.of("describe","qualify","expression","analyzeFunctions","analyzeExpression","elaborateExpression").contains(operation)) throw new FragmentSyntax.Fault("Unknown batched syntax mechanism");
+                // One item's evidenced source diagnostic stays that item's own verdict. A fault of this
+                // mechanism, its context or the compiler is not a per-item verdict at all: the batch is
+                // one call and its failure is reported as that call's failure.
                 try { results.add(Map.of("value",call.apply(operation,text(request,"input")),"code","","message","")); }
-                catch (deal.ui.UiDiagnostic | IllegalArgumentException error) {
+                catch (FragmentSyntax.Diagnostic | deal.ui.UiDiagnostic error) {
                     results.add(Map.of("value","","code","FRAGMENT_SYNTAX","message",error.getMessage() == null ? "Invalid fragment syntax" : error.getMessage()));
                 }
             }
@@ -60,7 +66,7 @@ public final class FragmentMechanisms {
             case "analyzeExpression" -> FragmentAnalysis.expression(text(value,"source"),value.containsKey("types")?strings(value,"types"):Map.of(),value.containsKey("context")?text(value,"context"):"");
             case "describe" -> FragmentRegions.describe(text(value,"classes"),text(value,"fields"),text(value,"functions"),text(value,"view"));
             case "qualify" -> FragmentQualifier.qualify(text(value,"declarations"),text(value,"helpers"),text(value,"view"),strings(value,"names"),strings(value,"fields"),strings(value,"types"),value.containsKey("preserved") ? ((List<?>)value.get("preserved")).stream().map(item -> (String)item).toList() : List.of(),value.containsKey("writable") ? ((List<?>)value.get("writable")).stream().map(item -> (String)item).toList() : new ArrayList<>(strings(value,"fields").keySet()));
-            default -> throw new IllegalArgumentException("Unknown syntax mechanism");
+            default -> throw new FragmentSyntax.Fault("Unknown syntax mechanism");
         });
     }
     private static Object decode(Object value) {
@@ -70,17 +76,17 @@ public final class FragmentMechanisms {
         return value;
     }
     @SuppressWarnings("unchecked") private static Map<String,Object> object(Object value) {
-        if (!(value instanceof Map<?,?>)) throw new IllegalArgumentException("Expected syntax transport object"); return (Map<String,Object>)value;
+        if (!(value instanceof Map<?,?>)) throw new FragmentSyntax.Fault("Expected syntax transport object"); return (Map<String,Object>)value;
     }
-    private static String text(Map<String,Object> value,String key) { if (!(value.get(key) instanceof String text))throw new IllegalArgumentException("Expected syntax text: "+key);return text; }
-    private static Map<String,String> strings(Map<String,Object> value,String key) { Map<String,String> out = new LinkedHashMap<>(); object(value.get(key)).forEach((name,item)->{if(!(item instanceof String text))throw new IllegalArgumentException("Expected name binding");out.put(name,text);});return out; }
+    private static String text(Map<String,Object> value,String key) { if (!(value.get(key) instanceof String text))throw new FragmentSyntax.Fault("Expected syntax text: "+key);return text; }
+    private static Map<String,String> strings(Map<String,Object> value,String key) { Map<String,String> out = new LinkedHashMap<>(); object(value.get(key)).forEach((name,item)->{if(!(item instanceof String text))throw new FragmentSyntax.Fault("Expected name binding");out.put(name,text);});return out; }
     private static String encode(Object value) {
         if(value==null)return "null";
         if(value instanceof String text)return "\""+JvmJson.escapeString(text)+"\"";
         if(value instanceof Number || value instanceof Boolean)return value.toString();
         if(value instanceof Map<?,?> map)return map.entrySet().stream().map(e->encode(e.getKey())+":"+encode(e.getValue())).collect(java.util.stream.Collectors.joining(",","{","}"));
         if(value instanceof Collection<?> list)return list.stream().map(FragmentMechanisms::encode).collect(java.util.stream.Collectors.joining(",","[","]"));
-        throw new IllegalArgumentException("Unsupported syntax transport value");
+        throw new FragmentSyntax.Fault("Unsupported syntax transport value");
     }
     /** One bounded compiler-artifact lifetime per transport scope. A changed declaration closure or
      * explicit reset drops the previous Session; neither failures nor admission verdicts are retained. */
@@ -92,7 +98,9 @@ public final class FragmentMechanisms {
         }
     }
     /** Line-delimited mechanisms. The harness owns the scope and resets it at generation boundaries;
-     * EOF/process death releases it. Module contents, not module names alone, identify the closure. */
+     * EOF/process death releases it. Module contents, not module names alone, identify the closure. A
+     * failed call carries the responsibility its mechanism evidenced: only a diagnostic about the
+     * supplied fragment source is `source`, everything else is this transport's own fault. */
     private static void serve() throws java.io.IOException {
         java.io.BufferedReader lines = new java.io.BufferedReader(new java.io.InputStreamReader(System.in,java.nio.charset.StandardCharsets.UTF_8));
         java.io.PrintStream replies = new java.io.PrintStream(System.out,true,java.nio.charset.StandardCharsets.UTF_8);
@@ -103,7 +111,8 @@ public final class FragmentMechanisms {
                 Map<String,Object> value = request(line);
                 reply.put("ok",true); reply.put("value",scope.acquire(value.containsKey("modules")?strings(value,"modules"):Map.of(),Boolean.TRUE.equals(value.get("reset"))).invoke(text(value,"function"),text(value,"input")));
             } catch (RuntimeException error) {
-                reply.put("ok",false); reply.put("error",error.getClass().getSimpleName()+": "+(error.getMessage()==null ? "Invalid fragment syntax" : error.getMessage()));
+                boolean source = error instanceof FragmentSyntax.Diagnostic || error instanceof deal.ui.UiDiagnostic;
+                reply.put("ok",false); reply.put("fault",source ? "source" : "framework"); reply.put("error",error.getClass().getSimpleName()+": "+(error.getMessage()==null ? "Invalid fragment syntax" : error.getMessage()));
             }
             replies.print(encode(reply)+"\n"); replies.flush();
         }
