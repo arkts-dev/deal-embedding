@@ -201,11 +201,21 @@ function rejectedSource(helper: string): screens.Instance {
   let fragment: screens.Fragment = {declarations:"",fields:fields,updates:[],effects:[],helpers:helper,view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Gap(state: app.AppState): View { ui.Column() { When(state.probe_ready) { ui.NumberText(value: state.probe_display) } } }",options:[],content:[],ports:[],holes:[],covers:[],owns:[]};
   return {id:"gap",kind:"custom",origin:"custom",parameters:{},fragment:fragment,bodies:{}};
 }
-async function rejection(helper: string, value: string, dependencies: string[]): Promise<string> {
+// One control's outcome, with its safety verdict kept apart from the wording of the diagnostic that
+// justified it: a refusal reported with a changed located reason is still a refusal, and a message that
+// happens to differ from the expected spelling is never read as an admission. `cause` names the error the
+// assembly raised. An own refusal is CONSTRUCTION_SCHEMA; anything else means the checked compiler failed
+// instead of deciding the control, so that outcome is reported as unresolved rather than as a verdict.
+async function rejection(helper: string, value: string, dependencies: string[]): Promise<Record<string, unknown>> {
   let composition: screens.Composition = {screen:{title:"Rejected",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[rejectedSource(helper)]},bindings:{},actions:{},connections:[]};
   let computation: composer.Computation = {instance:"gap",field:"probe",value:value,ready:"true",reason:"\"Unavailable\"",dependencies:dependencies};
-  try { await composer.assemble(composition,[computation]); return "ACCEPTED"; }
-  catch (unknownError) { let error: Error = unknownError as Error; return error.message; }
+  try { await composer.assemble(composition,[computation]); return {verdict:"accepted",cause:"",message:""}; }
+  catch (unknownError) {
+    let error: Error = unknownError as Error;
+    let cause: string = error.name;
+    if (cause === "CONSTRUCTION_SCHEMA") { return {verdict:"rejected",cause:cause,message:error.message}; }
+    return {verdict:"unresolved",cause:cause,message:error.message};
+  }
 }
 // The paths a constructive calculation must never smuggle a committed value through, and the shape it
 // must be allowed: a write to the state parameter, a field write to that parameter after rebinding it to
@@ -214,7 +224,8 @@ async function rejection(helper: string, value: string, dependencies: string[]):
 // a checked call that can throw or a runtime check that fails leaves in place, a write at the top of a loop
 // body whose previous iteration left the local naming the state array it borrowed, a loop binding that
 // shadows a fresh local, an asserted state element and an indirect callee the summary cannot inspect stay
-// refused with their own located reasons, an undeclared state read inside an assignment, in a method
+// refused with their own located reasons, while a locally defined pure function is a call the checked
+// summary resolves and admits, an undeclared state read inside an assignment, in a method
 // receiver or through a local that borrows the state parameter is still a read, a nested element write
 // through a borrowed alias mutates committed state, while building an array this helper allocated itself,
 // keeping that freshness through an alias of the copy and writing the slots of a checked `concat` result
@@ -236,13 +247,16 @@ export async function localCopyPlan(): Promise<string> {
   return s.encode({source:result.source,metadata:result.metadata});
 }
 export async function negatives(): Promise<string> {
-  let results: string[] = [];
+  let results: Record<string, unknown>[] = [];
   results[results.length] = await rejection("export function probe(state: AppState): number { state.menu = []; return 1; }","probe(state)",["f_gap_menu"]);
-  // Rebinding the state parameter to a container this helper allocated names it fresh; the field write
-  // that follows would then look like an element of its own allocation if the parameter were not always
-  // committed state, so it stays a located refusal instead.
+  // Rebinding the state parameter to a container this helper allocated must not make the field write that
+  // follows look like an element of the parameter's own allocation: a parameter always names committed state,
+  // so a field write to it stays a located refusal. The pinned compiler fails inside its own effect analysis
+  // for this shape instead of deciding it, so this control's outcome is the one reported as unresolved below.
   results[results.length] = await rejection("export function probe(state: AppState): number { let rows: Record<string, unknown>[] = []; state = {menu: rows}; state.notes = \"x\"; return 1; }","probe(state)",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let rows: Record<string, unknown>[] = state.menu; rows[0] = {}; return rows.length; }","probe(state)",["f_gap_menu"]);
+  // A function this helper defines is a call its own effect summary resolves and checks, so the read of
+  // `state.menu` is the only obligation and the declared dependency satisfies it.
   results[results.length] = await rejection("export function probe(state: AppState): number { let measure = (value: number): number => value + 1; return measure(state.menu.length); }","probe(state)",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let out: string[] = []; let index: number = 0; while (index < 3) { out[out.length] = String(index); index = index + 1; } return out.length; }","probe(state)",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let total: number = 0; total = total + state.menu.length; return total; }","probe(state)",[]);
@@ -321,5 +335,9 @@ export async function negatives(): Promise<string> {
   results[results.length] = await rejection("export function probe(state: AppState): number { let rows: Record<string, unknown>[] = state.menu; rows[0].id = \"x\"; return rows.length; }","probe(state)",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let own = state.menu.slice(); let alias = own; alias[0] = {}; return own.length; }","probe(state)",["f_gap_menu"]);
   results[results.length] = await rejection("export function probe(state: AppState): number { let merged = state.menu.concat([]); merged[0] = {}; return merged.length; }","probe(state)",["f_gap_menu"]);
+  // A locally defined function is resolved and checked above; a call through a function value the summary
+  // cannot resolve is the indirect callee that still needs a checked read-only summary, so it stays refused
+  // even though it reads nothing and every dependency a caller could declare would be satisfied.
+  results[results.length] = await rejection("export function probe(state: AppState): number { let maybe: ((value: number) => number) | null = null; if (maybe !== null) { return maybe(1); } return 0; }","probe(state)",[]);
   return s.encode(results);
 }

@@ -39,11 +39,11 @@ module.exports=function openTransport(classpath,className){
    if(reply&&reply.ok===true&&typeof reply.value==='string')settle.resolve(reply.value);
    else {
     const error=Error(reply&&typeof reply.error==='string'?reply.error:'Syntax transport reply without a value');
-    // The mechanism states who its failure is attributable to. Only a diagnostic it reports about the
-    // supplied fragment source is source repair evidence; a fault of the mechanism, its compiler context
-    // or this transport is not, and a reply that states neither is never read as repair evidence.
+    // Only an explicit source diagnostic is repair evidence; framework faults are not source failures.
     error.responsibility=reply&&reply.fault==='source'?'source':reply&&reply.fault==='framework'?'framework':undefined;
     error.syntaxDiagnostic=error.responsibility==='source';
+    // Malformed/unclassified replies are transport failures, never typed mechanism decisions.
+    error.mechanismReply=error.responsibility!==undefined;
     settle.reject(error);
    }
   }
