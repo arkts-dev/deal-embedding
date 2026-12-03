@@ -491,17 +491,12 @@ export async function run(input: Input): Promise<Result> {
     previous = response.content;
     if (thinking) { thinkingUsed = true; }
     if (response.refusal !== "") { diagnostics = "Custom writer refused: "+response.refusal; break; }
-    if (response.content.trim() === "") {
-      diagnostics = "Custom writer returned empty text (finish="+response.finish+")";
-      if (response.finish === "length") {
-        // A charged reasoning-only truncation is an unusable writing attempt,
-        // not an operational retry. Escalate only through the existing bounded
-        // final thinking write; never reset stable operation accounting.
-        if (draft === null && raw === null) { wholes = 3; } else { edits = edits+1; }
-        continue;
-      }
-      break;
-    }
+    // An absent response ends the ordinary loop whatever stop reason the provider reports: an empty body
+    // carries no writing attempt an edit or a fresh whole draft could continue from, so a length stop on
+    // an empty body is the same absent response as an ordinary stop and takes no further ask
+    // (docs/spec-v0.8.md:523). Truncation is a stated length/unknown stop with no view terminator in a
+    // nonempty body, which the recovery below reads; an empty body states nothing to recover.
+    if (response.content.trim() === "") { diagnostics = "Custom writer returned empty text (finish="+response.finish+")"; break; }
     let regions: fragments.Parsed = fragments.parse(response.content);
     let missingViewEnd: boolean = response.content.includes("<view>") && !response.content.includes("</view>");
     if (!edit && (response.finish === "length" || response.finish === "unknown" && missingViewEnd) && !regions.accepted) {
