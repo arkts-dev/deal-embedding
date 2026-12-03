@@ -25,6 +25,8 @@ public final class CompileComposer {
         var result=UiSourceGenerator.generate(ui,uiSource,app,appSource,Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack))),framework,Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal"))));
         Files.writeString(app,UiSourceGenerator.compilerSource(appSource)+result.augmentation());Files.writeString(ui,uiSource);
         Files.writeString(src.resolve("experience_entry.deal"),result.source());
+        Files.createDirectories(src.resolve("embedding"));
+        Files.copy(packaged(root,"distribution/embedding/policy.deal"),src.resolve("embedding/policy.deal"),StandardCopyOption.REPLACE_EXISTING);
         Files.copy(root.resolve("api/graphics.d.deal"),src.getParent().resolve("graphics.d.deal"),StandardCopyOption.REPLACE_EXISTING);
         // The host-timezone day mechanism compiles exactly as the packaged compiler compiles it.
         Files.copy(root.resolve("api/day.d.deal"),src.getParent().resolve("day.d.deal"),StandardCopyOption.REPLACE_EXISTING);

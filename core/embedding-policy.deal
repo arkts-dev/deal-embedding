@@ -1,0 +1,46 @@
+// Pure execution decisions shared by the operation model and compiled experiences. Callers adapt
+// their issued layout and supply live facts; this module owns no host access or mutable Session state.
+export function canAdmit(status: string, ready: boolean, unexpired: boolean): boolean {
+  return status !== "pending" && ready && unexpired;
+}
+export function current(status: string, actualSequence: number, actualPhase: string, actualRevision: number, sequence: number, phase: string, revision: number, ready: boolean, unexpired: boolean): boolean {
+  return status === "pending" && actualSequence === sequence && actualPhase === phase && actualRevision === revision && ready && unexpired;
+}
+export function deadlineReached(expiresAt: number, at: number): boolean {
+  return !Number.isFinite(at) || at >= expiresAt;
+}
+export function expired(wasExpired: boolean, recordedPeriod: number, expiresAt: number, at: number, period: number): boolean {
+  let decided: boolean = Number.isFinite(period) && Math.floor(period) === period && period >= 0;
+  return wasExpired || (recordedPeriod >= 0 && (!decided || recordedPeriod !== period)) || (expiresAt !== 0 && deadlineReached(expiresAt,at));
+}
+export function validPeriod(period: number): boolean {
+  return Number.isFinite(period) && Math.floor(period) === period && period >= -1;
+}
+export function validAdmission(sequence: number, phase: string, expiresAt: number, admittedAt: number, period: number): boolean {
+  return Number.isFinite(sequence) && sequence >= 1 && phase !== "" && Number.isFinite(admittedAt) && admittedAt >= 1 && (expiresAt === 0 || (Number.isFinite(expiresAt) && expiresAt >= 0)) && validPeriod(period);
+}
+// Argument identity is structural JSON equality, not codec spelling or record key order.
+function sameSnapshotValue(left: unknown, right: unknown): boolean {
+  if (left === null || right === null) { return left === right; }
+  if (typeof left === "number" && typeof right === "number") { return (left as number) === (right as number); }
+  if (typeof left === "string" || typeof left === "boolean") { return left === right; }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    let lefts: readonly unknown[] = left as readonly unknown[]; let rights: readonly unknown[] = right as readonly unknown[];
+    if (lefts.length !== rights.length) { return false; }
+    let index: number = 0;
+    while (index < lefts.length) { if (!sameSnapshotValue(lefts[index],rights[index])) { return false; } index = index+1; }
+    return true;
+  }
+  if (typeof left === "object" && typeof right === "object" && !Array.isArray(left) && !Array.isArray(right)) {
+    let a: Record<string, unknown> = left as Record<string, unknown>; let b: Record<string, unknown> = right as Record<string, unknown>;
+    let keys: string[] = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) { return false; }
+    for (let key of keys) { if (!Object.hasOwn(b,key)) { return false; } if (!sameSnapshotValue(a[key],b[key])) { return false; } }
+    return true;
+  }
+  return false;
+}
+export function sameSnapshot(left: string, right: string): boolean {
+  if (left === right) { return true; }
+  try { return sameSnapshotValue(JSON.parse(left),JSON.parse(right)); } catch (unknownError) { return false; }
+}

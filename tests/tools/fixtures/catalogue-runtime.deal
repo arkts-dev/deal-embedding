@@ -308,16 +308,17 @@ export async function aliasedBinding(): Promise<number> {
 }
 // The descriptor panel: the Bind stage issues two descriptors, one with a seeded draft its binding reads
 // and one without an input, and the panel renders and dispatches exactly those issued identities.
-export async function descriptor(): Promise<string> {
-  // The frozen contract's text domain is the descriptor draft's declared wire domain: a narrower one would
-  // refuse the issued draft instead of binding it.
+export function descriptorContracts(): string {
   let text: embedding.WireType = {kind:"string",fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0};
-  let issued: bindings.Registry = bindings.create([
-    contract("host/notes",[
-      {name:"send",description:"Send the drafted note",parameters:[{name:"text",type:text}],result:text},
-      {name:"ping",description:"Read the desk status",parameters:[],result:wireType("number")}
-    ])
-  ]);
+  return s.encode([contract("host/notes",[
+    {name:"send",description:"Send the drafted note",parameters:[{name:"text",type:text}],result:text},
+    {name:"ping",description:"Read the desk status",parameters:[],result:wireType("number")}
+  ])]);
+}
+export async function descriptor(): Promise<string> {
+  // Checking and issuance consume the same frozen contracts, including the draft's text domain.
+  let contracts: embedding.CapabilityContract[] = JSON.parse(descriptorContracts());
+  let issued: bindings.Registry = bindings.create(contracts);
   let noteArguments: Record<string, unknown> = {}; noteArguments.text = "note_draft";
   let noteOperation: Record<string, unknown> = {module:"host/notes",function:"send",arguments:noteArguments};
   let pingArguments: Record<string, unknown> = {};

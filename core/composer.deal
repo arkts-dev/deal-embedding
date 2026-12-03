@@ -207,7 +207,7 @@ async function expression(value: string, expected: string, context: string, name
 // The permitted module surface of generated source. Assembly admits it before emitting anything;
 // checking admission re-derives the same decision from the compiled manifest.
 function permitted(registry: bindings.Registry, module: string): boolean {
-  if (s.contains(["embedding/graphics","embedding/day","embedding/probe","embedding/session","./experience","./platform.dealui-pack","host/storage"],module)) { return true; }
+  if (s.contains(["embedding/graphics","embedding/day","embedding/probe","embedding/session","embedding/policy","./experience","./platform.dealui-pack","host/storage"],module)) { return true; }
   for (let contract of registry.contracts) { if (contract.module === module) { return true; } }
   return false;
 }
@@ -1087,6 +1087,7 @@ export async function assembleWith(composition: screens.Composition, computation
     for (let declaredField of instance.fragment.fields) { if (declaredField.initial.includes("embeddingDay.")) { dayUsed = true; } }
   }
   if (dayUsed) { addImport(imports,"embedding/day","embeddingDay"); }
+  addImport(imports,"embedding/policy","executionPolicy");
   // A queued trigger route records the host's window for the target its invocation calls, so a composition
   // that issues one reads the live Session facts the host installs beside the mounted Session; a
   // composition with no such route keeps the minimal checked import surface. A start admission reads the
@@ -1346,12 +1347,12 @@ export async function assembleWith(composition: screens.Composition, computation
   // through its own JSON codec, so the same snapshot can arrive in another key order or another number
   // spelling (1E+21 against 1e+21). Generated source compares the parsed values exactly as compiled policy
   // does, never the JSON text, so a validated snapshot is not refused by its spelling.
-  let snapshotSource: string = "export function sameSnapshotValue(left: unknown, right: unknown): boolean { if (left === null || right === null) { return left === right; } if (typeof left === \"number\" && typeof right === \"number\") { return (left as number) === (right as number); } if (typeof left === \"string\" || typeof left === \"boolean\") { return left === right; } if (Array.isArray(left) && Array.isArray(right)) { let lefts: readonly unknown[] = left as readonly unknown[]; let rights: readonly unknown[] = right as readonly unknown[]; if (lefts.length !== rights.length) { return false; } let index: number = 0; while (index < lefts.length) { if (!sameSnapshotValue(lefts[index],rights[index])) { return false; } index = index+1; } return true; } if (typeof left === \"object\" && typeof right === \"object\" && !Array.isArray(left) && !Array.isArray(right)) { let a: Record<string, unknown> = left as Record<string, unknown>; let b: Record<string, unknown> = right as Record<string, unknown>; let keys: string[] = Object.keys(a); if (keys.length !== Object.keys(b).length) { return false; } for (let key of keys) { if (!Object.hasOwn(b,key)) { return false; } if (!sameSnapshotValue(a[key],b[key])) { return false; } } return true; } return false; }\nexport function sameSnapshot(left: string, right: string): boolean { if (left === right) { return true; } try { return sameSnapshotValue(JSON.parse(left),JSON.parse(right)); } catch (unknownError) { return false; } }\n";
+  let snapshotSource: string = "export function sameSnapshot(left: string, right: string): boolean { return executionPolicy.sameSnapshot(left,right); }\n";
   let hook: string = "export function invocationCurrent(state: AppState, operationId: string, sequence: number, phase: string, revision: number): boolean {\n";
   let operationIndex: number = 0;
   while (operationIndex < operations.length) {
     let operation: OperationRecord = operations[operationIndex]; let ready: string = conditions[operationIndex];
-    hook = hook+"  if (operationId === "+literals.quote(operation.id)+") { return state."+"status_"+operation.id+" === \"pending\" && state."+"sequence_"+operation.id+" === sequence && state."+"phase_"+operation.id+" === phase && state."+"revision_"+operation.id+" === revision && state."+operation.expired+" === false && "+ready+"; }\n";
+    hook = hook+"  if (operationId === "+literals.quote(operation.id)+") { return executionPolicy.current(state.status_"+operation.id+", state.sequence_"+operation.id+", state.phase_"+operation.id+", state.revision_"+operation.id+", sequence, phase, revision, "+ready+", !state."+operation.expired+"); }\n";
     operationIndex = operationIndex+1;
   }
   hook = hook+"  return false;\n}\n";
@@ -1369,10 +1370,9 @@ export async function assembleWith(composition: screens.Composition, computation
   if (deadlines.length === 0) { expirySource = expirySource+"  return state;\n}\n"; }
   else {
     let expiredChanges: Record<string, string> = {};
-    expirySource = expirySource+"  let decided: boolean = Number.isFinite(period) && Math.floor(period) === period && period >= 0;\n";
     for (let deadline of deadlines) {
       let name: string = deadline.expired;
-      expirySource = expirySource+"  let "+name+": boolean = state."+name+";\n  if (!"+name+" && ((state."+deadline.period+" >= 0 && (!decided || state."+deadline.period+" !== period)) || (state."+deadline.expires+" !== 0 && (!Number.isFinite(at) || at >= state."+deadline.expires+")))) { "+name+" = true; }\n";
+      expirySource = expirySource+"  let "+name+": boolean = executionPolicy.expired(state."+name+", state."+deadline.period+", state."+deadline.expires+", at, period);\n";
       expiredChanges[name] = name;
     }
     expirySource = expirySource+"  return recompute("+copyExpression(allFields,expiredChanges,"state")+");\n}\n";
@@ -1389,7 +1389,7 @@ export async function assembleWith(composition: screens.Composition, computation
   if (operations.length === 0) { recordExpiry = recordExpiry+"  return state;\n}\n"; }
   else {
     recordExpiry = recordExpiry+"  if (expiresAt !== 0 && (!Number.isFinite(expiresAt) || expiresAt < 0 || expiresAt < admittedAt)) { return state; }\n";
-    recordExpiry = recordExpiry+"  if (!Number.isFinite(period) || Math.floor(period) !== period || period < -1) { return state; }\n";
+    recordExpiry = recordExpiry+"  if (!executionPolicy.validPeriod(period)) { return state; }\n";
     for (let operation of operations) {
       let changes: Record<string, string> = {}; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false"; changes[operation.period] = "period";
       recordExpiry = recordExpiry+"  if (operationId === "+literals.quote(operation.id)+") { return recompute("+copyExpression(allFields,changes,"state")+"); }\n";
@@ -1409,9 +1409,7 @@ export async function assembleWith(composition: screens.Composition, computation
   let admitSource: string = "export function admitOperation(state: AppState, candidate: AppState, operationId: string, sequence: number, phase: string, expiresAt: number, admittedAt: number, period: number): AppState {\n";
   if (operations.length === 0) { admitSource = admitSource+"  return state;\n}\n"; }
   else {
-    admitSource = admitSource+"  if (!Number.isFinite(sequence) || sequence < 1 || phase === \"\" || !Number.isFinite(admittedAt) || admittedAt < 1) { return state; }\n";
-    admitSource = admitSource+"  if (expiresAt !== 0 && (!Number.isFinite(expiresAt) || expiresAt < 0)) { return state; }\n";
-    admitSource = admitSource+"  if (!Number.isFinite(period) || Math.floor(period) !== period || period < -1) { return state; }\n";
+    admitSource = admitSource+"  if (!executionPolicy.validAdmission(sequence,phase,expiresAt,admittedAt,period)) { return state; }\n";
     // The issued prerequisites are the admission's own decision, not only the send and reply checks: an
     // unready argument, an invalid draft or an expired evidence refuses the invocation before any record
     // is written, so a refused admission changes no business state (the owner's candidate included) and
@@ -1419,10 +1417,10 @@ export async function assembleWith(composition: screens.Composition, computation
     let admissionIndex: number = 0;
     for (let operation of operations) {
       let status: string = "status_"+operation.id;
-      admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && !("+conditions[admissionIndex]+")) { return state; }\n";
+      admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && !executionPolicy.canAdmit(state."+status+", "+conditions[admissionIndex]+", true)) { return state; }\n";
       admissionIndex = admissionIndex+1;
       let changes: Record<string, string> = {}; changes[status] = "\"pending\""; changes["sequence_"+operation.id] = "sequence"; changes["phase_"+operation.id] = "phase"; changes[operation.expires] = "expiresAt"; changes[operation.expired] = "false"; changes[operation.period] = "period";
-      admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+" && state."+status+" !== \"pending\") { return recompute("+copyExpression(allFields,changes,"candidate")+"); }\n";
+      admitSource = admitSource+"  if (operationId === "+literals.quote(operation.id)+") { return recompute("+copyExpression(allFields,changes,"candidate")+"); }\n";
     }
     admitSource = admitSource+"  return state;\n}\n";
   }

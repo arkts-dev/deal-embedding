@@ -60,8 +60,8 @@ public final class FragmentSyntax {
     }
     static Map<String,String> modules(){
         var out=new LinkedHashMap<>(HOST.get());
-        for(var e:Map.of("embedding/graphics","api/graphics.d.deal","embedding/day","api/day.d.deal","embedding/probe","api/probe.d.deal","embedding/session","core/host/session.d.deal","host/storage","dependencies/deal-ui/ui/host/storage.d.deal").entrySet()){
-            Path p=Path.of(e.getValue());if(Files.isRegularFile(p))try{out.putIfAbsent(e.getKey()+".d.deal",Files.readString(p));}catch(java.io.IOException error){throw new IllegalStateException(error);}
+        for(var e:Map.of("embedding/graphics","api/graphics.d.deal","embedding/day","api/day.d.deal","embedding/probe","api/probe.d.deal","embedding/session","core/host/session.d.deal","embedding/policy","core/embedding-policy.deal","host/storage","dependencies/deal-ui/ui/host/storage.d.deal").entrySet()){
+            Path p=Path.of(e.getValue());if(Files.isRegularFile(p))try{out.putIfAbsent(e.getKey()+(e.getKey().equals("embedding/policy")?".deal":".d.deal"),Files.readString(p));}catch(java.io.IOException error){throw new IllegalStateException(error);}
         }
         return out;
     }

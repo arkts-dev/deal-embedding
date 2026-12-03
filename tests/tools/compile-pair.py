@@ -47,7 +47,7 @@ def compile_pair(root, stage, classpath, target, fresh, seconds):
               *[Path(part) for part in classpath.split(os.pathsep)],
               ui / 'ui', root / 'ui/platform.dealui-pack',
               *[root / 'api' / name for name in ('graphics.d.deal', 'day.d.deal', 'probe.d.deal')],
-              packaged / 'generation/session.d.deal',
+              packaged / 'generation/session.d.deal', packaged / 'distribution/embedding/policy.deal',
               packaged / 'embedding/prop-constraints.json', packaged / 'embedding/card-profile.json',
               Path(shutil.which('java')).resolve().parents[1] / 'release']
     output = directory.parent / 'composed-executable'

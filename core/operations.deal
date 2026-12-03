@@ -1,4 +1,5 @@
 import * as s from "./construction-schema";
+import * as executionPolicy from "./embedding-policy";
 
 // Authoritative operation fields. Admission markers are transition-local, never authority.
 export class Operation {
@@ -23,12 +24,12 @@ export function idle(id: string, owner: string): Operation {
   return {id:s.identifier(id),owner:s.identifier(owner),status:"idle",sequence:0,phase:"",revision:0,lifetime:"",epoch:0,accepted:false,continuation:false,message:"",outcome:"none",arguments:{},calls:[]};
 }
 export function current(operation: Operation, envelope: Envelope, prerequisites: Prerequisites): boolean {
-  return operation.id === envelope.operationId && operation.status === "pending" && operation.sequence === envelope.sequence && operation.phase === envelope.phase && operation.revision === envelope.revision && operation.revision === prerequisites.revision && operation.lifetime === envelope.lifetime && operation.lifetime === prerequisites.lifetime && operation.epoch === envelope.epoch && operation.epoch === prerequisites.epoch && prerequisites.ready && prerequisites.unexpired;
+  return operation.id === envelope.operationId && executionPolicy.current(operation.status,operation.sequence,operation.phase,operation.revision,envelope.sequence,envelope.phase,envelope.revision,prerequisites.ready,prerequisites.unexpired) && operation.revision === prerequisites.revision && operation.lifetime === envelope.lifetime && operation.lifetime === prerequisites.lifetime && operation.epoch === envelope.epoch && operation.epoch === prerequisites.epoch;
 }
 export function begin(operation: Operation, phase: string, prerequisites: Prerequisites, args: Record<string, unknown>, callIds: readonly string[], admittedAt: number, expiresAt: number | null): Operation {
   let next: Operation = copy(operation);
   // Reject before changing sequence, phase, correlation or invocation eligibility.
-  if (operation.status === "pending" || !prerequisites.ready || !prerequisites.unexpired) { return next; }
+  if (!executionPolicy.canAdmit(operation.status,prerequisites.ready,prerequisites.unexpired)) { return next; }
   s.nonblank(phase); s.nonblank(prerequisites.lifetime); s.integral(prerequisites.revision); s.integral(prerequisites.epoch); s.finite(admittedAt);
   if (prerequisites.revision < 0 || prerequisites.epoch < 0 || operation.sequence >= 9007199254740991) { s.reject("Operation correlation domain exhausted"); }
   if (expiresAt !== null && (s.finite(expiresAt) < admittedAt)) { s.reject("Operation expiry before admission"); }

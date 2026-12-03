@@ -38,6 +38,9 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             // The entry must not share a name with the application module: the entry imports the
             // app module, so writing both to one path makes the view resolve the entry's exports.
             val entry = File(sources, ENTRY_NAME + ".deal").apply { writeText(generated.source()) }
+            // Trusted compiled policy is a real source module, not an external/native exemption.
+            File(sources,"embedding").mkdirs()
+            File(sources,"embedding/policy.deal").writeText(context.assets.open("distribution/embedding/policy.deal").bufferedReader().use { it.readText() })
             val externals = JSONObject()
             File(project,"graphics.d.deal").writeText(context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() })
             externals.put("embedding/graphics",JSONObject().put("declaration","graphics.d.deal"))

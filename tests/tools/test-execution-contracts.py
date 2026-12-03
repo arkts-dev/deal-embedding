@@ -5,8 +5,10 @@ import os
 import pathlib
 import shutil
 import subprocess
+from host_check import prepare
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+lock = prepare(ROOT)
 EMBEDDING = ROOT
 DEAL = pathlib.Path(os.environ.get('DEAL_ROOT', ROOT / 'dependencies/deal')).resolve()
 DEAL_UI = pathlib.Path(os.environ.get('DEAL_UI_ROOT', ROOT / 'dependencies/deal-ui')).resolve()
@@ -15,7 +17,7 @@ shutil.rmtree(STAGE, ignore_errors=True)
 STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'operations', 'source-literals', 'execution']:
+for name in ['decoded', 'construction-schema', 'operations', 'source-literals', 'execution', 'embedding-policy']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/execution-contracts.deal', source / 'checks.deal')
 shutil.copytree(DEAL_UI / 'ui', STAGE / 'ui', dirs_exist_ok=True)

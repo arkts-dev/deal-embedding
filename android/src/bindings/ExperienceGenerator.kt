@@ -27,8 +27,8 @@ internal class ExperienceGenerator(private val context: Context, private val con
         val revision=catalogRevision(config)
         val checked=CandidateChecks(context,config,engine,log)
         val syntaxModules=linkedMapOf<String,String>()
-        for ((module,asset) in mapOf("embedding/graphics" to "protocol/graphics.d.deal", "embedding/day" to "protocol/day.d.deal", "embedding/probe" to "protocol/probe.d.deal", "embedding/session" to "generation/session.d.deal", "host/storage" to "distribution/ui/host/storage.d.deal")) {
-            syntaxModules["$module.d.deal"]=context.assets.open(asset).bufferedReader().use { it.readText() }
+        for ((module,asset) in mapOf("embedding/graphics" to "protocol/graphics.d.deal", "embedding/day" to "protocol/day.d.deal", "embedding/probe" to "protocol/probe.d.deal", "embedding/session" to "generation/session.d.deal", "embedding/policy" to "distribution/embedding/policy.deal", "host/storage" to "distribution/ui/host/storage.d.deal")) {
+            syntaxModules[module + (if (module == "embedding/policy") ".deal" else ".d.deal")]=context.assets.open(asset).bufferedReader().use { it.readText() }
         }
         for (contract in config.contracts) syntaxModules["${contract.module}.d.deal"]=dev.deal.embedding.capabilities.CapabilityBindings.declaration(contract)
         val syntax=FragmentMechanisms.Session(syntaxModules)

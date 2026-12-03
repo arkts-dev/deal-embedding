@@ -20,7 +20,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'operations', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
+for name in ['decoded', 'construction-schema', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/construction-contracts.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)

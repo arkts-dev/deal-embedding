@@ -2,6 +2,7 @@ import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as operations from "./operations";
 import * as literals from "./source-literals";
+import * as executionPolicy from "./embedding-policy";
 
 // Runtime execution policy for one Session: the issued dependency set of every operation, the one
 // authoritative revision field that counts edits to that set, expiry trust, read and mutation
@@ -304,7 +305,7 @@ export function expiry(value: Executed, now: number, clockTrusted: boolean, paus
   let relative: boolean = value.expiryKind === "relative";
   let undecidable: boolean = !clockTrusted || retreated || !value.trusted || (relative && (paused || now < admittedAt));
   let expired: boolean = false;
-  if (value.expiryKind !== "none") { expired = undecidable || (at >= 0 && now >= at); }
+  if (value.expiryKind !== "none") { expired = undecidable || (at >= 0 && executionPolicy.deadlineReached(at,now)); }
   return {admittedAt:admittedAt,expiresAt:at,expired:expired,undecidable:undecidable && value.expiryKind !== "none",displayable:Object.hasOwn(value.operation,"result")};
 }
 
@@ -369,35 +370,8 @@ export function readAuthority(facts: Authority, module: string, fn: string): Dec
   return {admitted:true,kind:"read",code:"",reason:""};
 }
 
-// Structural equality of two JSON argument snapshots. The host records the validated snapshot through
-// its own JSON codec and the generated source publishes the string its own JSON.stringify produces, so the
-// same arguments can arrive in another key order or another number spelling (1e-7 against 1E-7). Comparing
-// the strings would make the determination refuse the very snapshot it validated, so the decision compares
-// the parsed values: numbers by value, arrays element-wise and records by the same key set.
-function sameSnapshotValue(left: unknown, right: unknown): boolean {
-  if (left === null || right === null) { return left === right; }
-  if (typeof left === "number" && typeof right === "number") { return (left as number) === (right as number); }
-  if (typeof left === "string" || typeof left === "boolean") { return left === right; }
-  if (Array.isArray(left) && Array.isArray(right)) {
-    let lefts: readonly unknown[] = left as readonly unknown[]; let rights: readonly unknown[] = right as readonly unknown[];
-    if (lefts.length !== rights.length) { return false; }
-    let index: number = 0;
-    while (index < lefts.length) { if (!sameSnapshotValue(lefts[index],rights[index])) { return false; } index = index+1; }
-    return true;
-  }
-  if (typeof left === "object" && typeof right === "object" && !Array.isArray(left) && !Array.isArray(right)) {
-    let a: Record<string, unknown> = left as Record<string, unknown>; let b: Record<string, unknown> = right as Record<string, unknown>;
-    let keys: string[] = Object.keys(a);
-    if (keys.length !== Object.keys(b).length) { return false; }
-    for (let key of keys) { if (!Object.hasOwn(b,key)) { return false; } if (!sameSnapshotValue(a[key],b[key])) { return false; } }
-    return true;
-  }
-  return false;
-}
-export function sameSnapshot(left: string, right: string): boolean {
-  if (left === right) { return true; }
-  try { return sameSnapshotValue(JSON.parse(left),JSON.parse(right)); } catch (unknownError) { return false; }
-}
+// The public model and emitted callers use the same compiled argument identity rule.
+export function sameSnapshot(left: string, right: string): boolean { return executionPolicy.sameSnapshot(left,right); }
 // The frozen request's host-issued determination names the one operation, target and validated argument
 // snapshot it authorizes, and only a generated Experience can hold one. A call with another payload is not
 // the request-disclosed mutation, so it needs the host confirmation surface like any other ambiguous call.

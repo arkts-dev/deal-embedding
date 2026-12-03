@@ -536,6 +536,8 @@ globalThis.dealLoad = function(factories, entryId, appModule = null) {
     // Deal UI's framework-owned per-Experience store: the host owns the records and the boundary,
     // the isolate only expresses the declared asynchronous surface.
     if (name === 'host/storage' || name === 'host/storage.js') return 'host/storage';
+    // A real compiler-bundled DEAL module, never a native implementation of admission policy.
+    if (name === 'embedding/policy' || name === 'embedding/policy.js') return 'embedding/policy.js';
     if (typeof protocolDeclarations !== 'undefined' && Object.hasOwn(protocolDeclarations, name.replace(/\.js$/, ""))) return name.replace(/\.js$/, "");
     if (Object.hasOwn(dealHostContracts, name.replace(/\.js$/, ""))) return name.replace(/\.js$/, "");
     if (!name.startsWith("./") && !name.startsWith("../")) {

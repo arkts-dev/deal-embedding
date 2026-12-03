@@ -1,5 +1,6 @@
 import * as execution from "./execution";
 import * as operations from "./operations";
+import * as executionPolicy from "./embedding-policy";
 
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }
 function rejects(block: () => void, message: string): void { let refused: boolean = false; try { block(); } catch (error) { refused = true; } insist(refused,message); }
@@ -730,6 +731,17 @@ function lane(): null {
   return null;
 }
 export function contracts(): null {
+  insist(executionPolicy.current("pending",7,"load",3,7,"load",3,true,true),"Shared current control");
+  insist(!executionPolicy.current("pending",7,"load",3,6,"load",3,true,true),"Shared stale sequence");
+  insist(!executionPolicy.current("pending",7,"load",3,7,"load",2,true,true),"Shared stale revision");
+  insist(!executionPolicy.current("pending",7,"load",3,7,"load",3,true,false),"Shared expired currentness");
+  insist(!executionPolicy.expired(false,-1,61000,60999,0) && executionPolicy.expired(false,-1,61000,61000,0),"Shared deadline boundary");
+  insist(executionPolicy.expired(true,-1,61000,1,0) && executionPolicy.expired(false,2,61000,1000,3),"Shared sticky/period expiry");
+  insist(executionPolicy.canAdmit("idle",true,true) && !executionPolicy.canAdmit("pending",true,true) && !executionPolicy.canAdmit("stale",false,true) && !executionPolicy.canAdmit("stale",true,false),"Shared admission controls");
+  insist(executionPolicy.validAdmission(1,"load",0,1,-1) && executionPolicy.validAdmission(2,"load",61000,1000,0),"Shared admission domains");
+  insist(!executionPolicy.validAdmission(0,"load",0,1,-1) && !executionPolicy.validAdmission(1,"",0,1,-1) && !executionPolicy.validAdmission(1,"load",-1,1,-1) && !executionPolicy.validAdmission(1,"load",0,0,-1) && !executionPolicy.validAdmission(1,"load",0,1,0.5),"Shared invalid admission domains");
+  insist(execution.sameSnapshot("[{\"a\":1,\"b\":[2]}]","[{\"b\":[2],\"a\":1e0}]"),"Shared reordered snapshot");
+  insist(!execution.sameSnapshot("[{\"a\":1}]","[{\"a\":2}]") && !execution.sameSnapshot("not JSON","[]"),"Shared snapshot negatives");
   revisions(); admission(); expiry(); authority(); text(); lane(); emitted(); return null;
 }
 // The emitted form of the same policy for a model-authored effect of a catalogue section: the send and

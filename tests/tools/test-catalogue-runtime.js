@@ -30,7 +30,7 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
    .catch(error=>{steps.failure={name:error.name,message:error.message,code:error.code,stack:error.stack};steps.finished=true;});};`,context);
 async function step(name){
  transport.reset();
- const contracts=name==='calendar'?JSON.parse(vm.runInContext('entry.calendarContracts.$f()',context)):[];
+ const contracts=(name==='calendar'||name==='descriptor')?JSON.parse(vm.runInContext('entry.'+name+'Contracts.$f()',context)):[];
  const modules=Object.fromEntries(contracts.map(contract=>[contract.module+'.d.deal',require('./fixtures/provider-contract.js').declaration(contract)]));
  vm.runInContext('startStep('+JSON.stringify(name)+')',context);
  for(let turn=0;turn<6000;turn++){
@@ -290,7 +290,17 @@ async function open(mode,source,capabilities){
   }
   // The composed app module's own snapshot comparison, exactly the helper the emitted admission calls.
   function sameSnapshot(left,right){return vm.runInContext('dealApp.sameSnapshot.$f('+JSON.stringify(left)+','+JSON.stringify(right)+')',runtime);}
-  return {sameSnapshot,raw:()=>{const env=JSON.parse(vm.runInContext('dealUi.checkpoint()',runtime));return JSON.stringify({keys:Object.keys(env),digest:env.schemaDigest,current:vm.runInContext('entry.bridgeSchemaDigest.$f()',runtime),hasValue:Object.hasOwn(env,'value')});},checkpointed:()=>vm.runInContext('dealUi.checkpoint()',runtime),fault:()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).fault,state,restore,persistedKeys,tree,slot,slotBy,slotsBy,hasText,charts,display,calls,probed,pump,press,pressAt,configure,probe:value=>Object.assign(probe,value),clock:now=>vm.runInContext('globalThis.__now = '+JSON.stringify(now)+'; Date.now = () => globalThis.__now;',runtime),failNext:value=>{runtime.failNext=value===true;runtime.failOutcome=null;},failUndecided:()=>{runtime.failNext=true;runtime.failOutcome='unknown';},dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('dealUi.dispatch(handle,payload)',runtime);},drivers,driver:need=>drivers.find(item=>item.need===need),clockPump,pressClock,persisted,setFrameVisibility:(visible,monotone)=>vm.runInContext('setFrameVisibility('+(visible===true)+(monotone===undefined?'':','+monotone)+')',runtime),reopen:persisted=>vm.runInContext('mount('+JSON.stringify(persisted===undefined?null:persisted)+')',runtime),files,manifest:JSON.parse(fs.readFileSync(path.join(emitted,'admission.json'),'utf8')),composition:source.metadata||{}};
+  function policyControls(){return vm.runInContext(`(()=>{
+    const policy=dealLoad(dealFactories,'embedding/policy.js').entry;
+    const call=(name,...args)=>policy[name].$f(...args);
+    const pending=createDealUiCheckpoint(rt,checkpointSchema,entry.bridgeSchemaDigest.$f()).decode(JSON.parse(dealUi.checkpoint()),entry.bridgeInitialState.$sig.substring(4));
+    pending.status_calendar_op='pending';pending.sequence_calendar_op=7;pending.phase_calendar_op='AddEvent';pending.revision_calendar_op=3;pending.expired_calendar_op=false;
+    const current=(sequence,phase,revision)=>dealApp.invocationCurrent.$f(pending,'calendar_op',sequence,phase,revision);
+    const decisions=[current(7,'AddEvent',3),current(6,'AddEvent',3),current(7,'other',3),current(7,'AddEvent',2)];
+    pending.expired_calendar_op=true;decisions.push(current(7,'AddEvent',3));
+    return {decisions,expiry:[call('expired',false,-1,61000,60999,0),call('expired',false,-1,61000,61000,0),call('expired',true,-1,61000,1,0),call('expired',false,2,61000,1000,3)],admission:[call('canAdmit','idle',true,true),call('canAdmit','pending',true,true),call('canAdmit','stale',false,true),call('canAdmit','stale',true,false)]};
+  })()`,runtime);}
+  return {policyControls,sameSnapshot,raw:()=>{const env=JSON.parse(vm.runInContext('dealUi.checkpoint()',runtime));return JSON.stringify({keys:Object.keys(env),digest:env.schemaDigest,current:vm.runInContext('entry.bridgeSchemaDigest.$f()',runtime),hasValue:Object.hasOwn(env,'value')});},checkpointed:()=>vm.runInContext('dealUi.checkpoint()',runtime),fault:()=>JSON.parse(vm.runInContext('dealUi.snapshot()',runtime)).fault,state,restore,persistedKeys,tree,slot,slotBy,slotsBy,hasText,charts,display,calls,probed,pump,press,pressAt,configure,probe:value=>Object.assign(probe,value),clock:now=>vm.runInContext('globalThis.__now = '+JSON.stringify(now)+'; Date.now = () => globalThis.__now;',runtime),failNext:value=>{runtime.failNext=value===true;runtime.failOutcome=null;},failUndecided:()=>{runtime.failNext=true;runtime.failOutcome='unknown';},dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('dealUi.dispatch(handle,payload)',runtime);},drivers,driver:need=>drivers.find(item=>item.need===need),clockPump,pressClock,persisted,setFrameVisibility:(visible,monotone)=>vm.runInContext('setFrameVisibility('+(visible===true)+(monotone===undefined?'':','+monotone)+')',runtime),reopen:persisted=>vm.runInContext('mount('+JSON.stringify(persisted===undefined?null:persisted)+')',runtime),files,manifest:JSON.parse(fs.readFileSync(path.join(emitted,'admission.json'),'utf8')),composition:source.metadata||{}};
 }
 function must(handle,message){assert.ok(Number.isInteger(handle),message);return handle;}
 // ---- the public-probe transport policy ---------------------------------------------------------
@@ -1123,6 +1133,12 @@ if(group==='all'||group==='calendar') {
     {module:'host/navigation',description:'',version:1,functions:[{name:'open',description:'Open directions to the selected stop',parameters:[],result:wire('null'),classification:'read'}]}
   ];
   const app=await open('calendar',wired,calendarContracts),s=()=>app.state();
+  assert.ok(app.files['embedding/policy.js'],'the pair must contain the compiled shared DEAL module');
+  assert.strictEqual(fs.readFileSync(path.join(root,'build/v08-cutover/catalogue-runtime/composed-executable/src/embedding/policy.deal'),'utf8'),fs.readFileSync(path.join(root,'core/embedding-policy.deal'),'utf8'),'pair policy differs from the packaged/model source');
+  assert.deepEqual(JSON.parse(JSON.stringify(app.policyControls())),{decisions:[true,false,false,false,false],expiry:[false,true,true,true],admission:[true,false,false,false]},'shared policy current/stale/expired/unready controls changed');
+  assert.strictEqual(app.sameSnapshot('[{"a":1,"b":[2]}]','[{"b":[2],"a":1e0}]'),true);
+  assert.strictEqual(app.sameSnapshot('[{"a":1}]','[{"a":2}]'),false);
+  assert.strictEqual(app.sameSnapshot('not JSON','[]'),false);
   // Nothing is scheduled, taken, added or navigated before an explicit tap: the sections start idle and
   // publish the observed counts of the records they actually hold.
   assert.strictEqual(s().f_section_event_event_outcome,'none','the event section is idle before Add');

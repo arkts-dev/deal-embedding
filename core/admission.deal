@@ -18,7 +18,7 @@ function refused(code: string, message: string): Verdict { return {code:code,mes
 // contract surface. The Session facts module carries facts only: the emitted admission that consumes
 // them, not the model, decides with them.
 function permitted(providers: string[]): string[] {
-  let result: string[] = ["embedding/graphics","embedding/day","embedding/probe","embedding/session","host/storage"];
+  let result: string[] = ["embedding/graphics","embedding/day","embedding/probe","embedding/session","embedding/policy","host/storage"];
   for (let module of providers) { if (!s.contains(result,module)) { result[result.length] = module; } }
   return result;
 }
