@@ -67,8 +67,8 @@ public final class FragmentQualifier {
     static SourceSnapshot prepare(String text,Map<String,String> types,Set<String> unissued,List<String> writable){
         return prepare(text,types,unissued,writable,false);
     }
-    // Dependency checking substitutes only composer-added preservation with opaque typed inputs.
-    // Safety/emission always use the real owner reads; this projection is never executed.
+    // Dependency checking substitutes only unobserved composer-added preservation with typed
+    // analysis placeholders. Safety/emission always use real owner reads; this is never executed.
     static SourceSnapshot prepare(String text,Map<String,String> types,Set<String> unissued,List<String> writable,boolean dependencies){
         return prepare(text,types,unissued,writable,dependencies,Map.of());
     }
@@ -96,9 +96,6 @@ public final class FragmentQualifier {
     }
     static SourceSnapshot prepare(String text,Map<String,String> types,Set<String> unissued,List<String> writable,boolean dependencies,Map<Integer,Set<String>> observed){
         var source=FragmentSyntax.check(text,types);
-        var opaque=new StringBuilder();
-        String prefix="fragmentPreserved";while(text.contains(prefix))prefix+="_";
-        var opaqueTypes=new LinkedHashMap<String,String>();
         var constructions=source.modules().get(FragmentSyntax.MODULE).checks().constructedClassDecls();
         var insertions=new TreeMap<Integer,String>(Comparator.reverseOrder());
         var functions=new ArrayList<FunctionDeclaration>();
@@ -122,11 +119,11 @@ public final class FragmentQualifier {
                 if(parameter.isEmpty())throw new IllegalArgumentException("AppState construction outside owner reducer requires full initialization");
                 String value=parameter.get().name()+"."+field.name();
                 if(dependencies&&!observed.getOrDefault(index,Set.of()).contains(field.name())){
-                    String type=FragmentSyntax.type(field.type());
-                    String name=opaqueTypes.get(type);
-                    if(name==null){name=prefix+opaqueTypes.size();opaqueTypes.put(type,name);
-                        opaque.append("\nfunction ").append(name).append("(): ").append(type).append(" { throw {name: \"PRESERVATION_INPUT\", message: \"analysis only\"}; }\n");}
-                    value=name+"()";
+                    // A throwing helper makes every later authored read unreachable. A checked
+                    // unknown assertion instead has a normal analysis continuation and no resource
+                    // origin. It may throw, so this projection is neither executable nor safety
+                    // evidence; the real preservation snapshot alone supplies those facts.
+                    value="((null as unknown) as "+FragmentSyntax.type(field.type())+")";
                 }
                 values.add(quote(field.name())+": "+value);
             }
@@ -142,7 +139,7 @@ public final class FragmentQualifier {
         if(insertions.isEmpty())return source;
         var projected=new StringBuilder(source.modules().get(FragmentSyntax.MODULE).source());
         for(var e:insertions.entrySet())projected.insert(e.getKey().intValue(),e.getValue());
-        var modules=FragmentSyntax.modules();modules.put(FragmentSyntax.MODULE,projected.toString()+opaque);return FragmentSyntax.checked(modules);
+        var modules=FragmentSyntax.modules();modules.put(FragmentSyntax.MODULE,projected.toString());return FragmentSyntax.checked(modules);
     }
     private static boolean contains(Span outer,Span inner){return outer.startScalarOffset()<=inner.startScalarOffset()&&outer.endScalarOffset()>=inner.endScalarOffset();}
     public static String expression(String text,Map<String,String> names,Map<String,String> fields,Map<String,String> types,String expected,Map<String,String> variables){return expression(text,names,fields,types,expected,variables,"");}

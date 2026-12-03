@@ -75,10 +75,10 @@ public final class FragmentMechanismsTest {
             String text="function pick(candidate: AppState): number { return candidate.other; } function update(state: AppState): AppState { "+test.body()+" }";
             var fact=(Map<?,?>)FragmentAnalysis.functions(text,types).get("update");
             if(!fact.get("reads").equals(test.reads())||!fact.get("supplies").equals(test.supplies())||!fact.get("suppliesByGuard").equals(test.guards())||Boolean.TRUE.equals(fact.get("indirect")))throw new AssertionError("Return projection: "+test+"\n"+fact);
-            // Safety always checks real preservation, never the dependency-only opaque inputs.
+            // Safety always checks real preservation, never dependency-only placeholders.
             var safety=FragmentQualifier.prepare(text,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
             FragmentSyntax.valid(safety);
-            if(safety.modules().get(FragmentSyntax.MODULE).source().contains("PRESERVATION_INPUT"))throw new AssertionError("Opaque preservation escaped into safety");
+            if(safety.modules().get(FragmentSyntax.MODULE).source().contains("null as unknown"))throw new AssertionError("Analysis placeholder escaped into safety");
         }
         String helper="function helper(candidate: AppState): AppState { let next: AppState = {value: candidate.other}; return next; } function update(state: AppState): AppState { return helper(state); }";
         var transitive=(Map<?,?>)FragmentAnalysis.functions(helper,types).get("update");
@@ -89,6 +89,34 @@ public final class FragmentMechanismsTest {
         if(!((Collection<?>)borrowed.get("borrowedWrites")).contains("state.ns[]"))throw new AssertionError("Non-direct preservation hid borrowed mutation: "+borrowed);
         var invalid=(Map<?,?>)FragmentAnalysis.functions("function update(state: AppState): AppState { let next: AppState = {value: missing}; return next; }",types).get("update");
         if(!Boolean.TRUE.equals(invalid.get("indirect")))throw new AssertionError("Invalid closure became a safety proof: "+invalid);
+    }
+    private static void dependencyContinuation() {
+        var types=Map.of("value","number","other","number","rows","Row[]","callback","(n: number) => number","optional","number | undefined");
+        String context="class Row { value: number; } ";
+        for(String body:List.of(
+                "let next: AppState = {value: 1}; return {value: state.other};",
+                "let next: AppState = {value: 1}; return {value: next.other};",
+                "let next: AppState = {value: 1}; return {value: readOther(next)};",
+                "try { let next: AppState = {value: 1}; return {value: next.other}; } catch(error) { return state; }")) {
+            String text=context+"function readOther(candidate: AppState): number { return candidate.other; } function update(state: AppState): AppState { "+body+" }";
+            var safety=FragmentQualifier.prepare(text,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+            FragmentSyntax.valid(safety);
+            var effects=deal.amend.EffectAnalysis.summarize(safety,new LinkedHashSet<>(FragmentAnalysis.roots(safety,null).values()));
+            var dependencies=FragmentQualifier.prepare(text,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true,FragmentQualifier.observedPreservation(safety,effects.values()));
+            FragmentSyntax.valid(dependencies);
+            String safetyText=safety.modules().get(FragmentSyntax.MODULE).source(),dependencyText=dependencies.modules().get(FragmentSyntax.MODULE).source();
+            var fact=(Map<?,?>)FragmentAnalysis.functions(text,types).get("update");
+            if(!fact.get("reads").equals(List.of("state.other"))||Boolean.TRUE.equals(fact.get("indirect")))throw new AssertionError("Synthetic preservation terminated authored reads: "+body+fact);
+            if(safetyText.contains("null as unknown")||!dependencyText.contains("null as unknown")||dependencyText.contains("PRESERVATION_INPUT"))throw new AssertionError("Analysis placeholder crossed projection boundary");
+            var emitted=FragmentQualifier.qualify(context,text.substring(context.length()),"export view Panel(): View { }",Map.of(),Map.of(),types);
+            if((emitted.get("declarations").toString()+emitted.get("helpers")).contains("null as unknown"))throw new AssertionError("Analysis placeholder escaped into emitted program");
+        }
+        // Eliminating synthetic throws must not make a real authored throw fall through.
+        var thrown=(Map<?,?>)FragmentAnalysis.functions(context+"function update(state: AppState): AppState { let next: AppState = {value: 1}; throw {name: \"X\", message: \"stop\"}; return {value: state.other}; }",types).get("update");
+        if(!((Collection<?>)thrown.get("reads")).isEmpty())throw new AssertionError("Authored abrupt completion was neutralized: "+thrown);
+        // Admission still sees actual preservation aliases, including borrowed array writes.
+        var mutation=(Map<?,?>)FragmentAnalysis.functions(context+"function update(state: AppState): AppState { let next: AppState = {value: 1}; next.rows[0].value = 9; return next; }",types).get("update");
+        if(!((Collection<?>)mutation.get("borrowedWrites")).contains("state.rows[].value"))throw new AssertionError("Dependency placeholder granted safety: "+mutation);
     }
     private static void externalEffects() {
         var previous=FragmentSyntax.HOST.get();
@@ -120,6 +148,8 @@ public final class FragmentMechanismsTest {
         if(args.length==1&&args[0].equals("external-effects")){System.out.println("external declarations: valid closure retains unresolved effects, no native purity exemption");return;}
         transportLifetime();
         if(args.length==1&&args[0].equals("transport-lifetime")){System.out.println("transport Session: content identity, reuse, reset and host isolation passed");return;}
+        dependencyContinuation();
+        if(args.length==1&&args[0].equals("dependency-continuation")){System.out.println("dependency continuation: real reads survive synthetic preservation; authored throws and borrowed writes remain authoritative");return;}
         returnProjection();
         if(args.length==1&&args[0].equals("return-projection")){System.out.println("return projection: aliases, conditionals, transitive returns, authored reads, supplies/guards and safety passed");return;}
         expressionRoots();
