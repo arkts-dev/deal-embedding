@@ -81,19 +81,26 @@ public final class FragmentMechanisms {
         if(value instanceof Collection<?> list)return list.stream().map(FragmentMechanisms::encode).collect(java.util.stream.Collectors.joining(",","[","]"));
         throw new IllegalArgumentException("Unsupported syntax transport value");
     }
-    /**
-     * Line-delimited variant of one invocation per process, for a harness that issues many calls.
-     * Each line is one {@code {function, input}} request and each reply is {@code {ok, value}} or
-     * {@code {ok: false, error}}; the call itself is unchanged and no result is retained across lines.
-     */
+    /** One bounded compiler-artifact lifetime per transport scope. A changed declaration closure or
+     * explicit reset drops the previous Session; neither failures nor admission verdicts are retained. */
+    static final class TransportSession {
+        private Session current;
+        Session acquire(Map<String,String> modules, boolean reset) {
+            if (reset || current == null || !current.modules.equals(modules)) current = new Session(modules);
+            return current;
+        }
+    }
+    /** Line-delimited mechanisms. The harness owns the scope and resets it at generation boundaries;
+     * EOF/process death releases it. Module contents, not module names alone, identify the closure. */
     private static void serve() throws java.io.IOException {
         java.io.BufferedReader lines = new java.io.BufferedReader(new java.io.InputStreamReader(System.in,java.nio.charset.StandardCharsets.UTF_8));
         java.io.PrintStream replies = new java.io.PrintStream(System.out,true,java.nio.charset.StandardCharsets.UTF_8);
+        var scope = new TransportSession();
         for (String line = lines.readLine(); line != null; line = lines.readLine()) {
             Map<String,Object> reply = new LinkedHashMap<>();
             try {
                 Map<String,Object> value = request(line);
-                reply.put("ok",true); reply.put("value",new Session(value.containsKey("modules")?strings(value,"modules"):Map.of()).invoke(text(value,"function"),text(value,"input")));
+                reply.put("ok",true); reply.put("value",scope.acquire(value.containsKey("modules")?strings(value,"modules"):Map.of(),Boolean.TRUE.equals(value.get("reset"))).invoke(text(value,"function"),text(value,"input")));
             } catch (RuntimeException error) {
                 reply.put("ok",false); reply.put("error",error.getClass().getSimpleName()+": "+(error.getMessage()==null ? "Invalid fragment syntax" : error.getMessage()));
             }

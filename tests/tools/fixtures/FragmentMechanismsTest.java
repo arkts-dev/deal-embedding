@@ -90,7 +90,24 @@ public final class FragmentMechanismsTest {
         var invalid=(Map<?,?>)FragmentAnalysis.functions("function update(state: AppState): AppState { let next: AppState = {value: missing}; return next; }",types).get("update");
         if(!Boolean.TRUE.equals(invalid.get("indirect")))throw new AssertionError("Invalid closure became a safety proof: "+invalid);
     }
+    private static void transportLifetime() {
+        var scope=new FragmentMechanisms.TransportSession();
+        var first=scope.acquire(Map.of("provider.d.deal","export function value(): number;"),false);
+        if(scope.acquire(new LinkedHashMap<>(Map.of("provider.d.deal","export function value(): number;")),false)!=first)throw new AssertionError("Equal closure discarded Session");
+        String input="{\"source\":\"import * as p from \\\"provider\\\"; function read(): number { return p.value(); }\",\"types\":{}}";
+        String initial=first.invoke("analyzeFunctions",input);
+        if(!initial.equals(first.invoke("analyzeFunctions",input)))throw new AssertionError("Reuse changed facts");
+        var changed=scope.acquire(Map.of("provider.d.deal","export function value(): string;"),false);
+        if(changed==first||!changed.invoke("analyzeFunctions",input).contains("\"indirect\":true"))throw new AssertionError("Changed provider contents reused stale facts");
+        if(scope.acquire(Map.of("provider.d.deal","export function value(): number;"),true)==first)throw new AssertionError("Generation reset retained old Session");
+        var previous=FragmentSyntax.HOST.get();
+        try { first.invoke("describe","{\"classes\":\"\",\"functions\":\"\",\"fields\":\"\",\"view\":\"\"}"); throw new AssertionError("Invalid request accepted"); }
+        catch(IllegalArgumentException expected) { /* failures also restore the caller's context */ }
+        if(FragmentSyntax.HOST.get()!=previous)throw new AssertionError("Session leaked host closure");
+    }
     public static void main(String[] args) throws Exception {
+        transportLifetime();
+        if(args.length==1&&args[0].equals("transport-lifetime")){System.out.println("transport Session: content identity, reuse, reset and host isolation passed");return;}
         returnProjection();
         if(args.length==1&&args[0].equals("return-projection")){System.out.println("return projection: aliases, conditionals, transitive returns, authored reads, supplies/guards and safety passed");return;}
         expressionRoots();

@@ -1,14 +1,14 @@
 'use strict';
 // One long-lived syntax-mechanism process for a harness that issues thousands of calls. It is the same
-// one-invocation entry as a fresh JVM per call - one request per line, no result retained between calls -
-// so opening the transport costs one JVM start and each call costs one round trip. Results, ordering and
-// failures are the mechanism's own: the transport adds framing and nothing else.
+// mechanism entry, one request per line. Each transport owns a bounded compiler-artifact Session;
+// reset() begins another generation scope, changed declaration contents replace the Session, and close
+// releases it. No admission/assertion verdict is cached. Ordering and failures remain mechanism-owned.
 const cp=require('child_process');
 module.exports=function openTransport(classpath,className){
  const callTimeout=process.env.DEAL_SYNTAX_TIMEOUT_MS===undefined?15000:Number(process.env.DEAL_SYNTAX_TIMEOUT_MS);
  if(!Number.isSafeInteger(callTimeout)||callTimeout<=0)throw Error('Invalid diagnostic syntax timeout');
  const child=cp.spawn('java',['-cp',classpath,className||'FragmentMechanisms','serve'],{stdio:['pipe','pipe','inherit']});
- let text='',waiter=null,closed=false,exitCode=null;
+ let text='',waiter=null,closed=false,exitCode=null,reset=true;
  const cleanup=()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');};
  process.once('exit',cleanup);
  child.once('close',()=>process.removeListener('exit',cleanup));
@@ -45,6 +45,10 @@ module.exports=function openTransport(classpath,className){
   }
  });
  return {
+  reset(){
+   if(closed||waiter)throw Error('Cannot reset an active or closed syntax transport');
+   reset=true;
+  },
   invoke(functionName,input,modules={}){
    const started=Date.now();
    return new Promise((resolve,reject)=>{
@@ -52,7 +56,7 @@ module.exports=function openTransport(classpath,className){
     if(waiter)return reject(Error('Syntax transport admits one call at a time'));
     const timer=setTimeout(()=>{const error=Error('Syntax transport call timed out: '+functionName);stop(error);child.kill('SIGKILL');},callTimeout);
     waiter={resolve:value=>{clearTimeout(timer);if(process.env.DEAL_SYNTAX_TIMING)console.error('syntax '+functionName+' bytes='+input.length+' ms='+(Date.now()-started));resolve(value);},reject:error=>{clearTimeout(timer);reject(error);}};
-    try{child.stdin.write(JSON.stringify({function:functionName,input,modules})+'\n');}
+    try{child.stdin.write(JSON.stringify({function:functionName,input,modules,reset})+'\n');reset=false;}
     catch(error){const settle=waiter;waiter=null;settle.reject(error);}
    });
   },
