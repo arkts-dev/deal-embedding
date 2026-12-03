@@ -952,6 +952,9 @@ async function run(mode){
     assert(section[0].input.includes('missing needs: ["highlight"]'),section[0].input);
     assert(snapshot.result.diagnostics.includes('highlight: Lookup refused: No reusable section'),'the refusal reason is lost: '+snapshot.result.diagnostics);
     assert(!acceptedSource.dealui.includes('ui.Column(style: "accent")'),'a refused lookup still emitted the contract');
+    // A refusal that names this need is that need's own verdict, never a partial one: only a bare or
+    // multi-need refusal splits the writers, so the split scope stays unissued here.
+    if(mode==='lookup-refused')assert(!section[0].input.includes('write each missing need as its own section in plan order'),'a named refusal split the writers: '+section[0].input);
    }
   }
   else if(mode==='chat-projection'){
