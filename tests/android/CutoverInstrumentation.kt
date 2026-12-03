@@ -38,6 +38,7 @@ class CutoverInstrumentation : Instrumentation() {
             if(imagesOnly){result.putString("result",checkImageRendering(this,targetContext));finish(-1,result);return}
             if(tabsOnly){result.putString("result",checkTabsRendering(this));finish(-1,result);return}
             checkBudgetAssertions()
+            checkEquipmentAssertions()
             checkJourneyObservation()
             scenarioInput?.let { runScenarios(it,result);return }
             fun answer(id:String,selected:String,options:List<String>)=JSONObject().put("id",id).put("selected",selected).put("probabilities",JSONArray(options.map { JSONObject().put("id",it).put("p",if(it==selected)1 else 0) }))
@@ -368,8 +369,6 @@ private val SCENARIO_JOURNEYS=setOf("budget","departure","food","equipment")
 private val MUTATION_WORDS=listOf("order","book","reserv","purchas","propos","submit","pay","cancel","charg","confirm","mutat","delet","writ")
 private val PIZZA_ROWS=listOf("30 cm","30cm","pizza")
 private val PIZZA_TOTALS=listOf(listOf("including delivery"),listOf("incl. delivery"),listOf("delivered"),listOf("delivery total"))
-private val EQUIPMENT_PACKAGE=listOf(listOf("package total"),listOf("package hire"),listOf("package"))
-private val EQUIPMENT_SEPARATE=listOf(listOf("separate total"),listOf("separate hire"),listOf("separate"),listOf("individual"))
 private val DEPARTURE_INSTANTS=listOf(listOf("departure"))
 private val INSPECTION_INSTANTS=listOf(listOf("inspection time"),listOf("inspection"))
 /** Arrival instants only: a delivery price or the disclosed deadline itself never proves the outcome.
@@ -694,6 +693,18 @@ internal object ViewTree {
         }
         located(location,"$reason: no ${components.joinToString("/")} node identifying ${sets.joinToString(" ; "){it.joinToString("|")}} carries a typed number")
     }
+    /** Minor units per labelled unit on a typed money value, disclosed by its own label or affixes. */
+    fun moneyScale(location:String,node:JSONObject):Double {
+        val text=ownMarkers(node).joinToString(" ").lowercase()
+        val cents=Regex("(?i)\\bcents?\\b").containsMatchIn(text)
+        val euros=Regex("(?i)\\beuros?\\b|€").containsMatchIn(text)
+        return when {
+            cents->1.0
+            euros->100.0
+            else->located(location,"the typed value's unit is not disclosed in its label or affixes (no EUR/cent), so the EUR constraint cannot be checked")
+        }
+    }
+
     fun allStrings(tree:JSONObject):List<String> = nodes(tree).flatMap{node->props(node).filter{it.optString("kind")=="string"}.map{it.optString("stringValue")}}
     /** Typed numbers keyed by component, prop and the node's own markers, not traversal position. */
     fun numbersSnapshot(tree:JSONObject,components:Set<String>?=null):List<Pair<String,Double>> {
@@ -1025,17 +1036,6 @@ private class Scenario(val name:String,val api:ApplicationProtocol,val experienc
         val field=ViewTree.entries(tree).any{ViewTree.component(it.node)=="DateField"&&ViewTree.number(it.node,"value")==day}
         if(!text&&!field)failed(location,"the disclosed date is not preserved as a typed string ($iso/$human) or a DateField epoch day $day")
     }
-    /** Minor units per labelled unit on a typed money value, disclosed by its own label or affixes. */
-    fun moneyScale(location:String,node:JSONObject):Double {
-        val text=ViewTree.ownMarkers(node).joinToString(" ").lowercase()
-        val cents=Regex("(?i)\\bcents?\\b").containsMatchIn(text)
-        val euros=Regex("(?i)\\beuros?\\b|€").containsMatchIn(text)
-        return when {
-            cents->1.0
-            euros->100.0
-            else->failed(location,"the typed value's unit is not disclosed in its label or affixes (no EUR/cent), so the EUR constraint cannot be checked")
-        }
-    }
     /** Minor units per field unit of the disclosed budget control, from its affix or value. */
     fun budgetScale(location:String,node:JSONObject,major:Double):Double {
         val text=ViewTree.ownMarkers(node).joinToString(" ").lowercase()
@@ -1091,7 +1091,7 @@ private class Scenario(val name:String,val api:ApplicationProtocol,val experienc
     }
     fun totalMinor(location:String,tree:JSONObject,sets:List<List<String>>):Double {
         val (node,value)=ViewTree.uniqueAny(location,tree,sets,ViewTree.NUMERIC,"the provider-derived total is not a typed number")
-        return value*moneyScale(location,node)
+        return value*ViewTree.moneyScale(location,node)
     }
     /** Every feasibility classification the tree publishes, with the node that carries it: the typed and
      * status props when any is published, otherwise the explanatory text. Two distinct states are a
@@ -1154,17 +1154,9 @@ private class Scenario(val name:String,val api:ApplicationProtocol,val experienc
         val label=ViewTree.ownMarkers(row.first).maxByOrNull{it.length}?:failed(location,"the pizza quantity control has no identifying label")
         return Triple(row.first,ViewTree.actionSlot(row.first)!!,row.second)
     }
-    fun packageAndSeparate(location:String,tree:JSONObject):Triple<Double,Double,Double> {
-        val packageNode=ViewTree.uniqueAny("$location.package",tree,EQUIPMENT_PACKAGE,ViewTree.NUMERIC,"the package whole-basket total is not a typed number")
-        val separateNode=ViewTree.uniqueAny("$location.separate",tree,EQUIPMENT_SEPARATE,ViewTree.NUMERIC,"the separate whole-basket total is not a typed number")
-        val depositNode=ViewTree.uniqueAny("$location.deposit",tree,listOf(listOf("deposit"),listOf("refundable")),ViewTree.NUMERIC,"the refundable deposit is not shown as its own typed value")
-        if(depositNode.first===packageNode.first||depositNode.first===separateNode.first)failed("$location.deposit","the refundable deposit is not its own typed value")
-        val packageTotal=packageNode.second*moneyScale("$location.package",packageNode.first)
-        val separateTotal=separateNode.second*moneyScale("$location.separate",separateNode.first)
-        val deposit=depositNode.second*moneyScale("$location.deposit",depositNode.first)
-        if(deposit<0)failed("$location.deposit","the refundable deposit is negative: $deposit")
-        return Triple(packageTotal,separateTotal,deposit)
-    }
+    /** The disclosed whole-basket comparison: see `EquipmentAssertions`, which owns its rules because the
+     * comparison is a property of the published tree rather than of one journey run. */
+    fun packageAndSeparate(location:String,tree:JSONObject)=EquipmentAssertions.read(location,tree)
     /** The required XLR cable length, read only from the values one required item publishes (see
      * `JourneyTimes.itemValues`) rather than from a spare cable elsewhere in the tree. A published length
      * with a readable unit that meets the minimum proves it, so a shorter cable the catalogue also offers
@@ -1520,7 +1512,6 @@ private fun equipmentJourney(s:Scenario,initial:UiSnapshot) {
     val ready=s.await("equipment.quotes",60000){snapshot->runCatching{s.packageAndSeparate("probe",snapshot.tree)}.isSuccess}
     val totals=s.packageAndSeparate("equipment.quotes",ready.tree)
     s.passed("package ${totals.first/100} EUR against separate ${totals.second/100} EUR as typed whole-basket totals, refundable deposit ${totals.third/100} EUR shown separately")
-    if(totals.first==totals.second)s.failed("equipment.accounting","package and separate hire publish the same typed total ${totals.first/100} EUR, so the comparison observes no package difference")
     val required=listOf(
         s.preservedItem("equipment.required.boom",ready.tree,"boom",listOf("adjustable"),"the required adjustable boom stand"),
         s.preservedItem("equipment.required.clip",ready.tree,"clip",listOf("adapter"),"the required clip adapter"),

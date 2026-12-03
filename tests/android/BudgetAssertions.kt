@@ -8,8 +8,11 @@ import org.json.JSONObject
  * The signed committed-minus-approved difference must be a typed number (`kind` "number")
  * on a specification numeric component (`ui.NumberText`, `ui.NumberStat` or
  * `ui.NumberListItem`), identified by its own label/prefix/suffix or by the label directly
- * above it. The over/under/equal classification must be a typed string on that same typed
- * result node.
+ * above it. The over/under/equal classification must be a typed string published for that
+ * difference: on the typed result node itself, or on another node that states exactly that one
+ * classification. The specification mandates the state, not that the number and its state share
+ * a node, so a split presentation states the outcome as well as a combined one, and a string that
+ * lists several states (a legend) states none of them.
  *
  * A legacy `ui.Money` tree or an `ui.Text` spelling such as "Difference: 1750 EUR cents" is
  * a located acceptance failure: rendered text never substitutes for the typed value the
@@ -25,7 +28,10 @@ internal object BudgetAssertions {
             "the committed-minus-approved difference is not a typed number on ui.NumberText/ui.NumberStat/ui.NumberListItem")
         check(value == minorUnits.toDouble()) { "Wrong signed Budget difference: $value, expected $minorUnits EUR cents" }
         val own = ViewTree.props(node).filter { it.optString("kind") == "string" && it.optString("name") in statusProps }.map { it.optString("stringValue") }
-        check(own.any { classification(it).equals(status,true) }) { "Budget status $status is not a typed string on the typed difference result: $own" }
+        val split = splitStatuses(tree,node)
+        check(own.any { classification(it).equals(status,true) } || split.contains(status)) {
+            "Budget status $status is not a typed string on the typed difference result or on another node stating that one classification: own=$own published=$split"
+        }
         val published = ViewTree.nodes(tree).filter { it !== node }.flatMap { other ->
             if(!ViewTree.ownMarkers(other).any{it.contains("difference",true)||it.contains("budget",true)}) emptyList()
             else ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in setOf("status","state","supporting") }.map { it.optString("stringValue") }
@@ -58,13 +64,30 @@ internal object BudgetAssertions {
         check(spelled.isEmpty()) { "Invalid draft published a spelled Budget difference: $spelled" }
         val statuses = ViewTree.nodes(tree).flatMap { node ->
             ViewTree.props(node).filter { it.optString("kind") == "string" && it.optString("name") in statusProps }.map { it.optString("stringValue") }
-        }.filter { value -> !value.contains("difference",true) && classifications.any { classification(value).equals(it,true) } }
+        }.filter { value -> !value.contains("difference",true) && soleClassification(value) != null }
         check(statuses.isEmpty()) { "Invalid draft published a Budget status: $statuses" }
     }
+
+    /**
+     * The states published away from the typed result node: one node's own string prop may state the
+     * classification the value itself does not carry, which is the split presentation this observer
+     * accepts. A string that states several states is a legend of them and publishes none.
+     */
+    private fun splitStatuses(tree: JSONObject, node: JSONObject): List<String> = ViewTree.nodes(tree)
+        .filter { it !== node }
+        .flatMap { other -> ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in statusProps } }
+        .mapNotNull { soleClassification(it.optString("stringValue")) }
+        .distinct()
 
     /** Whole-word classification so "Over budget" classifies but "equally" never does. */
     private fun classification(value: String): String? {
         val words = value.lowercase().split(Regex("[^a-z]+"))
         return classifications.firstOrNull { words.contains(it.lowercase()) }
+    }
+
+    /** The one state a published string names, or null when it names none or several of them. */
+    private fun soleClassification(value: String): String? {
+        val words = value.lowercase().split(Regex("[^a-z]+"))
+        return classifications.filter { words.contains(it.lowercase()) }.singleOrNull()
     }
 }

@@ -33,14 +33,32 @@ internal fun checkBudgetAssertions() {
         node("ui.Text",listOf(text("text","Difference"))),
         node("ui.NumberStat",listOf(number("value",1750.0),text("supporting","Over"),text("suffix"," EUR cents")))
     )),1750,"Over")
+    // The specification mandates the classification, not that the number and its state share a node: a
+    // typed difference beside its published state is the same outcome, and the state may be a stat's
+    // supporting string as well as a text node.
+    BudgetAssertions.result(column(listOf(
+        node("ui.NumberStat",listOf(text("label","Difference"),number("value",1750.0))),
+        node("ui.Text",listOf(text("text","Over")))
+    )),1750,"Over")
+    BudgetAssertions.result(column(listOf(
+        node("ui.NumberText",listOf(text("label","Difference"),number("value",-1000.0),text("suffix"," EUR cents"))),
+        node("ui.Stat",listOf(text("label","State"),text("supporting","Under budget")))
+    )),-1000,"Under")
     rejects("a legacy ui.Money difference") { BudgetAssertions.result(legacy(1750.0,"Over"),1750,"Over") }
     rejects("a Difference: text spelling") { BudgetAssertions.result(spelled(1750,"Over"),1750,"Over") }
     rejects("a wrong minor-unit scale") { BudgetAssertions.result(spec("ui.NumberStat",17.5,"Over"),1750,"Over") }
     rejects("a flipped sign") { BudgetAssertions.result(spec("ui.NumberStat",-1750.0,"Over"),1750,"Over") }
     rejects("a wrong classification") { BudgetAssertions.result(spec("ui.NumberStat",1750.0,"Under"),1750,"Over") }
-    rejects("a status that is not on the typed result") { BudgetAssertions.result(column(listOf(
+    rejects("a missing status") { BudgetAssertions.result(column(listOf(
+        node("ui.NumberStat",listOf(text("label","Difference"),number("value",1750.0)))
+    )),1750,"Over") }
+    rejects("a split status that states the other classification") { BudgetAssertions.result(column(listOf(
         node("ui.NumberStat",listOf(text("label","Difference"),number("value",1750.0))),
-        node("ui.Text",listOf(text("text","Over")))
+        node("ui.Text",listOf(text("text","Under")))
+    )),1750,"Over") }
+    rejects("a legend that lists every classification as the published status") { BudgetAssertions.result(column(listOf(
+        node("ui.NumberStat",listOf(text("label","Difference"),number("value",1750.0))),
+        node("ui.Text",listOf(text("text","Over / Under / Equal")))
     )),1750,"Over") }
     rejects("conflicting classifications") { BudgetAssertions.result(column(listOf(
         node("ui.NumberStat",listOf(text("label","Difference"),number("value",1750.0),text("supporting","Over budget"))),
@@ -50,8 +68,10 @@ internal fun checkBudgetAssertions() {
     rejects("withdrawing a published legacy difference") { BudgetAssertions.withdrawn(legacy(1750.0,"Over")) }
     rejects("withdrawing a spelled difference") { BudgetAssertions.withdrawn(spelled(1750,"Over")) }
     rejects("withdrawing a typed difference") { BudgetAssertions.withdrawn(spec("ui.NumberStat",1750.0,"Over")) }
-    // A withdrawn draft may keep its label but must publish no derived value.
+    // A withdrawn draft may keep its label but must publish no derived value. A legend that names every
+    // state publishes no classification of the difference, so it is not the retained status either.
     BudgetAssertions.withdrawn(column(listOf(node("ui.Text",listOf(text("text","Difference (committed - approved)"))))))
+    BudgetAssertions.withdrawn(column(listOf(node("ui.Text",listOf(text("text","Over / Under / Equal"))))))
     BudgetAssertions.withdrawn(column(emptyList()))
     val empty = column(emptyList())
     rejects("a missing difference") { BudgetAssertions.result(empty,0,"Equal") }
