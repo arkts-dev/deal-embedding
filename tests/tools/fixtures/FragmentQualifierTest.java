@@ -35,7 +35,24 @@ public final class FragmentQualifierTest {
         var checked=FragmentSyntax.checked(Map.of(FragmentSyntax.MODULE,"class AppState { foreign: number; }\n"+empty.get("helpers")));
         FragmentSyntax.valid(checked);
     }
+    private static void convergingReaders() {
+        var fields=new LinkedHashMap<String,String>();fields.put("value","owned");fields.put("start","published");fields.put("deadline","published");fields.put("begin","published");fields.put("end","published");
+        var types=Map.of("value","number","start","number","deadline","number","begin","number","end","number");
+        String helpers="// 😀 start deadline\r\nexport function update(state: AppState): AppState { let note: string = \"state.deadline\"; return {value: state.start+state.deadline}; }";
+        var result=FragmentQualifier.qualify("",helpers,"export view Panel(): View { }",Map.of(),fields,types,List.of(),List.of("value"));
+        String code=(String)result.get("helpers");
+        if(!code.contains("state.published+state.published")||!code.contains("\"state.deadline\""))throw new AssertionError("Reader reference projection lost identity: "+code);
+        var checked=FragmentSyntax.check(code,Map.of("owned","number","published","number"));FragmentSyntax.valid(checked);
+        var fact=(Map<?,?>)FragmentAnalysis.functions(code,Map.of("owned","number","published","number")).get("update");
+        if(!fact.get("reads").equals(List.of("state.published")))throw new AssertionError("Reader dependency changed: "+fact);
+        for(String body:List.of("return {start: 1};","return {start: state.start, deadline: state.deadline+1};")){
+            try{FragmentQualifier.qualify("","export function update(state: AppState): AppState { "+body+" }","export view Panel(): View { }",Map.of(),fields,types,List.of(),List.of("value"));throw new AssertionError("Reader write silently collapsed");}
+            catch(IllegalArgumentException expected) { }
+        }
+    }
     public static void main(String[] args) throws Exception {
+        convergingReaders();
+        if(args.length>0&&args[0].equals("converging-readers")){System.out.println("reader convergence: one checked publisher, exact references, dependencies and write rejection passed");return;}
         preservationRanges();
         if(args.length>0&&args[0].equals("preservation-ranges")){System.out.println("preservation ranges: comments/strings, identical literals, owners/regions, renames, nested returns, empty/trailing literals and UTF-16 passed");return;}
         var names=Map.of("Row","f_a_Row","Apply","f_a_Apply","apply","f_a_apply","helper","f_a_helper","Panel","f_a_Panel","json","f_a_json");

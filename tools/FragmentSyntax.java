@@ -74,7 +74,62 @@ public final class FragmentSyntax {
         if(statements.stream().map(FragmentSyntax::unwrap).noneMatch(n->n instanceof ClassDeclaration c&&c.name().equals("AppState")))text+="\n"+appState(types);
         var sources=modules();sources.put(MODULE,text);return checked(sources);
     }
+    /** Reader aliases are a projection onto one field, not two declarations renamed identically.
+     * Print compiler-bound occurrences onto one local representative, remove only redundant identity
+     * preservation, then check the projected closure before applying ordinary injective renames. */
+    static SourceSnapshot projectReaders(SourceSnapshot source,Map<String,String> fields){
+        var representatives=new LinkedHashMap<String,String>();var aliases=new LinkedHashMap<String,String>();
+        for(var entry:fields.entrySet()){
+            String prior=representatives.putIfAbsent(entry.getValue(),entry.getKey());
+            if(prior!=null)aliases.put(entry.getKey(),prior);
+        }
+        if(aliases.isEmpty())return source;
+        valid(source);
+        var spellings=new LinkedHashMap<BindingRef,String>();
+        for(var statement:source.modules().get(MODULE).ast().statements())if(unwrap(statement) instanceof ClassDeclaration c&&c.name().equals("AppState"))
+            for(var field:c.fields())if(aliases.containsKey(field.name())){
+                String representative=aliases.get(field.name());
+                var target=c.fields().stream().filter(f->f.name().equals(representative)).findFirst().orElseThrow();
+                if(!deal.types.Types.equals(source.binding(binding(source,field)).type(),source.binding(binding(source,target)).type()))throw new IllegalArgumentException("Converging readers have different checked types");
+                spellings.put(binding(source,field),representative);
+            }
+        String printed=SourcePrinter.print(source,ref(source,source.modules().get(MODULE).ast()),new PrintContext(spellings,Map.of())).source();
+        // This intermediate syntax intentionally has duplicate projected declarations. It grants no
+        // safety proof. Ranges and contextual construction identity still come from the compiler.
+        var modules=modules();modules.put(MODULE,printed);var intermediate=checked(modules);
+        var removals=new TreeMap<Integer,Integer>(Comparator.reverseOrder());
+        for(var statement:intermediate.modules().get(MODULE).ast().statements())if(unwrap(statement) instanceof ClassDeclaration c&&c.name().equals("AppState")){
+            var seen=new HashSet<String>();for(var field:c.fields())if(!seen.add(field.name()))removals.put(field.span().startScalarOffset(),field.span().endScalarOffset());
+        }
+        var originalLiterals=source.nodes().keySet().stream().filter(r->r.module().equals(MODULE)).map(source::node).filter(n->n instanceof ObjectLiteralExpr).map(n->(ObjectLiteralExpr)n).sorted(Comparator.comparingInt(n->n.span().startScalarOffset())).toList();
+        var printedLiterals=intermediate.nodes().keySet().stream().filter(r->r.module().equals(MODULE)).map(intermediate::node).filter(n->n instanceof ObjectLiteralExpr).map(n->(ObjectLiteralExpr)n).sorted(Comparator.comparingInt(n->n.span().startScalarOffset())).toList();
+        if(originalLiterals.size()!=printedLiterals.size())throw new IllegalStateException("Reader projection changed construction topology");
+        var contextual=source.modules().get(MODULE).checks().constructedClassDecls();
+        for(int index=0;index<originalLiterals.size();index++)if(contextual.containsKey(originalLiterals.get(index))&&contextual.get(originalLiterals.get(index)).name().equals("AppState")){
+            var literal=printedLiterals.get(index);
+            var groups=new LinkedHashMap<String,List<Property>>();for(var p:literal.properties())groups.computeIfAbsent(p.name(),k->new ArrayList<>()).add(p);
+            for(var group:groups.values())if(group.size()>1){
+                // Only unchanged copy-through can collapse. Never discard an authored assignment.
+                String receiver=null;
+                for(var p:group){
+                    if(!(p.value() instanceof MemberAccessExpr m)||!m.field().equals(p.name())||!(m.object() instanceof IdentifierExpr id)||receiver!=null&&!receiver.equals(id.name()))throw new IllegalArgumentException("Converging readers cannot supply a field: "+p.name());
+                    receiver=((IdentifierExpr)((MemberAccessExpr)p.value()).object()).name();
+                }
+                for(var p:group.subList(1,group.size())){
+                    int start=p.span().startScalarOffset(),end=p.span().endScalarOffset();
+                    var tokens=new deal.lexer.Lexer(printed.substring(end,literal.span().endScalarOffset()),MODULE).tokenize().tokens();
+                    if(!tokens.isEmpty()&&tokens.getFirst().lexeme().equals(","))end+=tokens.getFirst().startScalarOffset()+1;
+                    // A final removal leaves the preceding comma as a valid trailing comma.
+                    // Removing it instead would overlap the preceding alias's following separator.
+                    removals.put(start,end);
+                }
+            }
+        }
+        var text=new StringBuilder(printed);for(var range:removals.entrySet())text.delete(range.getKey(),range.getValue());
+        modules.put(MODULE,text.toString());var projected=checked(modules);valid(projected);return projected;
+    }
     static SourceSnapshot rename(SourceSnapshot s,Map<String,String> names,Map<String,String> fields){
+        s=projectReaders(s,fields);
         var edits=new ArrayList<SourceEdit>();
         for(var n:s.modules().get(MODULE).ast().statements()){
             Object d=unwrap(n);String old=name(d);
