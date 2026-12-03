@@ -557,6 +557,11 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     for (let choice of second.choices) { if (choice.need === need.id && !choice.alternative.startsWith("cat_")) { filledNow = true; } }
     if (!filledNow) { missing[missing.length] = need; }
   }
+  // The refusal scope the lookup published decides the writer schedule: a refusal that names no need or
+  // several of them is partial, so no need inherits it as a catalogue verdict and the writers split so
+  // each missing need is written separately (docs/spec-v0.8.md:497; generation-recovery-and-source-
+  // editing "Missing-need lookup and refusal cache").
+  let splitWriters: boolean = false;
   if (missing.length > 0) {
     // Only the kinds the same eligibility predicate issues for that need are offered to a lookup, so a
     // reply can never name a kind this build cannot instantiate or whose required readers this
@@ -604,9 +609,12 @@ export async function run(input: writing.Input, context: selecting.Context, plan
           entries[entries.length] = {need:outcome.need,definition:definition,parameters:{},accepted:false,reason:"Lookup content rejected: "+error.message};
         }
       } else if (outcome.status === "refused") {
-        // A refusal is a catalogue verdict about this need, so it is located even when alignment left the
-        // need open: the need keeps its own writer with the refusal as its reason.
+        // A named refusal is a catalogue verdict about the one need it names, so it is located even when
+        // alignment left that need open and the batch's other needs keep their own outcomes. A bare or
+        // multi-need partial refusal names none or several, so no need inherits it as its own verdict:
+        // the need keeps its own writer with the located partial refusal and the writers split.
         locate(composition,outcome.need,outcome.reason); reasons = reasons+outcome.need+": "+outcome.reason+"; ";
+        if (!outcome.scoped) { splitWriters = true; }
       } else {
         // No catalogue contract matched, or the reply was unusable: the need keeps its own writer. The
         // plain no-match is recorded only where no stage located a more specific reason already, so a
@@ -785,7 +793,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     else if (need.status === "missing" && needReason(quotePass.rejected,need.id) !== "") { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": missing — "+need.reason); }
   }
   if (writeable.length > 0) {
-    let written: writing.Result = await writing.run({original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification,language:input.language,pack:input.pack,target:input.target,plan:plan,answers:input.answers,base:composition,computations:computations,openNeeds:writeable,providers:providers,registry:registry,clockIntervalMs:input.clockIntervalMs,clockToleranceMs:input.clockToleranceMs});
+    let written: writing.Result = await writing.run({original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification,language:input.language,pack:input.pack,target:input.target,plan:plan,answers:input.answers,base:composition,computations:computations,openNeeds:writeable,separate:splitWriters,providers:providers,registry:registry,clockIntervalMs:input.clockIntervalMs,clockToleranceMs:input.clockToleranceMs});
     attempts = attempts+written.attempts;
     // The writer's own draft is admitted before emission too; its verdict is an authority decision
     // that ends the request instead of falling back to a partial composition. One predicate decides

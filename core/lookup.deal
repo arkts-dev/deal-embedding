@@ -5,15 +5,20 @@ import * as identity from "embedding/construction-identity";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 
-// Missing-need lookup (docs/spec-v0.8.md:495; generation-recovery-and-source-editing "Lookup and
-// refusals"). Missing needs are looked up concurrently by meaning in one batch call; a result is cached
-// by need and contract digest; one lookup returns at most 8000 content characters of complete
-// catalogue contracts in catalogue order with its found/unavailable status. Only a refusal that names
-// exactly that one provider need is cached: a bare or multi-need refusal is unresolved, so its writers
-// are split and it is asked again on reentry. The session carries the cache and the retained counters
-// across reentry.
+// Missing-need lookup (docs/spec-v0.8.md:495; generation-recovery-and-source-editing "Missing-need
+// lookup and refusal cache"). Missing needs are looked up concurrently by meaning in one batch call; a
+// result is cached by need and contract digest; one lookup returns at most 8000 content characters of
+// complete catalogue contracts in catalogue order with its found/unavailable status. A refusal keeps the
+// scope its reply published: the needs it names are the needs it refuses, so a named refusal affects only
+// that need and the composition route splits the writers for a bare or multi-need one. Only a refusal that
+// names exactly that one provider need is cached, so a bare or multi-need refusal is unresolved and it is
+// asked again on reentry. The session carries the cache and the retained counters across reentry.
 export class Entry { need: string; digest: string; status: string; kind: string; content: string; reason: string; }
 export class Session { cache: Entry[]; used: number; }
+// One need's lookup result. `scoped` is the refusal's published scope: true only when the reply refused
+// exactly this need, which is what makes it that need's own verdict (and the only refusal shape the cache
+// keeps); a bare or multi-need refusal is `scoped` false, so it is never attributed to a need as its
+// verdict and the writers split instead. `cacheable` is the same rule made explicit for the session cache.
 export class Outcome { need: string; status: string; kind: string; content: string; reason: string; scoped: boolean; cacheable: boolean; }
 // The kinds one missing need may be filled with, in catalogue order: the one kind-table owner issues
 // them from the same eligibility predicate the Select and alignment batches use, so a lookup never
