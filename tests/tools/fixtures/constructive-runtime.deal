@@ -218,14 +218,16 @@ async function rejection(helper: string, value: string, dependencies: string[]):
   }
 }
 // The paths a constructive calculation must never smuggle a committed value through, and the shape it
-// must be allowed: a write to the state parameter, a field write to that parameter after rebinding it to
-// a container this helper allocated, a write through a local that borrows a state array, a write through a
-// local whose borrow an early break leaves in place, a write through a local whose borrow a caught throw,
-// a checked call that can throw or a runtime check that fails leaves in place, a write at the top of a loop
-// body whose previous iteration left the local naming the state array it borrowed, a loop binding that
-// shadows a fresh local, an asserted state element and an indirect callee the summary cannot inspect stay
-// refused with their own located reasons, while a locally defined pure function is a call the checked
-// summary resolves and admits, an undeclared state read inside an assignment, in a method
+// must be allowed: a write to the state parameter, a write through a local that borrows a state array, a
+// write through a local whose borrow an early break leaves in place, a write through a local whose borrow a
+// caught throw, a checked call that can throw or a runtime check that fails leaves in place, a write at the
+// top of a loop body whose previous iteration left the local naming the state array it borrowed, a loop
+// binding that shadows a fresh local, an asserted state element and an indirect callee the summary cannot
+// inspect stay refused with their own located reasons, while a locally defined pure function is a call the
+// checked summary resolves and admits. A field write to the state parameter after rebinding it to a
+// container this helper allocated is the one control the pinned compiler cannot decide: its own effect
+// analysis fails, so its outcome is reported separately as unresolved and never as a refusal or an
+// admission. An undeclared state read inside an assignment, in a method
 // receiver or through a local that borrows the state parameter is still a read, a nested element write
 // through a borrowed alias mutates committed state, while building an array this helper allocated itself,
 // keeping that freshness through an alias of the copy and writing the slots of a checked `concat` result

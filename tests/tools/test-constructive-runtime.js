@@ -8,6 +8,12 @@
 // never read as an admission.
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert'),cp=require('child_process');
 const stage=path.resolve(process.argv[2]),base=path.join(stage,'js'),classpath=process.argv[3],root=process.cwd(),sources={};
+// The plan fixture's batched analyses of the whole composition are the largest calls this harness makes:
+// the first ones measured 15-17 s on an already busy host, at the transport's 15 s diagnostic default. That
+// default is declared below the cost this one harness asks for, so a preparation call timed out and no
+// assertion even ran. The lane's own 480 s bound still stops a runaway mechanism, and a call that times out
+// is still a failed run; only the per-call budget is declared above the measured cost.
+if(process.env.DEAL_SYNTAX_TIMEOUT_MS===undefined)process.env.DEAL_SYNTAX_TIMEOUT_MS='60000';
 const transport=require('./fixtures/syntax-transport.js')(classpath);
 function walk(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))sources[path.relative(base,file)]=fs.readFileSync(file,'utf8');}}
 walk(base);
@@ -28,15 +34,17 @@ async function step(name){
   await new Promise(resolve=>setImmediate(resolve));
   for(const request of JSON.parse(vm.runInContext('dealCapabilities.take()',context))){
    assert.equal(request.module,'embedding/fragment-syntax','unissued mechanism reached: '+request.module);
-   // A request the mechanism itself refused is the host's answer for it, so the typed refusal is delivered
-   // to the isolate: a pair the checked compiler cannot analyse reports that outcome as the control's
-   // verdict instead of ending the harness. Anything else - a timeout, a closed stream, a malformed or
+   // A request the mechanism answered with its own typed failure is the host's answer for it, so that
+   // answer is delivered to the isolate: a pair the checked compiler cannot analyse reports that outcome as
+   // the control's verdict instead of ending the harness. The code keeps the host's classification - only a
+   // source diagnostic is FRAGMENT_SYNTAX; any other mechanism failure is a framework fault, reported as
+   // unresolved, never as a syntax refusal. Anything else - a timeout, a closed stream, a malformed or
    // unsolicited line - is a broken transport and still fails this run.
    let reply;
    try{reply={id:request.id,ok:true,value:await transport.invoke(request.function,request.args[0])};}
    catch(failure){
     if(failure.mechanismReply!==true)throw failure;
-    reply={id:request.id,ok:false,error:{code:'FRAGMENT_SYNTAX',message:String(failure.message)}};
+    reply={id:request.id,ok:false,error:{code:failure.syntaxDiagnostic===true?'FRAGMENT_SYNTAX':'FRAGMENT_FAULT',message:String(failure.message)}};
    }
    context.reply=reply;
    vm.runInContext('dealCapabilities.deliver([reply])',context);
@@ -166,12 +174,13 @@ function admitted(index,control){
 
 // ---- the controls the checked compiler could not decide are reported apart from the verdicts below: an
 // assembly that failed inside the compiler's own effect analysis neither refuses with a located reason nor
-// admits, so it is not read as a rejection it did not make and not silently dropped either. The exact outcome
-// of each is declared here, so a run that decides the control - or fails differently - fails this assertion
-// until the expectation is revisited.
+// admits, so it is not read as a rejection it did not make and not silently dropped either. The failure is
+// delivered with the host's fault classification, because the compiler raised an exception it did not locate
+// in the fragment source, so it is no syntax diagnostic. The exact outcome of each is declared here, so a run
+// that decides the control - or fails differently - fails this assertion until the expectation is revisited.
 const unresolved=controls.map((entry,index)=>({index:index,entry:entry})).filter(item=>item.entry.verdict==='unresolved');
 assert.deepStrictEqual(unresolved.map(item=>item.index+': '+item.entry.cause+' '+item.entry.message),
- ['1: FRAGMENT_SYNTAX UnsupportedOperationException: Invalid fragment syntax'],
+ ['1: FRAGMENT_FAULT UnsupportedOperationException: Invalid fragment syntax'],
  'the constructive controls the checked compiler could not decide are not the declared ones: '+JSON.stringify(unresolved));
 for(const item of unresolved)console.error('unresolved constructive control '+item.index+' ('+item.entry.cause+'): '+item.entry.message);
 
