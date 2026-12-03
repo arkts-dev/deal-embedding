@@ -245,7 +245,7 @@ assert(offered.items.includes('checklist'),'the standalone kinds stay issued: '+
 // and is an unresolved registry reference when it did not, each locating the reference; the dispatches
 // cover itinerary navigation, itinerary calendar, per-row reminder scheduling, dose reconciliation and
 // the calendar event, plus the three unresolved refusals.
-assert.strictEqual(results.registryRefusals,13,'every issued dispatch, unready refusal, unissued reference, descriptor panel and live figure emission ran, none silently dropped');
+assert.strictEqual(results.registryRefusals,14,'every issued dispatch, unready refusal, unissued reference, descriptor panel and live figure emission ran, none silently dropped');
 // A kind whose readers are all optional takes its declared assembly fallbacks, so it is issued for a
 // standalone need too; a kind with a required reader waits for the publisher the need requests.
 assert(offered.items.includes('search_list')&&offered.items.includes('master_list')&&offered.items.includes('itinerary'),'an optional-reader kind is offered for a standalone need: '+JSON.stringify(offered.items));

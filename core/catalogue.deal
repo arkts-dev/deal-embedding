@@ -2111,6 +2111,11 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
   } else {
     s.reject("Unsupported catalogue kind: "+kind);
   }
+  // A catalogue-issued day field/helper is checked before global assembly adds its imports. Carry
+  // the real module declaration in the fragment closure as well, never an ambient unresolved alias.
+  let dayUsed: boolean = helpers.includes("embeddingDay.") || body.includes("embeddingDay.");
+  for (let entry of fields) { if (entry.initial.includes("embeddingDay.")) { dayUsed = true; } }
+  if (dayUsed) { declarations = "import * as embeddingDay from \"embedding/day\";\n"+declarations; }
   let view: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){"+body+"}}";
   let instance: screens.Instance = {id:id,kind:kind,origin:"catalogue",parameters:parameters,fragment:{declarations:declarations,fields:fields,updates:updates,effects:effects,helpers:helpers,view:view,options:[],content:[],ports:ports,holes:holes,covers:[entry.need],owns:[id]},bodies:{},dispatches:dispatched};
   // The private clock drivers are instance metadata, exactly as a part instance carries them: the

@@ -325,6 +325,7 @@ function assertWholeBindings(asks,snapshot,acceptedSource,acceptedMetadata){
  assert.equal(slots[0].action,'record','the slot names no issued operation: '+JSON.stringify(slots[0]));
 }
 async function run(mode){
+ if(transport)transport.reset(); // one compiler-artifact lifetime per generation, even for equal contracts
  // The frozen target is host configuration, chosen per request and never derived from source.
  frozenTarget=mode==='classified-chat'||mode==='chat-projection'||mode==='chat-orphan'||mode==='chat-whole'||mode==='chat-omitted-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?'chat':'screen';
  // Published output is replaced only by a validated candidate compile; no previous mode survives.

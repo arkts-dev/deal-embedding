@@ -85,11 +85,15 @@ export async function day(): Promise<string> { return await localGroup("day"); }
 // emitted effects, the packaged session and a stubbed capability adapter prove the executed behavior.
 function wireType(kind: string): embedding.WireType { return {kind:kind,fields:[],element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
 function contract(module: string, functions: embedding.CapabilityFunction[]): embedding.CapabilityContract { return {module:module,description:"",version:1,functions:functions}; }
-export async function calendar(): Promise<string> {
-  let issued: bindings.Registry = bindings.create([
+export function calendarContracts(): string {
+  return s.encode([
     contract("host/calendar",[{name:"create",description:"Create the selected event",parameters:[],result:wireType("null")}]),
     contract("host/navigation",[{name:"open",description:"Open directions to the selected stop",parameters:[],result:wireType("null")}])
   ]);
+}
+export async function calendar(): Promise<string> {
+  let contracts: embedding.CapabilityContract[] = JSON.parse(calendarContracts());
+  let issued: bindings.Registry = bindings.create(contracts);
   issued.bindings[0] = {id:"calendar_op",module:"host/calendar",function:"create",arguments:{},parameterOrder:[],owner:"host",evidence:{request:"",facts:"",quote:"",sources:[]}};
   issued.bindings[1] = {id:"nav_op",module:"host/navigation",function:"open",arguments:{},parameterOrder:[],owner:"host",evidence:{request:"",facts:"",quote:"",sources:[]}};
   let composition: screens.Composition = {screen:{title:"Catalogue",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[]},bindings:{},actions:{},connections:[]};

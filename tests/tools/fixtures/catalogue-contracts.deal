@@ -644,6 +644,9 @@ export async function registryRefusals(): Promise<number> {
   let searchLive: screens.Instance = await catalogue.instantiate(searchEntry,bindings.create([]));
   insist(searchLive.fragment.view.includes("intervalMs: 300000"),"live_figure did not poll a search source at three hundred seconds");
   count = count+1;
+  let fuel: screens.Instance = await catalogue.instantiate({need:"fuel",definition:definition("quick_log"),parameters:await accepts("quick_log","{\"amount\":1,\"unit\":\"cup\",\"goal\":8}"),accepted:true,reason:""},bindings.create([]));
+  insist(fuel.fragment.declarations.includes("import * as embeddingDay from \"embedding/day\";"),"day helper lacks its checked import closure");
+  count = count+1;
   return count;
 }
 

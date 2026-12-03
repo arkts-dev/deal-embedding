@@ -20,6 +20,8 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
     .catch(error=>{steps.failure={name:error.name,message:error.message,code:error.code};steps.finished=true;});};`, context);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function step(name) {
+  transport.reset();
+  const modules = {'host/probe.d.deal': fs.readFileSync(path.join(stage, 'host-probe.d.deal'), 'utf8')};
   vm.runInContext('startStep(' + JSON.stringify(name) + ')', context);
   for (let turn = 0; turn < 20000; turn++) {
     await tick();
@@ -27,7 +29,7 @@ async function step(name) {
       let reply = { id: request.id, ok: true, value: null };
       if (request.module === 'embedding/fragment-syntax') {
         let output;
-        try { output = { status: 0, stdout: await transport.invoke(request.function, request.args[0]) }; }
+        try { output = { status: 0, stdout: await transport.invoke(request.function, request.args[0], modules) }; }
         catch (error) { if (!error.syntaxDiagnostic) throw error; output = { status: 1, stderr: String(error) }; }
         if (output.status !== 0) throw Error('fragment mechanism failed: ' + output.stderr);
         reply.value = output.stdout;

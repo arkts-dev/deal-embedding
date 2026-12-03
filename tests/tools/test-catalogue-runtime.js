@@ -29,6 +29,9 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
    .then(value=>{steps.value=value;steps.finished=true;})
    .catch(error=>{steps.failure={name:error.name,message:error.message,code:error.code,stack:error.stack};steps.finished=true;});};`,context);
 async function step(name){
+ transport.reset();
+ const contracts=name==='calendar'?JSON.parse(vm.runInContext('entry.calendarContracts.$f()',context)):[];
+ const modules=Object.fromEntries(contracts.map(contract=>[contract.module+'.d.deal',require('./fixtures/provider-contract.js').declaration(contract)]));
  vm.runInContext('startStep('+JSON.stringify(name)+')',context);
  for(let turn=0;turn<6000;turn++){
   await new Promise(resolve=>setImmediate(resolve));
@@ -38,7 +41,7 @@ async function step(name){
    else {
     assert.equal(request.module,'embedding/fragment-syntax','unissued mechanism reached: '+request.module);
     let output;
-    try { output={status:0,stdout:await transport.invoke(request.function,request.args[0])}; }
+    try { output={status:0,stdout:await transport.invoke(request.function,request.args[0],modules)}; }
     catch(error) { if(!error.syntaxDiagnostic)throw error; output={status:1,stderr:String(error)}; }
     // A rejected fragment is a capability failure the compiled policy can catch, exactly as the
     // production generation bridge reports it; a toolchain fault is never reported as a rejection.

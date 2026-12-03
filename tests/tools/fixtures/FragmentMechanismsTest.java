@@ -90,6 +90,16 @@ public final class FragmentMechanismsTest {
         var invalid=(Map<?,?>)FragmentAnalysis.functions("function update(state: AppState): AppState { let next: AppState = {value: missing}; return next; }",types).get("update");
         if(!Boolean.TRUE.equals(invalid.get("indirect")))throw new AssertionError("Invalid closure became a safety proof: "+invalid);
     }
+    private static void externalEffects() {
+        var previous=FragmentSyntax.HOST.get();
+        try {
+            FragmentSyntax.HOST.set(Map.of("external.d.deal","export function fact(): number;"));
+            String text="import * as host from \"external\"; function update(state: AppState): AppState { return {value: host.fact()}; }";
+            var snapshot=FragmentQualifier.prepare(text,Map.of("value","number"),new HashSet<>(),List.of("value"));FragmentSyntax.valid(snapshot);
+            var fact=(Map<?,?>)FragmentAnalysis.functions(text,Map.of("value","number")).get("update");
+            if(!Boolean.TRUE.equals(fact.get("indirect"))||((List<?>)fact.get("unknowns")).isEmpty())throw new AssertionError("External declaration invented complete effects: "+fact);
+        } finally { FragmentSyntax.HOST.set(previous); }
+    }
     private static void transportLifetime() {
         var scope=new FragmentMechanisms.TransportSession();
         var first=scope.acquire(Map.of("provider.d.deal","export function value(): number;"),false);
@@ -106,6 +116,8 @@ public final class FragmentMechanismsTest {
         if(FragmentSyntax.HOST.get()!=previous)throw new AssertionError("Session leaked host closure");
     }
     public static void main(String[] args) throws Exception {
+        externalEffects();
+        if(args.length==1&&args[0].equals("external-effects")){System.out.println("external declarations: valid closure retains unresolved effects, no native purity exemption");return;}
         transportLifetime();
         if(args.length==1&&args[0].equals("transport-lifetime")){System.out.println("transport Session: content identity, reuse, reset and host isolation passed");return;}
         returnProjection();
