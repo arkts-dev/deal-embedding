@@ -68,9 +68,21 @@ public final class FragmentSyntax {
     static SourceSnapshot check(String source,Map<String,String> types){
         var original=parse(source);var statements=new ArrayList<StatementNode>();var imports=new HashSet<String>();
         for(var n:original.statements())if(!(n instanceof ImportDeclaration i)||imports.add(i.alias()+"\n"+i.modulePath()))statements.add(n);
+        // Fragment regions can contribute imports independently. One canonical module layout puts
+        // their exact source slices first, deduplicating only identical module/alias pairs. This is
+        // private elaboration, never an edit of the revision-bound authored source.
+        boolean declaration=false,lateImport=false;
+        for(var n:original.statements())if(n instanceof ImportDeclaration){if(declaration)lateImport=true;}else declaration=true;
         String text=source;
-        var retained=Collections.newSetFromMap(new IdentityHashMap<StatementNode,Boolean>());retained.addAll(statements);
-        for(int i=original.statements().size()-1;i>=0;i--){var n=original.statements().get(i);if(!retained.contains(n)){var span=((ImportDeclaration)n).span();text=text.substring(0,span.startScalarOffset())+text.substring(span.endScalarOffset());}}
+        if(lateImport){
+            var body=new StringBuilder(source);var header=new StringBuilder();
+            for(var n:statements)if(n instanceof ImportDeclaration)header.append(source,n.span().startScalarOffset(),n.span().endScalarOffset()).append('\n');
+            for(int i=original.statements().size()-1;i>=0;i--){var n=original.statements().get(i);if(n instanceof ImportDeclaration)body.delete(n.span().startScalarOffset(),n.span().endScalarOffset());}
+            text=header.append(body).toString();
+        }else if(statements.size()!=original.statements().size()){
+            var retained=Collections.newSetFromMap(new IdentityHashMap<StatementNode,Boolean>());retained.addAll(statements);
+            for(int i=original.statements().size()-1;i>=0;i--){var n=original.statements().get(i);if(!retained.contains(n))text=text.substring(0,n.span().startScalarOffset())+text.substring(n.span().endScalarOffset());}
+        }
         if(statements.stream().map(FragmentSyntax::unwrap).noneMatch(n->n instanceof ClassDeclaration c&&c.name().equals("AppState")))text+="\n"+appState(types);
         var sources=modules();sources.put(MODULE,text);return checked(sources);
     }

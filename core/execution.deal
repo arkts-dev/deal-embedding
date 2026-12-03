@@ -625,7 +625,7 @@ function sessionFacts(part: EmittedExchange): string {
 // and target, and anything else needs an approval that names this target and the argument snapshot it
 // approved. The readiness of the validated arguments is part of the same admission, so an unavailable
 // source is never dispatched as its placeholder.
-function authorityChecks(part: EmittedExchange, template: string): string {
+function authorityChecks(part: EmittedExchange, template: string, snapshot: string): string {
   let target: string = literals.quote(part.moduleName+"/"+part.functionName);
   return "  if(lifetime === \"\"){"+refuse(template,"\"REVOKED\"","\"Session lifetime is unknown\"")+"}\n"
     +"  if(!granted){"+refuse(template,"\"DENIED\"","\"Module is not granted\"")+"}\n"
@@ -633,7 +633,7 @@ function authorityChecks(part: EmittedExchange, template: string): string {
     +"  if(classification === \"\"){"+refuse(template,"\"INVALID_ARGUMENT\"","\"Undisclosed function\"")+"}\n"
     +"  if(classification === \"mutating\"){\n"
     +"    if(confirmation === \"denied\"){"+refuse(template,"\"DENIED\"","\"Host denied the mutation\"")+"}\n"
-    +"    if(!(origin === \"generated\" && requestAuthorizes && requestTarget === "+target+" && sameSnapshot(requestArguments,("+part.arguments+" as string)))){\n"
+    +"    if(!(origin === \"generated\" && requestAuthorizes && requestTarget === "+target+" && "+snapshot+"(requestArguments,("+part.arguments+" as string)))){\n"
     +"      if(confirmation === \"stale\"){"+refuse(template,"\"DENIED\"","\"Confirmation no longer correlates\"")+"}\n"
     +"      if(confirmation !== \"approved\"){"+refuse(template,"\"DENIED\"","\"Mutation requires host confirmation\"")+"}\n"
     +"    }\n"
@@ -645,7 +645,7 @@ function authorityChecks(part: EmittedExchange, template: string): string {
 // operation's own recorded deadline, and the currentness hook decides the rest of the invocation: a
 // pending operation, this sequence, this phase, the live revision of its dependency set, ready and
 // unexpired prerequisites.
-function currentnessChecks(part: EmittedExchange, template: string): string {
+function currentnessChecks(part: EmittedExchange, template: string, current: string): string {
   let operation: string = part.operation;
   return "  let windowed:boolean = relative >= 0 || absolute >= 0;\n"
     +"  let expiresAt:number = -1;\n"
@@ -653,7 +653,7 @@ function currentnessChecks(part: EmittedExchange, template: string): string {
     +"  else if(absolute >= 0){ expiresAt = absolute; }\n"
     +"  if(windowed && expiresAt < now){"+refuse(template,"\"EXPIRED\"","\"Invocation window already passed\"")+"}\n"
     +"  if(state.expires_"+operation+" !== 0 && state.expires_"+operation+" < now){"+refuse(template,"\"EXPIRED\"","\"Operation window has passed\"")+"}\n"
-    +"  if(!invocationCurrent(state,"+literals.quote(operation)+",sequence,phase,revision)){"+refuse(template,"\"NOT_ADMITTED\"","\"Invocation is not current\"")+"}\n";
+    +"  if(!("+(current === "contextCurrent" ? "(contextCurrent["+literals.quote(part.operation+"/"+part.phase)+"] as boolean)" : current+"(state,"+literals.quote(operation)+",sequence,phase,revision)")+")){"+refuse(template,"\"NOT_ADMITTED\"","\"Invocation is not current\"")+"}\n";
 }
 // The catalogue exchange's refusals answer its own declared completion, so the attempt they retire is the
 // one the effect was started for.
@@ -667,7 +667,11 @@ function exchangeReplyRefusal(part: EmittedExchange): string { return "return re
 export function emittedSend(part: EmittedExchange): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.moduleName); s.identifier(part.functionName);
   s.nonblank(part.phase); s.identifier(part.pending); s.identifier(part.sequence); s.nonblank(part.ready); s.nonblank(part.arguments);
-  return sessionFacts(part)+attemptFacts(part)+authorityChecks(part,exchangeRefusal(part))+currentnessChecks(part,exchangeRefusal(part));
+  return exchangeSend(part,"invocationCurrent","sameSnapshot");
+}
+export function contextualSend(part: EmittedExchange): string { return exchangeSend(part,"contextCurrent","snapshotMatches"); }
+function exchangeSend(part: EmittedExchange, current: string, snapshot: string): string {
+  return sessionFacts(part)+attemptFacts(part)+authorityChecks(part,exchangeRefusal(part),snapshot)+currentnessChecks(part,exchangeRefusal(part),current);
 }
 // The reply admission: the Session facts and the invocation window are re-read after the call, so a grant
 // withdrawn, an epoch or lifetime that moved, a clock period that changed, a window that passed or a host
@@ -705,9 +709,14 @@ export function emittedAttempt(part: EmittedExchange): string {
 // the live expiry reading has not retired it. An obsolete completion publishes no business result; the
 // caller's own bookkeeping retires only its own attempt.
 export function emittedCurrent(part: EmittedExchange, retire: string): string {
+  return emittedCurrentGuard(part,retire,"invocationCurrent(expireOperations(state, action.at, session.period()),"+literals.quote(part.operation)+",action.sequence,"+literals.quote(part.phase)+",action.revision)");
+}
+// Catalogue reducers receive the composed decision only when the real closure is available.
+export function contextualCurrent(part: EmittedExchange, retire: string): string { return emittedCurrentGuard(part,retire,"(contextCurrent["+literals.quote(part.operation+"/"+part.phase)+"] as boolean)"); }
+function emittedCurrentGuard(part: EmittedExchange, retire: string, guard: string): string {
   s.identifier(part.id); s.identifier(part.operation); s.identifier(part.pending); s.identifier(part.sequence); s.nonblank(part.phase); s.nonblank(retire);
   let operation: string = part.operation;
-  return "  if(!invocationCurrent(expireOperations(state, action.at, session.period()),"+literals.quote(operation)+",action.sequence,"+literals.quote(part.phase)+",action.revision)){\n"
+  return "  if(!("+guard+")){\n"
     +"    return {"+retire+"};\n"
     +"  }\n";
 }
@@ -738,7 +747,7 @@ export function emittedEffectSend(part: EmittedEffect): string {
   s.identifier(part.id); s.identifier(part.operation); s.nonblank(part.moduleName); s.identifier(part.functionName);
   s.nonblank(part.phase); s.identifier(part.attempt); s.identifier(part.action); s.nonblank(part.arguments);
   let exchange: EmittedExchange = {id:part.id,operation:part.operation,moduleName:part.moduleName,functionName:part.functionName,phase:part.phase,pending:part.attempt,sequence:part.attempt,ready:"true",arguments:part.arguments};
-  return sessionFacts(exchange)+attemptFacts(exchange)+authorityChecks(exchange,effectRefusal(part))+currentnessChecks(exchange,effectRefusal(part))
+  return sessionFacts(exchange)+attemptFacts(exchange)+authorityChecks(exchange,effectRefusal(part),"sameSnapshot")+currentnessChecks(exchange,effectRefusal(part),"invocationCurrent")
     +"  if((state."+part.attempt+" as "+part.action+") !== action){"+refuse(effectRefusal(part),"\"NOT_ADMITTED\"","\"Not admitted\"")+"}\n";
 }
 // The written effect's reply admission: the Session facts are re-read after the call, and the admission

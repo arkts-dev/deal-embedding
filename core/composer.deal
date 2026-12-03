@@ -305,6 +305,25 @@ function selection(record: screens.Dispatch): string {
   if (record.select === "") { return "true"; }
   return "action."+s.identifier(record.select)+" === "+literals.quote(record.value);
 }
+// Late-bound composer dependencies are explicit inputs of real catalogue helpers. Local checking
+// sees their honest types; wrappers evaluate the genuine hooks, never fabricated checking bodies.
+function helperArguments(composition: screens.Composition, id: string, fn: string, state: string, action: string): string {
+  let result: string = ""; let current: string = ""; let separator: string = ""; let day: boolean = false; let send: boolean = false;
+  for (let instance of composition.screen.instances) { if (instance.id === id) {
+    for (let dependency of (instance.context ?? [])) { if (dependency.function === fn) {
+      if (dependency.kind === "send") { send = true; }
+      if (dependency.kind === "day") { return ", embeddingDay.localDay()"; }
+      if (dependency.kind === "current-day") { day = true; }
+      let key: string = dependency.operation+"/"+dependency.phase;
+      let decision: string = "invocationCurrent(expireOperations("+state+", "+action+".at, session.period()), "+literals.quote(dependency.operation)+", "+action+".sequence, "+literals.quote(dependency.phase)+", "+action+".revision)";
+      if (dependency.kind === "send") { decision = "invocationCurrent("+state+", "+literals.quote(dependency.operation)+", "+state+".sequence_"+dependency.operation+", "+literals.quote(dependency.phase)+", "+state+".revision_"+dependency.operation+")"; }
+      current = current+separator+literals.quote(key)+": "+decision;
+      separator = ", ";
+    } }
+  } }
+  if (current !== "") { result = ", {"+current+"}"; if (day) { result = result+", embeddingDay.localDay()"; } if (send) { result = result+", sameSnapshot"; } }
+  return result;
+}
 function issuedField(fields: Field[], name: string): boolean { for (let entry of fields) { if (entry.name === name) { return true; } } return false; }
 // A slot's `reads` is the need read subset that resolves to an issued plan or composition source
 // identifier, so a read this candidate never issued is not carried as a route admission would check.
@@ -329,7 +348,21 @@ export async function assembleWith(composition: screens.Composition, computation
   let instances: string[] = []; let storageNames: string[] = [];
   // Parsed syntax facts per instance: ownership and storage admission decide over these.
   let ownershipFacts: Record<string, unknown> = {}; let holesByInstance: Record<string, string> = {};
+  let checkingTypes: Record<string, unknown> = {};
   for (let instance of composition.screen.instances) {
+    for (let dependency of (instance.context ?? [])) {
+      if (instance.origin !== "catalogue") { s.reject("Helper context outside catalogue"); }
+      let matched: boolean = false;
+      if (dependency.kind === "day") {
+        for (let handler of instance.fragment.updates) { if (handler.function === dependency.function) { matched = true; } }
+      } else {
+        for (let record of (instance.dispatches ?? [])) { if (record.operation === dependency.operation && record.phase === dependency.phase) {
+          if (dependency.kind === "send" && record.outcome === "") { for (let handler of instance.fragment.effects) { if (handler.action === record.action && handler.function === dependency.function) { matched = true; } } }
+          if ((dependency.kind === "current" || dependency.kind === "current-day") && record.outcome !== "") { for (let handler of instance.fragment.updates) { if (handler.action === record.action && handler.function === dependency.function) { matched = true; } } }
+        } }
+      }
+      if (!matched) { s.reject("Helper context names no issued handler: "+instance.id+"."+dependency.function); }
+    }
     // Reject unissued imports in compiled policy before asking the checked compiler for their facts.
     let importsOnly: Record<string, unknown> = JSON.parse(await syntax.describe(s.encode({classes:instance.fragment.declarations,fields:"",functions:instance.fragment.helpers,view:instance.fragment.view})));
     for (let item of decoded.records(importsOnly.imports)) {
@@ -360,6 +393,17 @@ export async function assembleWith(composition: screens.Composition, computation
         } }
       } }
     } }
+    // Issued operation records and descriptor drafts are part of the same local layout at every
+    // checking stage, not added only after ownership/purity has checked an incomplete closure.
+    for (let record of (instance.dispatches ?? [])) {
+      for (let suffix of ["revision","status","sequence","phase","expires","expired"]) {
+        stateTypes[suffix+"_"+record.operation] = suffix === "status" || suffix === "phase" ? "string" : (suffix === "expired" ? "boolean" : "number");
+      }
+    }
+    if (instance.kind === "intent_panel") { for (let entry of descriptorFields) {
+      if (s.contains(s.stringArray(instance.parameters.actionIds),entry.descriptor)) { stateTypes[entry.name] = entry.type; }
+    } }
+    checkingTypes[instance.id] = stateTypes;
     ownershipFacts[instance.id] = JSON.parse(await syntax.analyzeFunctions(s.encode({source:instance.fragment.declarations+"\n"+instance.fragment.helpers+"\n"+holes,types:stateTypes})));
   }
   let allComputations: Computation[] = [];
@@ -399,7 +443,7 @@ export async function assembleWith(composition: screens.Composition, computation
     // An effect completion must also be an action class this owner exports; a result action no
     // declaration carries cannot be constructed or dispatched.
     for (let completion of completions) { if (!s.contains(exported,completion)) { s.reject("Undeclared effect completion: "+instance.id+"."+completion); } }
-    let names: Record<string, string> = {}; let fieldNames: Record<string, string> = {}; let types: Record<string, string> = {};
+    let names: Record<string, string> = {}; let fieldNames: Record<string, string> = {}; let types: Record<string, string> = checkingTypes[instance.id] as Record<string, string>;
     for (let category of ["classes","functions","views"]) {
       for (let declaration of decoded.records(raw[category])) { let name: string = s.identifier(declaration.name); if (name === "AppState" || name === "initialState" || name === "recompute" || name === "invocationCurrent" || name === "expireOperations" || name === "admitOperation" || name === "settleOperation" || name === "bump" || name === "bridgePersistedState" || name === "bridgeRestoredState") { s.reject("Composer-owned declaration"); } if (Object.hasOwn(names,name)) { s.reject("Duplicate fragment declaration"); } names[name] = qualified(instance.id,name); }
     }
@@ -1168,7 +1212,7 @@ export async function assembleWith(composition: screens.Composition, computation
         // `unknown` outcome - an invalidated reply or the refusal of a call that already left the lane - is
         // stale, never an error an explicit retry would replay.
         let instant: string = "action."+s.identifier((settles[0] as screens.Dispatch).instant);
-        body = "  let live: AppState = expireOperations(state, "+instant+", session.period());\n  let updated: AppState = recompute("+reducer+"(live, action));\n  let next: AppState = bump(updated, live);\n";
+        body = "  let live: AppState = expireOperations(state, "+instant+", session.period());\n  let updated: AppState = recompute("+reducer+"(live, action"+helperArguments(composition,item.id,update.function,"live","action")+"));\n  let next: AppState = bump(updated, live);\n";
         for (let record of settles) {
           let sequence: string = "action."+s.identifier(record.attempt);
           let settled: string = "next."+qualified(item.id,record.outcome);
@@ -1202,7 +1246,7 @@ export async function assembleWith(composition: screens.Composition, computation
           tappedCount = tappedCount+1;
         } }
         if (tappedCount === 0) {
-          body = "  let updated: AppState = recompute("+reducer+"(state, action));\n  return bump(updated, state);\n";
+          body = "  let updated: AppState = recompute("+reducer+"(state, action"+helperArguments(composition,item.id,update.function,"state","action")+"));\n  return bump(updated, state);\n";
         } else {
           body = "  let updated: AppState = recompute("+reducer+"(state, action));\n"+captures
             +"  let tapped: AppState = "+copyExpression(allFields,captured,"updated")+";\n"
@@ -1226,7 +1270,7 @@ export async function assembleWith(composition: screens.Composition, computation
       for (let record of dispatchesByInstance[item.id] as screens.Dispatch[]) { if (record.action === effect.action && record.outcome.trim() === "" && record.attempt === "") { linked[linked.length] = record; } }
       if (linked.length > 1) { s.reject("Effect dispatches more than one issued operation: "+item.id+"."+effect.action); }
       if (linked.length === 0) {
-        declarations = declarations+"// @ui-effect\nexport async function effect_"+action+"(state: AppState, action: "+action+"): Promise<"+result+"> {\n  return await "+qualified(item.id,effect.function)+"(state, action);\n}\n";
+        declarations = declarations+"// @ui-effect\nexport async function effect_"+action+"(state: AppState, action: "+action+"): Promise<"+result+"> {\n  return await "+qualified(item.id,effect.function)+"(state, action"+helperArguments(composition,item.id,effect.function,"state","action")+");\n}\n";
       } else {
         let record: screens.Dispatch = linked[0];
         let call: OperationRecord | null = null;
@@ -1488,29 +1532,24 @@ export async function assembleWith(composition: screens.Composition, computation
             if (!found) { s.reject("Unissued computation dependency"); }
           }
           let purity: policy.Facts = factsByInstance[instance.id] as policy.Facts;
-          // Mechanisms are independent; DEAL consumes results in the original validation order.
-          // Per-item failures remain classified, so a later syntax error cannot hide a prior policy rejection.
-          let requests: SyntaxRequest[] = [];
-          for (let source of [computation.ready,computation.value,computation.reason]) {
-            requests[requests.length] = {function:"analyzeExpression",input:s.encode({source:source,types:types,context:purity.source})};
-          }
+          // Each expression has one checked revision for facts and emission. Keep its own syntax
+          // transport bound: a batch of three complete compiler closures must not share one 15s call.
           let sources: string[] = [computation.ready,computation.value,computation.reason];
           let expected: string[] = ["boolean",types[computation.field] as string,"string"];
           let variables: Record<string, string> = {state:"AppState"};
+          let elaborated: string[] = [];
           for (let index of [0,1,2]) {
-            requests[requests.length] = {function:"expression",input:s.encode({source:sources[index],expected:expected[index],names:names,fields:fields,types:types,variables:variables,context:purity.source})};
-          }
-          let results: SyntaxResult[] = JSON.parse(await syntax.batch(s.encode({requests:requests})));
-          for (let index of [0,1,2]) {
-            try { policy.checkedExpression(syntaxValue(results[index]),purity,allowedReads); }
+            let value: string = await syntax.elaborateExpression(s.encode({source:sources[index],expected:expected[index],names:names,fields:fields,types:types,variables:variables,context:purity.source}));
+            let facts: Record<string, unknown> = JSON.parse(value); elaborated[elaborated.length] = s.text(facts.source);
+            try { policy.checkedExpression(value,purity,allowedReads); }
             catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } s.reject("Computation "+computation.instance+"."+computation.field+": "+error.message); }
           }
-          let ready: string = syntaxValue(results[3]);
+          let ready: string = elaborated[0];
           // Readiness is a composer dependency guard, not an optional writer predicate.
           // Short-circuit before any getter when an upstream derived value is unavailable.
           for (let dependency of computation.dependencies) { for (let input of allFields) { if (input.name === dependency && input.role === "derived") { ready = "state."+input.name+"_ready && ("+ready+")"; } } }
-          let value: string = syntaxValue(results[4]);
-          let reason: string = syntaxValue(results[5]);
+          let value: string = elaborated[1];
+          let reason: string = elaborated[2];
           // The live expiry prerequisites this value depends on: the operations whose result surface its
           // read closure reaches, and the deadline pair a provider-bearing part declares for its own
           // result. Expired evidence stays displayed and is never ready, so no calculation and no action
@@ -1792,11 +1831,11 @@ export async function assembleWith(composition: screens.Composition, computation
     for (let arm of composite.arms) {
       let fieldName: string = "arm"+String(index);
       if (!s.contains(decoded.strings(exportedByInstance[arm.instance]),arm.action)) { s.reject("Composite arm action is not exported by its owner: "+arm.instance+"."+arm.action); }
-      let reducer: string = "";
-      for (let prep of prepared) { if (prep.id === arm.instance) { for (let update of prep.updates) { if (update.action === arm.action) { reducer = qualified(prep.id,update.function); } } } }
+      let reducer: string = ""; let localReducer: string = "";
+      for (let prep of prepared) { if (prep.id === arm.instance) { for (let update of prep.updates) { if (update.action === arm.action) { reducer = qualified(prep.id,update.function); localReducer = update.function; } } } }
       if (reducer === "") { s.reject("Composite arm is not an owner reducer: "+arm.instance+"."+arm.action); }
       fieldsEmit = fieldsEmit+fieldName+": "+qualified(arm.instance,arm.action)+"; ";
-      body = body+"  candidate = "+reducer+"(candidate, action."+fieldName+");\n";
+      body = body+"  candidate = "+reducer+"(candidate, action."+fieldName+helperArguments(composition,arm.instance,localReducer,"candidate","action."+fieldName)+");\n";
       armRecords[armRecords.length] = arm.instance+":"+arm.action;
       index = index+1;
     }

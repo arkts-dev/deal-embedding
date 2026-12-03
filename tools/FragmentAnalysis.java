@@ -12,6 +12,9 @@ public final class FragmentAnalysis {
     }
     private static Map<String,Object> analyze(String source,Map<String,String> types,String rootName){
         var snapshot=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+        return analyze(source,types,rootName,snapshot);
+    }
+    private static Map<String,Object> analyze(String source,Map<String,String> types,String rootName,SourceSnapshot snapshot){
         // Keep the full checked closure, but ask the compiler only for the requested entry's
         // transitive effects. Function analysis still requests every declared entry.
         var roots=roots(snapshot,rootName);
@@ -44,6 +47,20 @@ public final class FragmentAnalysis {
         String rootName="fragmentExpression";
         while(context.contains(rootName)||source.contains(rootName))rootName+="_";
         return analyze(context+"\nfunction "+rootName+"(state: AppState): unknown { return "+source+"; }",types,rootName).get(rootName) instanceof Map<?,?> m?copy(m):Map.of();
+    }
+    /** One checked expression revision supplies both safety facts and binding-aware emission. */
+    public static Map<String,Object> elaborate(String expression,Map<String,String> types,String context,String expected,Map<String,String> variables,Map<String,String> names,Map<String,String> fields){
+        String root="fragmentExpression";while(context.contains(root)||expression.contains(root))root+="_";
+        String parameters=variables.entrySet().stream().map(e->e.getKey()+": "+e.getValue()).collect(java.util.stream.Collectors.joining(", "));
+        String text=context+"\nfunction "+root+"("+parameters+"): "+expected+" { return "+expression+"; }";
+        var snapshot=FragmentQualifier.prepare(text,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+        FragmentSyntax.valid(snapshot);
+        var facts=copy((Map<?,?>)analyze(text,types,root,snapshot).get(root));
+        snapshot=FragmentSyntax.rename(snapshot,names,fields);
+        String entry=root;
+        var fn=snapshot.modules().get(FragmentSyntax.MODULE).ast().statements().stream().map(FragmentSyntax::unwrap).filter(n->n instanceof FunctionDeclaration f&&f.name().equals(entry)).map(n->(FunctionDeclaration)n).findFirst().orElseThrow();
+        facts.put("source",FragmentSyntax.print(snapshot,((ReturnStatement)fn.body().statements().getFirst()).expr().orElseThrow()));
+        return facts;
     }
     private static Map<String,Object> copy(Map<?,?> values){var result=new LinkedHashMap<String,Object>();values.forEach((k,v)->result.put((String)k,v));return result;}
     private static String bindingName(SourceSnapshot s,BindingRef b){return FragmentSyntax.name(s.node(s.binding(b).declaration()));}

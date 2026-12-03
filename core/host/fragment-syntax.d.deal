@@ -6,3 +6,5 @@ export function qualify(fragmentJson: string): Promise<string>;
 export function expression(expressionJson: string): Promise<string>;
 export function analyzeFunctions(sourceJson: string): Promise<string>;
 export function analyzeExpression(sourceJson: string): Promise<string>;
+// Facts and checked expression printing from one complete source revision.
+export function elaborateExpression(sourceJson: string): Promise<string>;

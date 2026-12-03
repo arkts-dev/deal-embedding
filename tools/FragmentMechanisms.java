@@ -43,7 +43,7 @@ public final class FragmentMechanisms {
             for (Object item : (List<?>)value.get("requests")) {
                 Map<String,Object> request = object(item);
                 String operation = text(request,"function");
-                if (!Set.of("describe","qualify","expression","analyzeFunctions","analyzeExpression").contains(operation)) throw new IllegalArgumentException("Unknown batched syntax mechanism");
+                if (!Set.of("describe","qualify","expression","analyzeFunctions","analyzeExpression","elaborateExpression").contains(operation)) throw new IllegalArgumentException("Unknown batched syntax mechanism");
                 try { results.add(Map.of("value",call.apply(operation,text(request,"input")),"code","","message","")); }
                 catch (deal.ui.UiDiagnostic | IllegalArgumentException error) {
                     results.add(Map.of("value","","code","FRAGMENT_SYNTAX","message",error.getMessage() == null ? "Invalid fragment syntax" : error.getMessage()));
@@ -56,6 +56,7 @@ public final class FragmentMechanisms {
         return encode(switch(function) {
             case "imports" -> FragmentSyntax.parse(text(value,"source")).statements().stream().filter(statement -> statement instanceof deal.ast.ImportDeclaration).map(statement -> ((deal.ast.ImportDeclaration)statement).modulePath()).toList();
             case "analyzeFunctions" -> FragmentAnalysis.functions(text(value,"source"),value.containsKey("types")?strings(value,"types"):Map.of());
+            case "elaborateExpression" -> FragmentAnalysis.elaborate(text(value,"source"),strings(value,"types"),text(value,"context"),text(value,"expected"),strings(value,"variables"),strings(value,"names"),strings(value,"fields"));
             case "analyzeExpression" -> FragmentAnalysis.expression(text(value,"source"),value.containsKey("types")?strings(value,"types"):Map.of(),value.containsKey("context")?text(value,"context"):"");
             case "describe" -> FragmentRegions.describe(text(value,"classes"),text(value,"fields"),text(value,"functions"),text(value,"view"));
             case "qualify" -> FragmentQualifier.qualify(text(value,"declarations"),text(value,"helpers"),text(value,"view"),strings(value,"names"),strings(value,"fields"),strings(value,"types"),value.containsKey("preserved") ? ((List<?>)value.get("preserved")).stream().map(item -> (String)item).toList() : List.of(),value.containsKey("writable") ? ((List<?>)value.get("writable")).stream().map(item -> (String)item).toList() : new ArrayList<>(strings(value,"fields").keySet()));

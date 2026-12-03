@@ -143,7 +143,27 @@ public final class FragmentMechanismsTest {
         catch(IllegalArgumentException expected) { /* failures also restore the caller's context */ }
         if(FragmentSyntax.HOST.get()!=previous)throw new AssertionError("Session leaked host closure");
     }
+    private static void checkingContext() {
+        var types=Map.of("value","number","rows","number[]");
+        var variables=Map.of("state","AppState");
+        String context="// 😀 context\r\nfunction read(state: AppState): number { return state.value; }\nimport * as day from \"embedding/day\";";
+        var facts=FragmentAnalysis.elaborate("read(state)",types,context,"number",variables,Map.of("read","qualifiedRead"),Map.of("value","qualifiedValue"));
+        if(!facts.get("reads").equals(List.of("state.value"))||!facts.get("source").equals("qualifiedRead(state)")||Boolean.TRUE.equals(facts.get("indirect")))throw new AssertionError("Checking/emission context diverged: "+facts);
+        var unsafe=FragmentAnalysis.elaborate("mutate(state)",types,"function mutate(state: AppState): number { state.rows[0] = 9; return state.value; }","number",variables,Map.of(),Map.of());
+        if(!((Collection<?>)unsafe.get("borrowedWrites")).contains("state.rows[]"))throw new AssertionError("Elaboration lost mutation: "+unsafe);
+        var external=FragmentAnalysis.elaborate("day.localDay()",types,context,"number",variables,Map.of(),Map.of());
+        if(!Boolean.TRUE.equals(external.get("indirect")))throw new AssertionError("External uncertainty suppressed: "+external);
+        for(String broken:List.of("function broken(): boolean { return invocationCurrent(); }", "function broken(): number { return missing; }")) {
+            try { FragmentAnalysis.elaborate("state.value",types,broken,"number",variables,Map.of(),Map.of());throw new AssertionError("Incomplete closure admitted"); }
+            catch(IllegalArgumentException expected) { if(!expected.getMessage().contains("E2001"))throw expected; }
+        }
+        try { FragmentAnalysis.elaborate("state.value",types,"","boolean",variables,Map.of(),Map.of());throw new AssertionError("Expected type lost"); }
+        catch(IllegalArgumentException expected) { }
+        System.out.println("checking context: shared safety/emission revision, late import with UTF-16 comment, missing hooks, expected types, borrowed writes and external uncertainty passed");
+    }
     public static void main(String[] args) throws Exception {
+        checkingContext();
+        if(args.length==1&&args[0].equals("checking-context"))return;
         externalEffects();
         if(args.length==1&&args[0].equals("external-effects")){System.out.println("external declarations: valid closure retains unresolved effects, no native purity exemption");return;}
         transportLifetime();

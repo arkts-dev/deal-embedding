@@ -1079,9 +1079,9 @@ function exchangeWith(id: string, prefix: string, start: string, completion: str
   // classification and confirmation, the issued operation's recorded window and its currentness hook admit
   // it before it leaves, and the same facts are re-read after it returns. The reply's own correlation is
   // decided by the completion reducer against the live store.
-  result.helpers = result.helpers+"export async function run_"+prefix+"(state: AppState, action: "+start+"): Promise<"+completion+"> {\n"
+  result.helpers = result.helpers+"export async function run_"+prefix+"(state: AppState, action: "+start+", contextCurrent: Record<string, unknown>, snapshotMatches: (left: string, right: string) => boolean): Promise<"+completion+"> {\n"
     +"  if (state.status_"+issued.id+" !== \"pending\" || state.sequence_"+issued.id+" !== action.sequence+1 || state.phase_"+issued.id+" !== "+s.encode(start)+" || state."+prefix+"_action === null || (state."+prefix+"_action as "+start+") !== action) { return refused_"+prefix+"(action.id, -1, -1, 0, \"NOT_ADMITTED\", \"Not admitted\"); }\n"
-    +execution.emittedSend(part)
+    +execution.contextualSend(part)
     +"  let ok: boolean = true; let code: string = \"\"; let outcome: string = \"success\"; let message: string = \"\";\n"
     +"  try { await "+alias+"."+issued.function+"("+call+"); }\n"
     // The completion records the outcome the transport decided for this call: a mutating exchange whose
@@ -1092,10 +1092,10 @@ function exchangeWith(id: string, prefix: string, start: string, completion: str
     +execution.exchangeReply(part)
     +"  return {id: action.id, sequence: sequence, revision: revision, phase: phase, at: liveNow, ok: ok, code: code, outcome: outcome, message: message};\n}";
   let retire: string = prefix+"_pending: false, "+prefix+"_action: null, "+prefix+"_code: \"STALE\", "+prefix+"_outcome: \"unknown\", "+prefix+"_message: \"Invocation no longer current\"";
-  result.helpers = result.helpers+"export function complete_"+prefix+"(state: AppState, action: "+completion+"): AppState {\n"
+  result.helpers = result.helpers+"export function complete_"+prefix+"(state: AppState, action: "+completion+", contextCurrent: Record<string, unknown>"+(prefix === "take" ? ", capturedDay: number" : "")+"): AppState {\n"
     +execution.emittedAttempt(part)
     +"  if (!action.ok) { return {"+prefix+"_pending: false, "+prefix+"_action: null, "+prefix+"_code: action.code, "+prefix+"_outcome: action.outcome, "+prefix+"_message: action.message}; } "+setup
-    +execution.emittedCurrent(part,retire)
+    +execution.contextualCurrent(part,retire)
     +"  return {"+prefix+"_pending: false, "+prefix+"_action: null, "+prefix+"_code: action.code, "+prefix+"_outcome: action.outcome, "+prefix+"_message: action.message"+success+"}; }";
   // Composition owns the operation record: the start record admits this attempt in the issued operation and
   // the completion record settles it, so the emitted admission above reads one authoritative record.
@@ -1431,7 +1431,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     let issued: Issue = issuedOperation(registry,s.text(parameters.calendarBinding),0);
     let event: Exchange = exchange(id,"event","AddEvent","CompletedEvent",issued,"");
     for (let record of event.dispatches) { addDispatch(dispatched,record); }
-    declarations = declarations+event.declarations;
+    declarations = event.declarations+declarations;
     for (let entry of event.fields) { fields[fields.length] = entry; }
     for (let entry of event.updates) { updates[updates.length] = entry; }
     for (let entry of event.effects) { effects[effects.length] = entry; }
@@ -1466,7 +1466,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
       fields[fields.length] = authoredField(id,"stop_rows","ItineraryStop[]",stopRows);
       let navigation: Exchange = exchange(id,"navigate","Navigate","Navigated",issuedOperation(registry,navigationName,0),"");
       for (let record of navigation.dispatches) { addDispatch(dispatched,record); }
-      declarations = declarations+navigation.declarations;
+      declarations = navigation.declarations+declarations;
       for (let entry of navigation.fields) { fields[fields.length] = entry; }
       for (let entry of navigation.updates) { updates[updates.length] = entry; }
       for (let entry of navigation.effects) { effects[effects.length] = entry; }
@@ -1475,7 +1475,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     if (scheduling) {
       let trip: Exchange = exchange(id,"trip","ScheduleTrip","ScheduledTrip",issuedOperation(registry,tripName,0),"");
       for (let record of trip.dispatches) { addDispatch(dispatched,record); }
-      declarations = declarations+trip.declarations;
+      declarations = trip.declarations+declarations;
       for (let entry of trip.fields) { fields[fields.length] = entry; }
       for (let entry of trip.updates) { updates[updates.length] = entry; }
       for (let entry of trip.effects) { effects[effects.length] = entry; }
@@ -1827,7 +1827,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     if (scheduled) {
       let schedule: Exchange = exchange(id,"schedule","ScheduleReminder","ScheduledReminder",issuedOperation(registry,scheduleName,0),", scheduled_keys: scheduleKeys(state, state.schedule_target)");
       for (let record of schedule.dispatches) { addDispatch(dispatched,record); }
-      declarations = declarations+schedule.declarations;
+      declarations = schedule.declarations+declarations;
       for (let entry of schedule.fields) { fields[fields.length] = entry; }
       for (let entry of schedule.updates) { updates[updates.length] = entry; }
       for (let entry of schedule.effects) { effects[effects.length] = entry; }
@@ -1845,21 +1845,21 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     updates[updates.length] = handler("DraftReminderDay","draftReminderDay"); updates[updates.length] = handler("DraftReminderDaily","draftReminderDaily");
     updates[updates.length] = handler("AddReminder","addReminder"); updates[updates.length] = handler("RemoveReminder","removeReminder");
     updates[updates.length] = handler("EditReminderTitle","editReminderTitle"); updates[updates.length] = handler("ToggleReminderDone","toggleReminderDone");
-    helpers = helpers+"export function draftReminderTitle(state: AppState, action: DraftReminderTitle): AppState { return {title_draft: action.value, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function draftReminderMinute(state: AppState, action: DraftReminderMinute): AppState { if (Math.floor(action.value) !== action.value || action.value < 0 || action.value > 1439) { return state; } return {minute_draft: action.value, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function draftReminderDay(state: AppState, action: DraftReminderDay): AppState { if (Math.floor(action.value) !== action.value || Math.abs(action.value) > 9007199254740991) { return state; } return {day_draft: action.value, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function draftReminderDaily(state: AppState, action: DraftReminderDaily): AppState { return {daily_draft: action.value, today: embeddingDay.localDay()}; }";
+    helpers = helpers+"export function draftReminderTitle(state: AppState, action: DraftReminderTitle, capturedDay: number): AppState { return {title_draft: action.value, today: capturedDay}; }";
+    helpers = helpers+"export function draftReminderMinute(state: AppState, action: DraftReminderMinute, capturedDay: number): AppState { if (Math.floor(action.value) !== action.value || action.value < 0 || action.value > 1439) { return state; } return {minute_draft: action.value, today: capturedDay}; }";
+    helpers = helpers+"export function draftReminderDay(state: AppState, action: DraftReminderDay, capturedDay: number): AppState { if (Math.floor(action.value) !== action.value || Math.abs(action.value) > 9007199254740991) { return state; } return {day_draft: action.value, today: capturedDay}; }";
+    helpers = helpers+"export function draftReminderDaily(state: AppState, action: DraftReminderDaily, capturedDay: number): AppState { return {daily_draft: action.value, today: capturedDay}; }";
     // A one-shot reminder carries the day it is due on; a daily reminder omits it, so an addition keeps
     // the two shapes apart instead of inventing a day for a daily row.
-    helpers = helpers+"export function addReminder(state: AppState, action: AddReminder): AppState { if (state.title_draft.trim() === \"\" || state.title_draft.length > 32 || state.sequence >= 9007199254740991) { return state; } if (!(state.minute_draft >= 0) || !(state.minute_draft <= 1439) || Math.floor(state.minute_draft) !== state.minute_draft) { return state; } if (!state.daily_draft && (Math.floor(state.day_draft) !== state.day_draft || Math.abs(state.day_draft) > 9007199254740991)) { return state; } let rows: ReminderRow[] = []; for (let row of state.rows) { rows[rows.length] = {id: row.id, title: row.title, minute: row.minute, daily: row.daily, day: row.day}; } let day: number = 0; if (!state.daily_draft) { day = state.day_draft; } rows[rows.length] = {id: free_rem(state, state.sequence), title: state.title_draft, minute: state.minute_draft, daily: state.daily_draft, day: day}; return {rows: rows, title_draft: \"\", sequence: state.sequence+1, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function removeReminder(state: AppState, action: RemoveReminder): AppState { let found: boolean = false; let rows: ReminderRow[] = []; for (let row of state.rows) { if (row.id === action.id) { found = true; } else { rows[rows.length] = {id: row.id, title: row.title, minute: row.minute, daily: row.daily, day: row.day}; } } if (!found) { return state; } return {rows: rows, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function editReminderTitle(state: AppState, action: EditReminderTitle): AppState { if (action.value.trim() === \"\" || action.value.length > 32) { return state; } let found: boolean = false; let rows: ReminderRow[] = []; for (let row of state.rows) { if (row.id === action.id) { found = true; rows[rows.length] = {id: row.id, title: action.value, minute: row.minute, daily: row.daily, day: row.day}; } else { rows[rows.length] = {id: row.id, title: row.title, minute: row.minute, daily: row.daily, day: row.day}; } } if (!found) { return state; } return {rows: rows, today: embeddingDay.localDay()}; }";
+    helpers = helpers+"export function addReminder(state: AppState, action: AddReminder, capturedDay: number): AppState { if (state.title_draft.trim() === \"\" || state.title_draft.length > 32 || state.sequence >= 9007199254740991) { return state; } if (!(state.minute_draft >= 0) || !(state.minute_draft <= 1439) || Math.floor(state.minute_draft) !== state.minute_draft) { return state; } if (!state.daily_draft && (Math.floor(state.day_draft) !== state.day_draft || Math.abs(state.day_draft) > 9007199254740991)) { return state; } let rows: ReminderRow[] = []; for (let row of state.rows) { rows[rows.length] = {id: row.id, title: row.title, minute: row.minute, daily: row.daily, day: row.day}; } let day: number = 0; if (!state.daily_draft) { day = state.day_draft; } rows[rows.length] = {id: free_rem(state, state.sequence), title: state.title_draft, minute: state.minute_draft, daily: state.daily_draft, day: day}; return {rows: rows, title_draft: \"\", sequence: state.sequence+1, today: capturedDay}; }";
+    helpers = helpers+"export function removeReminder(state: AppState, action: RemoveReminder, capturedDay: number): AppState { let found: boolean = false; let rows: ReminderRow[] = []; for (let row of state.rows) { if (row.id === action.id) { found = true; } else { rows[rows.length] = {id: row.id, title: row.title, minute: row.minute, daily: row.daily, day: row.day}; } } if (!found) { return state; } return {rows: rows, today: capturedDay}; }";
+    helpers = helpers+"export function editReminderTitle(state: AppState, action: EditReminderTitle, capturedDay: number): AppState { if (action.value.trim() === \"\" || action.value.length > 32) { return state; } let found: boolean = false; let rows: ReminderRow[] = []; for (let row of state.rows) { if (row.id === action.id) { found = true; rows[rows.length] = {id: row.id, title: action.value, minute: row.minute, daily: row.daily, day: row.day}; } else { rows[rows.length] = {id: row.id, title: row.title, minute: row.minute, daily: row.daily, day: row.day}; } } if (!found) { return state; } return {rows: rows, today: capturedDay}; }";
     // A one-shot completion key is the row; a daily completion key is the row and its local day, so a
     // retained one-shot mark survives the day while a daily mark belongs to the day it was made.
     helpers = helpers+keyHelpers("rem","rows");
     helpers = helpers+"export function reminderKey(row: ReminderRow, today: number): string { let key: string = row.id; if (row.daily) { key = key+\"/\"+String(today); } return key; }";
     helpers = helpers+"export function reminderDone(state: AppState, row: ReminderRow): boolean { let key: string = reminderKey(row, state.today); for (let done of state.done_keys) { if (done === key) { return true; } } return false; }";
-    helpers = helpers+"export function toggleReminderDone(state: AppState, action: ToggleReminderDone): AppState { let daily: boolean = false; let found: boolean = false; for (let row of state.rows) { if (row.id === action.id) { found = true; daily = row.daily; } } if (!found) { return state; } let today: number = embeddingDay.localDay(); let key: string = action.id; if (daily) { key = key+\"/\"+String(today); } let matched: boolean = false; let keys: string[] = []; for (let done of state.done_keys) { if (done === key) { matched = true; } else { keys[keys.length] = done; } } if (!matched) { keys[keys.length] = key; } return {done_keys: keys, today: today}; }";
+    helpers = helpers+"export function toggleReminderDone(state: AppState, action: ToggleReminderDone, capturedDay: number): AppState { let daily: boolean = false; let found: boolean = false; for (let row of state.rows) { if (row.id === action.id) { found = true; daily = row.daily; } } if (!found) { return state; } let today: number = capturedDay; let key: string = action.id; if (daily) { key = key+\"/\"+String(today); } let matched: boolean = false; let keys: string[] = []; for (let done of state.done_keys) { if (done === key) { matched = true; } else { keys[keys.length] = done; } } if (!matched) { keys[keys.length] = key; } return {done_keys: keys, today: today}; }";
     helpers = helpers+"export function reminderDoneCount(state: AppState): number { let result: number = 0; for (let row of state.rows) { if (reminderDone(state, row)) { result = result+1; } } return result; }";
     helpers = helpers+"export function reminderSummary(state: AppState): string { let total: number = state.rows.length; if (total === 0) { return \"No reminders\"; } return String(reminderDoneCount(state))+\" of \"+String(total)+\" done\"; }";
     body = body+"ui.TextField(label: \"Reminder\", value: state.title_draft, onChange: action app.DraftReminderTitle {value: payload})";
@@ -1890,9 +1890,9 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     fields[fields.length] = authoredField(id,"sequence","number",String(rows.length+1));
     fields[fields.length] = dayField(id);
     if (reconciled) {
-      let take: Exchange = exchangeWith(id,"take","TakeDose","TookDose",issuedOperation(registry,calendarName,0),", taken_keys: takenKeys(state, state.take_target, takeDay), today: takeDay","let takeDay: number = embeddingDay.localDay();");
+      let take: Exchange = exchangeWith(id,"take","TakeDose","TookDose",issuedOperation(registry,calendarName,0),", taken_keys: takenKeys(state, state.take_target, takeDay), today: takeDay","let takeDay: number = capturedDay;");
       for (let record of take.dispatches) { addDispatch(dispatched,record); }
-      declarations = declarations+take.declarations;
+      declarations = take.declarations+declarations;
       for (let entry of take.fields) { fields[fields.length] = entry; }
       for (let entry of take.updates) { updates[updates.length] = entry; }
       for (let entry of take.effects) { effects[effects.length] = entry; }
@@ -1903,10 +1903,10 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
     updates[updates.length] = handler("DraftDoseName","draftDoseName"); updates[updates.length] = handler("DraftDoseMinute","draftDoseMinute");
     updates[updates.length] = handler("AddDose","addDose"); updates[updates.length] = handler("RemoveDose","removeDose");
     if (!reconciled) { updates[updates.length] = handler("MarkDose","markDose"); }
-    helpers = helpers+"export function draftDoseName(state: AppState, action: DraftDoseName): AppState { return {name_draft: action.value, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function draftDoseMinute(state: AppState, action: DraftDoseMinute): AppState { if (Math.floor(action.value) !== action.value || action.value < 0 || action.value > 1439) { return state; } return {minute_draft: action.value, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function addDose(state: AppState, action: AddDose): AppState { if (state.name_draft.trim() === \"\" || state.name_draft.length > 32 || state.sequence >= 9007199254740991) { return state; } if (!(state.minute_draft >= 0) || !(state.minute_draft <= 1439) || Math.floor(state.minute_draft) !== state.minute_draft) { return state; } let rows: DoseRow[] = []; for (let row of state.rows) { rows[rows.length] = {id: row.id, name: row.name, minute: row.minute}; } rows[rows.length] = {id: free_dose(state, state.sequence), name: state.name_draft, minute: state.minute_draft}; return {rows: rows, name_draft: \"\", sequence: state.sequence+1, today: embeddingDay.localDay()}; }";
-    helpers = helpers+"export function removeDose(state: AppState, action: RemoveDose): AppState { let found: boolean = false; let rows: DoseRow[] = []; for (let row of state.rows) { if (row.id === action.id) { found = true; } else { rows[rows.length] = {id: row.id, name: row.name, minute: row.minute}; } } if (!found) { return state; } return {rows: rows, today: embeddingDay.localDay()}; }";
+    helpers = helpers+"export function draftDoseName(state: AppState, action: DraftDoseName, capturedDay: number): AppState { return {name_draft: action.value, today: capturedDay}; }";
+    helpers = helpers+"export function draftDoseMinute(state: AppState, action: DraftDoseMinute, capturedDay: number): AppState { if (Math.floor(action.value) !== action.value || action.value < 0 || action.value > 1439) { return state; } return {minute_draft: action.value, today: capturedDay}; }";
+    helpers = helpers+"export function addDose(state: AppState, action: AddDose, capturedDay: number): AppState { if (state.name_draft.trim() === \"\" || state.name_draft.length > 32 || state.sequence >= 9007199254740991) { return state; } if (!(state.minute_draft >= 0) || !(state.minute_draft <= 1439) || Math.floor(state.minute_draft) !== state.minute_draft) { return state; } let rows: DoseRow[] = []; for (let row of state.rows) { rows[rows.length] = {id: row.id, name: row.name, minute: row.minute}; } rows[rows.length] = {id: free_dose(state, state.sequence), name: state.name_draft, minute: state.minute_draft}; return {rows: rows, name_draft: \"\", sequence: state.sequence+1, today: capturedDay}; }";
+    helpers = helpers+"export function removeDose(state: AppState, action: RemoveDose, capturedDay: number): AppState { let found: boolean = false; let rows: DoseRow[] = []; for (let row of state.rows) { if (row.id === action.id) { found = true; } else { rows[rows.length] = {id: row.id, name: row.name, minute: row.minute}; } } if (!found) { return state; } return {rows: rows, today: capturedDay}; }";
     helpers = helpers+keyHelpers("dose","rows");
     helpers = helpers+"export function doseKey(row: DoseRow, day: number): string { return row.id+\"/\"+String(day); }";
     helpers = helpers+"export function markedOn(state: AppState, row: DoseRow, day: number): boolean { let key: string = doseKey(row, day); for (let taken of state.taken_keys) { if (taken === key) { return true; } } return false; }";
@@ -1916,7 +1916,7 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
       // The reconciled mark is the calendar reply: the same recorded key, written only on success.
       helpers = helpers+"export function takenKeys(state: AppState, id: string, day: number): string[] { let key: string = id+\"/\"+String(day); let keys: string[] = []; let matched: boolean = false; for (let taken of state.taken_keys) { keys[keys.length] = taken; if (taken === key) { matched = true; } } if (!matched) { keys[keys.length] = key; } return keys; }";
     } else {
-      helpers = helpers+"export function markDose(state: AppState, action: MarkDose): AppState { let found: boolean = false; for (let row of state.rows) { if (row.id === action.id) { found = true; } } if (!found) { return state; } let today: number = embeddingDay.localDay(); let key: string = action.id+\"/\"+String(today); let matched: boolean = false; let keys: string[] = []; for (let taken of state.taken_keys) { keys[keys.length] = taken; if (taken === key) { matched = true; } } if (!matched) { keys[keys.length] = key; } return {taken_keys: keys, today: today}; }";
+      helpers = helpers+"export function markDose(state: AppState, action: MarkDose, capturedDay: number): AppState { let found: boolean = false; for (let row of state.rows) { if (row.id === action.id) { found = true; } } if (!found) { return state; } let today: number = capturedDay; let key: string = action.id+\"/\"+String(today); let matched: boolean = false; let keys: string[] = []; for (let taken of state.taken_keys) { keys[keys.length] = taken; if (taken === key) { matched = true; } } if (!matched) { keys[keys.length] = key; } return {taken_keys: keys, today: today}; }";
     }
     helpers = helpers+"export function takenToday(state: AppState): number { let result: number = 0; for (let row of state.rows) { if (markedOn(state, row, state.today)) { result = result+1; } } return result; }";
     helpers = helpers+"export function completedOn(state: AppState, day: number): boolean { if (state.rows.length === 0) { return false; } for (let row of state.rows) { if (!markedOn(state, row, day)) { return false; } } return true; }";
@@ -1999,14 +1999,14 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
       // The attempt resets its own classification only: the accepted reply stays published until a reply
       // replaces it, so a refused, expired or revoked attempt never erases the result the user already has.
       dispatch = dispatch+"if (action.id === "+await literal(descriptor.id,"string")+") { if (action.sequence !== state.tap_attempt_"+key+" || state.tap_pending_"+key+" || state.tap_attempt_"+key+" >= 9007199254740991"+guard+") { return state; } return {tap_attempt_"+key+": state.tap_attempt_"+key+"+1, tap_pending_"+key+": true, tap_outcome_"+key+": \"none\", tap_code_"+key+": \"\", tap_message_"+key+": \"\"}; } ";
-      calls = calls+"if (action.id === "+await literal(descriptor.id,"string")+") { if (state.status_"+issued.id+" !== \"pending\" || state.sequence_"+issued.id+" !== action.sequence+1 || state.phase_"+issued.id+" !== "+s.encode(key)+") { return refused_"+key+"(action.id, -1, -1, 0, \"NOT_ADMITTED\", \"Not admitted\"); } "+execution.emittedSend(part)+" let ok: boolean = true; let outcome: string = \"success\"; let code: string = \"\"; let message: string = \"\"; let text: string = \"\"; try { let value: unknown = await "+alias+"."+issued.function+"("+call+"); text = replyText(value); } catch (unknownError) { let error: Error = unknownError as Error; ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message; } "+execution.exchangeReply(part)+" return {id: action.id, sequence: sequence, revision: revision, phase: phase, at: liveNow, ok: ok, outcome: outcome, code: code, message: message, text: text}; } ";
+      calls = calls+"if (action.id === "+await literal(descriptor.id,"string")+") { if (state.status_"+issued.id+" !== \"pending\" || state.sequence_"+issued.id+" !== action.sequence+1 || state.phase_"+issued.id+" !== "+s.encode(key)+") { return refused_"+key+"(action.id, -1, -1, 0, \"NOT_ADMITTED\", \"Not admitted\"); } "+execution.contextualSend(part)+" let ok: boolean = true; let outcome: string = \"success\"; let code: string = \"\"; let message: string = \"\"; let text: string = \"\"; try { let value: unknown = await "+alias+"."+issued.function+"("+call+"); text = replyText(value); } catch (unknownError) { let error: Error = unknownError as Error; ok = false; outcome = session.failureOutcome(unknownError); code = error.name; message = error.message; } "+execution.exchangeReply(part)+" return {id: action.id, sequence: sequence, revision: revision, phase: phase, at: liveNow, ok: ok, outcome: outcome, code: code, message: message, text: text}; } ";
       let retire: string = "tap_pending_"+key+": false, tap_outcome_"+key+": \"unknown\", tap_code_"+key+": \"STALE\", tap_message_"+key+": \"Invocation no longer current\"";
       // A refusal records its own classification and located message and keeps the prior accepted result
       // unchanged: a pre-send denial or a provider's own answer is the terminal failure the view explains,
       // while a refused reply after the call left the lane records the unknown outcome of an invocation
       // this Session can no longer decide, and settles the operation stale. Either way the control leaves
       // its waiting state, nothing is erased, and only a published reply replaces the stored result.
-      recorded = recorded+"if (action.id === "+await literal(descriptor.id,"string")+") { "+execution.emittedAttempt(part)+" if (!action.ok) { return {tap_pending_"+key+": false, tap_outcome_"+key+": action.outcome, tap_code_"+key+": action.code, tap_message_"+key+": action.message}; } "+execution.emittedCurrent(part,retire)+" return {tap_pending_"+key+": false, tap_outcome_"+key+": action.outcome, tap_code_"+key+": action.code, tap_message_"+key+": action.message, tap_result_"+key+": action.text}; } ";
+      recorded = recorded+"if (action.id === "+await literal(descriptor.id,"string")+") { "+execution.emittedAttempt(part)+" if (!action.ok) { return {tap_pending_"+key+": false, tap_outcome_"+key+": action.outcome, tap_code_"+key+": action.code, tap_message_"+key+": action.message}; } "+execution.contextualCurrent(part,retire)+" return {tap_pending_"+key+": false, tap_outcome_"+key+": action.outcome, tap_code_"+key+": action.code, tap_message_"+key+": action.message, tap_result_"+key+": action.text}; } ";
       controls = controls+"ui.Text(text: "+await literal(descriptor.label,"string")+")";
       if (Object.hasOwn(descriptor,"input")) { let draft: bindings.Draft = descriptor.input as bindings.Draft;
         // The descriptor's seeded draft is composition state: the panel edits it through the issued nominal
@@ -2015,10 +2015,10 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
       controls = controls+"ui.Button(text: "+await literal(descriptor.label,"string")+", value: state.tap_attempt_"+key+", onClick: action app.TapDescriptor {id: "+await literal(descriptor.id,"string")+", sequence: payload}) When(state.tap_status_"+key+"_ready) {ui.Text(text: state.tap_status_"+key+"_display)}";
       index = index+1;
     }
-    declarations = declarations+imports;
+    declarations = imports+declarations;
     helpers = helpers+"export function tapDescriptor(state: AppState, action: TapDescriptor): AppState { "+dispatch+"return state; }";
-    helpers = helpers+"export async function runDescriptor(state: AppState, action: TapDescriptor): Promise<DescriptorReply> { "+calls+"return {id: action.id, sequence: -1, revision: -1, phase: \"\", at: 0, ok: false, outcome: \"failure\", code: \"NOT_ADMITTED\", message: \"Not admitted\", text: \"\"}; }";
-    helpers = helpers+"export function completeDescriptor(state: AppState, action: DescriptorReply): AppState { "+recorded+"return state; }";
+    helpers = helpers+"export async function runDescriptor(state: AppState, action: TapDescriptor, contextCurrent: Record<string, unknown>, snapshotMatches: (left: string, right: string) => boolean): Promise<DescriptorReply> { "+calls+"return {id: action.id, sequence: -1, revision: -1, phase: \"\", at: 0, ok: false, outcome: \"failure\", code: \"NOT_ADMITTED\", message: \"Not admitted\", text: \"\"}; }";
+    helpers = helpers+"export function completeDescriptor(state: AppState, action: DescriptorReply, contextCurrent: Record<string, unknown>): AppState { "+recorded+"return state; }";
     updates[updates.length] = handler("TapDescriptor","tapDescriptor"); updates[updates.length] = handler("DescriptorReply","completeDescriptor");
     effects[effects.length] = {action:"TapDescriptor",function:"runDescriptor"};
     body = body+controls;
@@ -2124,6 +2124,20 @@ export async function instantiate(entry: Configured, registry: bindings.Registry
   if (drivers.length > 0) { instance.drivers = drivers; }
   instance.definition = screens.issueDefinition(instance.fragment);
   if (kind === "live_figure") { instance.activations = [{carrier:"activate_"+id,action:"Activate",field:"activation_needed"}]; }
+  let context: screens.HelperContext[] = [];
+  for (let handler of updates) {
+    if (s.contains(["draftReminderTitle","draftReminderMinute","draftReminderDay","draftReminderDaily","addReminder","removeReminder","editReminderTitle","toggleReminderDone","draftDoseName","draftDoseMinute","addDose","removeDose","markDose"],handler.function)) {
+      context[context.length] = {function:handler.function,kind:"day",operation:"",phase:""};
+    }
+  }
+  for (let record of dispatched) {
+    if (record.outcome !== "") {
+      for (let handler of updates) { if (handler.action === record.action) { context[context.length] = {function:handler.function,kind:handler.function === "complete_take" ? "current-day" : "current",operation:record.operation,phase:record.phase}; } }
+    } else {
+      for (let handler of effects) { if (handler.action === record.action) { context[context.length] = {function:handler.function,kind:"send",operation:record.operation,phase:record.phase}; } }
+    }
+  }
+  instance.context = context;
   return instance;
 }
 // The field a reader port is bound to: the writer's port getter field when this composition issues a
