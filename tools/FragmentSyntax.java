@@ -74,7 +74,7 @@ public final class FragmentSyntax {
     record TransformKey(Revision revision,List<SourceEdit> edits) {}
     static final ThreadLocal<Map<TransformKey,SourceSnapshot>> TRANSFORMS=ThreadLocal.withInitial(LinkedHashMap::new);
     static SourceSnapshot transform(SourceSnapshot s,List<SourceEdit> edits){
-        var key=new TransformKey(s.revision(),List.copyOf(edits));var cache=TRANSFORMS.get();var previous=cache.get(key);if(previous!=null)return previous;
+        var key=new TransformKey(s.revision(),List.copyOf(edits));var cache=TRANSFORMS.get();var previous=cache.get(key);if(previous!=null){cache.remove(key);cache.put(key,previous);return previous;}
         var result=SourceTransform.apply(s,edits);if(!result.accepted())evidence(result.diagnostics(),MODULE,"Checked fragment transformation rejected: "+result.diagnostics());
         if(cache.size()>=24)cache.remove(cache.keySet().iterator().next());cache.put(key,result.snapshot());return result.snapshot();
     }
@@ -85,7 +85,10 @@ public final class FragmentSyntax {
     static final ThreadLocal<Map<Map<String,String>,SourceSnapshot>> SNAPSHOTS=ThreadLocal.withInitial(LinkedHashMap::new);
     static SourceSnapshot checked(Map<String,String> sources){
         var key=Map.copyOf(sources);var cache=SNAPSHOTS.get();var previous=cache.get(key);
-        if(previous!=null)return previous;
+        // Retain the recently reused closure, not just the most recently inserted one.
+        // Expression revisions churn this bounded cache; FIFO discarded the shared
+        // partial helper context even while every expression was still using it.
+        if(previous!=null){cache.remove(key);cache.put(key,previous);return previous;}
         var result=SourceAnalysis.check(key,NONE);
         if(cache.size()>=24)cache.remove(cache.keySet().iterator().next());
         cache.put(key,result);return result;

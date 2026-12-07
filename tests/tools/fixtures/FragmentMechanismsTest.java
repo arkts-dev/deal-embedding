@@ -139,6 +139,17 @@ public final class FragmentMechanismsTest {
         } finally { FragmentSyntax.HOST.set(previous); }
     }
     private static void transportLifetime() {
+        var previousSnapshots=FragmentSyntax.SNAPSHOTS.get();
+        FragmentSyntax.SNAPSHOTS.set(new LinkedHashMap<>());
+        try {
+            var hot=Map.of(FragmentSyntax.MODULE,"function shared(): number { return 1; }");
+            var snapshot=FragmentSyntax.checked(hot);
+            for(int i=0;i<30;i++){
+                FragmentSyntax.checked(Map.of(FragmentSyntax.MODULE,"function item"+i+"(): number { return "+i+"; }"));
+                if(FragmentSyntax.checked(hot)!=snapshot)throw new AssertionError("Active compiler context evicted by insertion churn");
+                if(FragmentSyntax.SNAPSHOTS.get().size()>24)throw new AssertionError("Snapshot bound exceeded");
+            }
+        } finally { FragmentSyntax.SNAPSHOTS.set(previousSnapshots); }
         var scope=new FragmentMechanisms.TransportSession();
         var first=scope.acquire(Map.of("provider.d.deal","export function value(): number;"),false);
         if(scope.acquire(new LinkedHashMap<>(Map.of("provider.d.deal","export function value(): number;")),false)!=first)throw new AssertionError("Equal closure discarded Session");
