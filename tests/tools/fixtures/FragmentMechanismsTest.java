@@ -159,7 +159,16 @@ public final class FragmentMechanismsTest {
         }
         try { FragmentAnalysis.elaborate("state.value",types,"","boolean",variables,Map.of(),Map.of());throw new AssertionError("Expected type lost"); }
         catch(IllegalArgumentException expected) { }
-        System.out.println("checking context: shared safety/emission revision, late import with UTF-16 comment, missing hooks, expected types, borrowed writes and external uncertainty passed");
+        String partial="function partial(state: AppState): AppState { return {value: 7}; }";
+        for(String expression:List.of("partial(state).value","partial(state).rows.length","((value: AppState): number => value.rows.length)(partial(state))")) {
+            var expected=FragmentAnalysis.expression(expression,types,partial);
+            var actual=new LinkedHashMap<>(FragmentAnalysis.elaborate(expression,types,partial,"unknown",variables,Map.of(),Map.of()));
+            actual.remove("source");
+            if(!actual.equals(expected))throw new AssertionError("Normalized expression context changed safety/dependency facts: "+expression+"\n"+expected+"\n"+actual);
+        }
+        var entry=FragmentAnalysis.elaborate("(((): AppState => { return {value: state.value}; })()).value",types,partial,"number",variables,Map.of(),Map.of());
+        if(!((Collection<?>)entry.get("reads")).contains("state.value"))throw new AssertionError("Expression-local construction lost authored read: "+entry);
+        System.out.println("checking context: shared safety/emission revision, normalized partial reducers, late import with UTF-16 comment, missing hooks, expected types, borrowed writes and external uncertainty passed");
     }
     public static void main(String[] args) throws Exception {
         checkingContext();

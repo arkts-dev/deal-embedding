@@ -1007,14 +1007,14 @@ export async function assemblyCases(): Promise<string> {
   let source: string = result.source.deal; let view: string = result.source.dealui;
   insist((source).includes("revision_write: number;") && (source).includes("status_write: string;"),"Operation revision field missing");
   insist((source).includes("export function invocationCurrent(state: AppState, operationId: string, sequence: number, phase: string, revision: number): boolean"),"Currentness hook signature changed");
-  insist((source).includes("state.revision_write === revision"),"Hook does not compare the issued revision");
+  insist((source).includes("executionPolicy.current(state.status_write, state.sequence_write, state.phase_write, state.revision_write, sequence, phase, revision,"),"Hook does not pass issued correlation to compiled policy");
   // The expiry prerequisite is emitted beside the four operation fields and the hook reads it: an
   // operation whose recorded instant has passed is never current, whichever sequence, phase and
   // revision it presents.
   insist((source).includes("expires_write: number;") && (source).includes("expired_write: boolean;") && (source).includes("period_write: number;"),"Operation expiry prerequisites missing");
-  insist((source).includes("state.expired_write === false"),"Hook ignores the issued expiry prerequisite");
+  insist((source).includes("!state.expired_write);"),"Hook ignores the issued expiry prerequisite");
   insist((source).includes("export function expireOperations(state: AppState, at: number, period: number): AppState"),"Expiry transition missing");
-  insist((source).includes("let decided: boolean = Number.isFinite(period) && Math.floor(period) === period && period >= 0;") && (source).includes("if (!expired_write && ((state.period_write >= 0 && (!decided || state.period_write !== period)) || (state.expires_write !== 0 && (!Number.isFinite(at) || at >= state.expires_write)))) { expired_write = true; }"),"Expiry transition does not retire the recorded instant and its Session clock period");
+  insist((source).includes("let expired_write: boolean = executionPolicy.expired(state.expired_write, state.period_write, state.expires_write, at, period);"),"Expiry transition does not pass the recorded instant and Session clock period to compiled policy");
   // Admission writes the invocation record of the operation it admits through its own emitted transition:
   // the issued status, the captured sequence and phase and the recorded deadline, so a retry can be
   // current again while the correlation of the expired invocation stays stale. The candidate the owner
@@ -1022,7 +1022,7 @@ export async function assemblyCases(): Promise<string> {
   // pre-reducer state and its private attempt unwritten. Settlement records the classified status of the
   // invocation that answers it and nothing of any other.
   insist((source).includes("export function admitOperation(state: AppState, candidate: AppState, operationId: string, sequence: number, phase: string, expiresAt: number, admittedAt: number, period: number): AppState") && (source).includes("status_write: \"pending\"") && (source).includes("sequence_write: sequence") && (source).includes("phase_write: phase") && (source).includes("expires_write: expiresAt") && (source).includes("period_write: period"),"Admission-recording transition missing or incomplete");
-  insist((source).includes("if (operationId === \"write\" && state.status_write !== \"pending\") { return recompute({") && (source).includes("f_a_value: candidate.f_a_value") && (source).includes("return state;") ,"Admission does not commit the owner candidate with the record it admits, or does not return the pre-reducer state");
+  insist((source).includes("if (operationId === \"write\" && !executionPolicy.canAdmit(state.status_write,") && (source).includes("if (operationId === \"write\") { return recompute({") && (source).includes("f_a_value: candidate.f_a_value") && (source).includes("return state;") ,"Admission does not commit the owner candidate with the record it admits, or does not return the pre-reducer state");
   insist((source).includes("export function settleOperation(state: AppState, operationId: string, sequence: number, status: string, at: number): AppState") && (source).includes("status_write: status"),"Reply settlement transition missing");
   insist((source).includes("live.status_write === \"pending\" && live.sequence_write === sequence"),"Settlement does not answer only the invocation it belongs to");
   insist((source).includes("candidate.status_write === \"pending\"") ,"Restore does not retire a pending invocation to stale");
@@ -1068,16 +1068,18 @@ export async function assemblyCases(): Promise<string> {
   insist(s.contains(partial.metadata.slots[0].writes,"f_a_value") && s.contains(partial.metadata.slots[0].writes,"f_a_head") && s.contains(partial.metadata.slots[0].writes,"f_a_mirror") && s.contains(partial.metadata.slots[0].writes,"f_a_leaf") && partial.metadata.slots[0].writes.length === 6,"Slot writes are not exactly the reducer-written resources");
   insist(partial.metadata.slots[1].writes.length === 0,"A missing slot claims written resources");
   insist(partial.metadata.slots[1].provider === false,"A missing slot claims provider work");
-  // The provider flag derives from the implementation's resolved provider calls, not the need type.
+  // A frozen provider is async, so a synchronous owner reducer cannot call it. Full closure
+  // checking must reject this old malformed positive rather than infer a provider flag from it.
   let providerInstance: screens.Instance = owner("p",6);
   providerInstance.fragment.declarations = providerInstance.fragment.declarations+" import * as facts from \"demo/facts\";";
   providerInstance.fragment.helpers = providerInstance.fragment.helpers+" export function record(state: AppState, action: Change): AppState { let written: number = facts.write(action.value); return {value: written}; }";
   providerInstance.fragment.updates = [{action:"Change",function:"record"}];
   providerInstance.fragment.view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Button(text: \"Record\", value: state.value, onClick: action app.Change {value: payload}) } }";
   let providerComputation: composer.Computation = {instance:"p",field:"double",value:"state.value * 2",ready:"true",reason:"\"Unavailable\"",dependencies:["f_p_value"]};
-  let providerResult: composer.Result = await composer.assembleWith(assembly([providerInstance],[slot("p","filled","p")],[],"screen"),[providerComputation],bindings.create([contract()]),null);
-  insist(providerResult.metadata.slots[0].provider === true,"A provider-calling implementation issued provider false");
-  insist(s.contains(providerResult.metadata.slots[0].writes,"f_p_value"),"A supplying reducer issued no written resource");
+  let invalidProviderRejected: boolean = false;
+  try { await composer.assembleWith(assembly([providerInstance],[slot("p","filled","p")],[],"screen"),[providerComputation],bindings.create([contract()]),null); }
+  catch (errorUnknown) { let error: Error = errorUnknown as Error; invalidProviderRejected = error.message.includes("E3014") && error.message.includes("requires 'await'"); }
+  insist(invalidProviderRejected,"A synchronous owner reducer called an async frozen provider");
   return s.encode(result);
 }
 export async function nonDirectReturnChain(): Promise<null> {

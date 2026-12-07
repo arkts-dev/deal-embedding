@@ -15,6 +15,9 @@ public final class FragmentAnalysis {
         return analyze(source,types,rootName,snapshot);
     }
     private static Map<String,Object> analyze(String source,Map<String,String> types,String rootName,SourceSnapshot snapshot){
+        return analyze(source,types,rootName,snapshot,observed->FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true,observed));
+    }
+    private static Map<String,Object> analyze(String source,Map<String,String> types,String rootName,SourceSnapshot snapshot,java.util.function.Function<Map<Integer,Set<String>>,SourceSnapshot> dependencyProjection){
         // Keep the full checked closure, but ask the compiler only for the requested entry's
         // transitive effects. Function analysis still requests every declared entry.
         var roots=roots(snapshot,rootName);
@@ -28,7 +31,7 @@ public final class FragmentAnalysis {
             out.values().forEach(value->{ @SuppressWarnings("unchecked") var fact=(Map<String,Object>)value; fact.put("indirect",true); });
             return out;
         }
-        var dependencies=FragmentQualifier.prepare(source,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()),true,FragmentQualifier.observedPreservation(snapshot,effects.values()));
+        var dependencies=dependencyProjection.apply(FragmentQualifier.observedPreservation(snapshot,effects.values()));
         FragmentSyntax.valid(dependencies);
         var dependencyRoots=roots(dependencies,rootName);
         dependencyRoots.keySet().retainAll(roots.keySet());
@@ -52,10 +55,11 @@ public final class FragmentAnalysis {
     public static Map<String,Object> elaborate(String expression,Map<String,String> types,String context,String expected,Map<String,String> variables,Map<String,String> names,Map<String,String> fields){
         String root="fragmentExpression";while(context.contains(root)||expression.contains(root))root+="_";
         String parameters=variables.entrySet().stream().map(e->e.getKey()+": "+e.getValue()).collect(java.util.stream.Collectors.joining(", "));
-        String text=context+"\nfunction "+root+"("+parameters+"): "+expected+" { return "+expression+"; }";
-        var snapshot=FragmentQualifier.prepare(text,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+        String declaration="function "+root+"("+parameters+"): "+expected+" { return "+expression+"; }";
+        String text=context+"\n"+declaration;
+        var snapshot=FragmentQualifier.prepareExpression(context,declaration,types,false,Map.of());
         FragmentSyntax.valid(snapshot);
-        var facts=copy((Map<?,?>)analyze(text,types,root,snapshot).get(root));
+        var facts=copy((Map<?,?>)analyze(text,types,root,snapshot,observed->FragmentQualifier.prepareExpression(context,declaration,types,true,observed)).get(root));
         snapshot=FragmentSyntax.rename(snapshot,names,fields);
         String entry=root;
         var fn=snapshot.modules().get(FragmentSyntax.MODULE).ast().statements().stream().map(FragmentSyntax::unwrap).filter(n->n instanceof FunctionDeclaration f&&f.name().equals(entry)).map(n->(FunctionDeclaration)n).findFirst().orElseThrow();

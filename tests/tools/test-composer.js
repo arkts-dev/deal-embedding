@@ -39,8 +39,15 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
  await new Promise(resolve=>setImmediate(resolve));
  for(const request of JSON.parse(vm.runInContext('dealCapabilities.take()',context))){
   assert.equal(request.module,'embedding/fragment-syntax');
-  const output=await transport.invoke(request.function,request.args[0],{'demo/facts.d.deal':fs.readFileSync('tests/tools/fixtures/providers/facts.d.deal','utf8')});transportCalls++;
-  context.reply={id:request.id,ok:true,value:output};vm.runInContext('dealCapabilities.deliver([reply])',context);
+  try {
+   const output=await transport.invoke(request.function,request.args[0],{'demo/facts.d.deal':fs.readFileSync('tests/tools/fixtures/providers/facts.d.deal','utf8')});transportCalls++;
+   context.reply={id:request.id,ok:true,value:output};
+  } catch(error) {
+   if(!error.syntaxDiagnostic)throw error;
+   transportCalls++;
+   context.reply={id:request.id,ok:false,error:{code:'FRAGMENT_SYNTAX',message:error.message}};
+  }
+  vm.runInContext('dealCapabilities.deliver([reply])',context);
  }
  if(vm.runInContext('finished',context)){
   assert.equal(vm.runInContext('failure',context),null);

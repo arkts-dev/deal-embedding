@@ -141,11 +141,20 @@ public final class FragmentQualifier {
         for(var e:insertions.entrySet())projected.insert(e.getKey().intValue(),e.getValue());
         var modules=FragmentSyntax.modules();modules.put(FragmentSyntax.MODULE,projected.toString());return FragmentSyntax.checked(modules);
     }
+    /** Normalize the shared helper context before appending an expression entry. Rechecking each
+     * expression against the original partial reducers creates the same missing-field diagnostics
+     * (and their revision hashes) repeatedly. This retains compiler-owned construction identity and
+     * rechecks the full final closure; dependency placeholders remain a separate private projection. */
+    static SourceSnapshot prepareExpression(String context,String entry,Map<String,String> types,boolean dependencies,Map<Integer,Set<String>> observed){
+        var writable=new ArrayList<>(types.keySet());
+        var normalized=prepare(context,types,new LinkedHashSet<>(),writable,dependencies,observed);
+        return prepare(normalized.modules().get(FragmentSyntax.MODULE).source()+"\n"+entry,types,new LinkedHashSet<>(),writable,dependencies,observed);
+    }
     private static boolean contains(Span outer,Span inner){return outer.startScalarOffset()<=inner.startScalarOffset()&&outer.endScalarOffset()>=inner.endScalarOffset();}
     public static String expression(String text,Map<String,String> names,Map<String,String> fields,Map<String,String> types,String expected,Map<String,String> variables){return expression(text,names,fields,types,expected,variables,"");}
     public static String expression(String text,Map<String,String> names,Map<String,String> fields,Map<String,String> types,String expected,Map<String,String> variables,String context){
         String parameters=variables.entrySet().stream().map(e->e.getKey()+": "+e.getValue()).collect(Collectors.joining(", "));
-        var source=prepare(context+"\nfunction fragmentExpression("+parameters+"): "+expected+" { return "+text+"; }",types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+        var source=prepareExpression(context,"function fragmentExpression("+parameters+"): "+expected+" { return "+text+"; }",types,false,Map.of());
         FragmentSyntax.valid(source);source=FragmentSyntax.rename(source,names,fields);
         var f=source.modules().get(FragmentSyntax.MODULE).ast().statements().stream().map(FragmentSyntax::unwrap).filter(n->n instanceof FunctionDeclaration fn&&fn.name().equals("fragmentExpression")).map(n->(FunctionDeclaration)n).findFirst().orElseThrow();
         return FragmentSyntax.print(source,((ReturnStatement)f.body().statements().getFirst()).expr().orElseThrow());
