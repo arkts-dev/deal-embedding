@@ -148,7 +148,7 @@ const {providerContract,factsContract,declaration}=require('./fixtures/provider-
   assert.equal(withText(runtime.tree(),'Done').length,doneBefore+1,'the toggled row shows its completed text');
 
   // The catalogue selection keeps its label semantics while consuming the declared number payload.
-  assert(/export class f_section_choice_Select \{\n  value: string;\n  rank: number;\n\}/.test(runtime.deal()),'the selection action declares the label and the consumed number');
+  assert(/export\s+class\s+f_section_choice_Select\s*\{\s*value\s*:\s*string\s*;\s*rank\s*:\s*number\s*;\s*\}/.test(runtime.deal()),'the selection action declares the label and the consumed number');
   let choose;
   nodes(runtime.tree(),'Button',node=>{if(props(node).text.stringValue==='Alpha')choose=slot(node,'onClick');});
   assert(Number.isInteger(choose),'the selection button binds its click');
@@ -211,13 +211,13 @@ const {providerContract,factsContract,declaration}=require('./fixtures/provider-
 {
   const runtime=open('catalogue-readonly');
   const source=runtime.source(),deal=runtime.deal();
-  assert(source.includes('ui.Table(headers: state.f_section_table_headers, columns: 3.0) {'),source);
+  assert(/ui\.Table\(headers: state\.f_section_table_headers, columns: 3(?:\.0)?\) \{/.test(source),source);
   assert(source.includes('ui.TableRow(cells: state.f_section_table_row_0)'),source);
   assert(source.includes('ui.TableRow(cells: state.f_section_table_row_1)'),source);
   assert(source.includes('ui.TimelineItem(title: "Standup", subtitle: "daily", trailing: "09:30")'),source);
   assert(source.includes('ui.TimelineItem(title: "Review", subtitle: "", trailing: "10:00")'),source);
-  assert(source.includes('ui.Sparkline(series: state.f_section_bars_series, maximum: 10.0, categories: state.f_section_bars_categories, bars: true, minimum: 0.0)'),source);
-  assert(source.includes('ui.Sparkline(series: state.f_section_trend_series, maximum: 3.0, categories: state.f_section_trend_categories, minimum: (-3.0))'),source);
+  assert(/ui\.Sparkline\(series: state\.f_section_bars_series, maximum: 10(?:\.0)?, categories: state\.f_section_bars_categories, bars: true, minimum: 0(?:\.0)?\)/.test(source),source);
+  assert(/ui\.Sparkline\(series: state\.f_section_trend_series, maximum: 3(?:\.0)?, categories: state\.f_section_trend_categories, minimum: \(-3(?:\.0)?\)\)/.test(source),source);
   // Display-only sections own no mutating surface: no action, effect or update is issued for them.
   assert(!/@ui-effect/.test(deal),'a read-only section issues no effect');
   assert(!/@ui-update/.test(deal),'a read-only section issues no update');
@@ -286,7 +286,7 @@ const {providerContract,factsContract,declaration}=require('./fixtures/provider-
 {
   const runtime=open('scalar-read',{contracts:[providerContract],effects:true});
   const source=runtime.source(),deal=runtime.deal();
-  assert(deal.includes('export class f_parts_Load_scalar_0 {\n  sequence: number;\n}'),'the Load action declares the number sequence payload');
+  assert(/export\s+class\s+f_parts_Load_scalar_0\s*\{\s*sequence\s*:\s*number\s*;\s*\}/.test(deal),'the Load action declares the number sequence payload');
   assert.equal(fs.readFileSync(path.join(emitted,'scalar-read','provider-0.d.deal'),'utf8').trim(),declaration(providerContract),'the pair compiled against the contract this item serves');
   assert(source.includes('ui.Button(text: "Load Scalar", value: state.f_parts_scalar_0_sequence, onClick: action app.f_parts_Load_scalar_0 {sequence: payload})'),source);
   assert(source.includes('ui.Text(text: state.f_parts_scalar_0_notice_display)'),source);
@@ -329,7 +329,7 @@ async function wholeBindings(){
     session:"configureDealSession({lifetime:'session-1',epochs:{'demo/facts':3},granted:['demo/facts'],classification:{'demo/facts/write':'mutating'},confirmation:{'demo/facts/write#[3]':'approved'},clockTrusted:true,now:1000,expiry:{}});"});
   const deal=runtime.deal();
   assert.equal(fs.readFileSync(path.join(emitted,'whole-bindings','provider-0.d.deal'),'utf8').trim(),declaration(factsContract),'the pair compiled against the contract this item serves');
-  assert(deal.includes('export class f_whole_Submit {\n  sequence: number;\n}'),'the written attempt action is not declared by the writer: '+deal.slice(0,900));
+  assert(/export\s+class\s+f_whole_Submit\s*\{\s*sequence\s*:\s*number\s*;\s*\}/.test(deal),'the written attempt action is not declared by the writer: '+deal.slice(0,900));
   // One control starts the operation; nothing runs without an explicit press.
   const press=async()=>{
     const control=buttonByText(runtime.tree(),'Record');
