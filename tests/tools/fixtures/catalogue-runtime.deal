@@ -347,13 +347,18 @@ export async function descriptor(): Promise<string> {
 // operation the frozen contract call belongs to, and its own completion action can express a refused
 // dispatch, so composition can admit the attempt through the emitted policy of core/execution.deal and
 // reach the writer's reducer only while the invocation is current.
+export function customContracts(full: boolean): string {
+  let text: embedding.WireType = {kind:"string",fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0};
+  let functions: embedding.CapabilityFunction[] = [{name:"send",description:"Send the drafted note",parameters:[{name:"text",type:text}],result:text}];
+  if (full) {
+    functions[functions.length] = {name:"archive",description:"Archive the drafted note",parameters:[],result:wireType("number")};
+    functions[functions.length] = {name:"notify",description:"Notify about the sent note",parameters:[{name:"text",type:text}],result:text};
+  }
+  return s.encode([contract("host/notes",functions)]);
+}
 export async function custom(): Promise<string> {
   let text: embedding.WireType = {kind:"string",fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0};
-  let registry: bindings.Registry = bindings.create([contract("host/notes",[
-    {name:"send",description:"Send the drafted note",parameters:[{name:"text",type:text}],result:text},
-    {name:"archive",description:"Archive the drafted note",parameters:[],result:wireType("number")},
-    {name:"notify",description:"Notify about the sent note",parameters:[{name:"text",type:text}],result:text}
-  ])]);
+  let registry: bindings.Registry = bindings.create(JSON.parse(customContracts(true)));
   bindings.reserve(registry,{id:"note_draft",type:"string",getter:"f_note_draft",ready:"true",dependencies:[],owner:"note",payloadOwner:"",schema:text});
   // The sent note is the reply surface of the written effect. A second operation consumes it as its own
   // constructed argument, so the composition issues an expiry prerequisite for the evidence it reads.
@@ -463,12 +468,13 @@ export async function unnamedCallee(): Promise<string> {
   try { await composer.assembleWith(composition,[],registry,null); }
   catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } reason = error.message; refused = reason.includes("no analysis resolves") && reason.includes("note.send fn") && reason.includes("reached through applyCall"); }
   if (!refused) { throw {name:"TEST_FAILED",message:"A written effect performed an unnamed call with no admission deciding it: "+reason}; }
-  // A callee that is not even a name - an element of a container - is equally unnamed: the analysis can
-  // spell the container but not the function it holds, so the same refusal names it.
-  fragment.helpers = "export function start(state: AppState, action: Start): AppState { if (state.pending) { return state; } return {pending: true, sent: \"\"}; }\nexport async function sendNote(draft: string): Promise<string> { return await host_notes.send(draft); }\nexport async function send(state: AppState, action: Start): Promise<Done> { if (!state.pending) { return {accepted: false, code: \"NOT_ADMITTED\"}; } let steps = [sendNote]; let value: string = await steps[0](state.draft); return {accepted: true, text: value}; }\nexport function done(state: AppState, action: Done): AppState { if (action.accepted) { return {pending: false, sent: \"ok\"}; } return {pending: false, sent: action.code ?? \"refused\"}; }";
+  // A helper's container parameter has no initializer in that helper's own summary.
+  // Unlike a locally initialized array (which the compiler resolves), it remains
+  // unknown there and must retain the located refusal.
+  fragment.helpers = "export function start(state: AppState, action: Start): AppState { if (state.pending) { return state; } return {pending: true, sent: \"\"}; }\nexport async function sendNote(draft: string): Promise<string> { return await host_notes.send(draft); }\nexport async function send(state: AppState, action: Start): Promise<Done> { if (!state.pending) { return {accepted: false, code: \"NOT_ADMITTED\"}; } let steps = [sendNote]; let value: string = await invokeSteps(steps,state.draft); return {accepted: true, text: value}; }\nexport async function invokeSteps(steps: ((value: string) => Promise<string>)[], draft: string): Promise<string> { return await steps[0](draft); }\nexport function done(state: AppState, action: Done): AppState { if (action.accepted) { return {pending: false, sent: \"ok\"}; } return {pending: false, sent: action.code ?? \"refused\"}; }";
   reason = ""; refused = false;
   try { await composer.assembleWith(composition,[],registry,null); }
-  catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } reason = error.message; refused = reason.includes("no analysis resolves") && reason.includes("note.send steps") && reason.includes("reached through send"); }
+  catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } reason = error.message; refused = reason.includes("no analysis resolves") && reason.includes("note.send steps") && reason.includes("reached through invokeSteps"); }
   if (!refused) { throw {name:"TEST_FAILED",message:"A written effect performed an unnamed element call with no admission deciding it: "+reason}; }
   let element: string = reason;
   // A member call through a record whose function field no initializer named is equally unnamed: the analysis

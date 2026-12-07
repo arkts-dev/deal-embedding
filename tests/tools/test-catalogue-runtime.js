@@ -30,7 +30,8 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
    .catch(error=>{steps.failure={name:error.name,message:error.message,code:error.code,stack:error.stack};steps.finished=true;});};`,context);
 async function step(name){
  transport.reset();
- const contracts=(name==='calendar'||name==='descriptor')?JSON.parse(vm.runInContext('entry.'+name+'Contracts.$f()',context)):[];
+ const custom=['custom','capturedProvider','recordFieldProvider','unnamedCallee','refusedSettlement'].includes(name);
+ const contracts=custom?JSON.parse(vm.runInContext('entry.customContracts.$f('+(name==='custom')+')',context)):(name==='calendar'||name==='descriptor')?JSON.parse(vm.runInContext('entry.'+name+'Contracts.$f()',context)):[];
  const modules=Object.fromEntries(contracts.map(contract=>[contract.module+'.d.deal',require('./fixtures/provider-contract.js').declaration(contract)]));
  vm.runInContext('startStep('+JSON.stringify(name)+')',context);
  for(let turn=0;turn<6000;turn++){
@@ -1619,7 +1620,7 @@ if(group==='all'||group==='custom') {
   // link decides nothing for it: composition refuses that effect, located by instance, action and callee,
   // both for a callback parameter and for an element of a container the analysis can only spell.
   const unnamed=await step('unnamedCallee');
-  assert.ok(String(unnamed).includes('note.send steps')&&String(unnamed).includes('reached through send'),'a written effect performed an unnamed element call with no admission deciding it: '+unnamed);
+  assert.ok(String(unnamed).includes('note.send steps')&&String(unnamed).includes('reached through invokeSteps'),'a written effect performed an unnamed element call with no admission deciding it: '+unnamed);
   // A member call through a record whose function field no initializer named could be the frozen call the
   // effect performs, so the same located refusal names the record field and the helper that called it.
   assert.ok(String(unnamed).includes('note.send holder.run')&&String(unnamed).includes('reached through callHolder'),'a written effect called a record field no analysis resolves: '+unnamed);

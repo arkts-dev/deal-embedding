@@ -503,7 +503,9 @@ export async function assembleWith(composition: screens.Composition, computation
           for (let reference of admission.references(fact)) {
             if (s.contains(admission.calls(fact),reference)) { continue; }
             let parts: string[] = reference.split(".");
-            if (!Object.hasOwn(aliases,parts[0] as string)) { continue; }
+            // A checked namespace receiver read is not a frozen function value. The
+            // compiler projection reports selected members separately, including captures.
+            if (parts.length !== 2 || !Object.hasOwn(aliases,parts[0] as string)) { continue; }
             let named: string = aliases[parts[0] as string] as string;
             let disclosed: boolean = false;
             for (let candidate of registry.contracts) { if (candidate.module === named) { disclosed = true; } }

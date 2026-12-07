@@ -117,8 +117,16 @@ public final class FragmentAnalysis {
                 }
                 // A captured function's static call target can be incomplete while effect analysis
                 // resolves its binding/heap origins. The compiler's unknown fact decides uncertainty.
-                if(call.dispatch()==Dispatch.UNRESOLVED&&effect.unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_CALL))unresolved.add("*");
+                // Uncertainty belongs to its compiler-reported call site, not every
+                // unresolved static CallTarget in the transitive summary. A resolved
+                // helper can reach an external declaration without losing its identity.
             }
+        }
+        for(var unknown:effect.unknowns())if(unknown.kind()==UnknownKind.UNRESOLVED_CALL&&s.node(unknown.at()) instanceof CallExpr call){
+            var target=s.resolvedCall(FragmentSyntax.ref(s,call));
+            var candidates=new LinkedHashSet<>(target.candidates());
+            for(var alias:effect.aliases())if(s.node(alias.at())==call.callee())for(var value:alias.targets())if(value.root() instanceof HeapRoot.Binding b&&value.steps().isEmpty())candidates.add(b.binding());
+            if(candidates.isEmpty()||candidates.stream().anyMatch(b->!(s.node(s.binding(b).declaration()) instanceof FunctionDeclaration)))unresolved.add(FragmentSyntax.print(s,call.callee()));
         }
         var unknowns=effect.unknowns().stream().map(u->u.kind().name()).distinct().sorted().toList();
         var guards=new StateChanges(s,(FunctionDeclaration)s.node(s.binding(function).declaration()),effect);
@@ -137,6 +145,14 @@ public final class FragmentAnalysis {
             if(p.equals("state"))continue;
             reads.add(p.replace("[]",""));
         }
+        // The compiler records a module receiver as a read of the namespace, and the
+        // selected function value as an alias at the member expression. Preserve that
+        // exact member identity too: a namespace read alone does not identify a function.
+        for(var alias:effect.aliases())if(s.node(alias.at()) instanceof MemberAccessExpr)
+            for(var target:alias.targets())if(target.root() instanceof HeapRoot.Binding b&&target.steps().isEmpty()&&!b.binding().module().equals(FragmentSyntax.MODULE)&&s.node(s.binding(b.binding()).declaration()) instanceof FunctionDeclaration){
+                String module=b.binding().module();
+                for(var n:s.modules().get(FragmentSyntax.MODULE).ast().statements())if(n instanceof ImportDeclaration i&&(module.equals(i.modulePath())||module.equals(i.modulePath()+".d.deal")))reads.add(i.alias()+"."+bindingName(s,b.binding()));
+            }
         return new ArrayList<>(reads);
     }
     /** Embedding-specific update projection: contextual AppState literals supply resource values.

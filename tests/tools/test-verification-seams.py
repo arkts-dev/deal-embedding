@@ -136,7 +136,7 @@ SEAMS = [
     # unrelated assertion. The command names that one mode: the unbounded matrix of the packaged entry
     # would otherwise let the control's own bound, not the broken rule, decide the outcome.
     {'id': 'attempts', 'family': 'checking-admission', 'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'custom-writing.deal:573:',
+     'after': 'custom-writing.deal:578:',
      'match': r'\$s\d+ = \(\$rt\.numOf\(\$[sg]\d+\) \+ \$rt\.numOf\(\$[sg]\d+\)\);',
      'mutate': (' + ', ' * '),
      'expect': 'candidate checks are counted as attempts',
@@ -196,7 +196,7 @@ SEAMS = [
     # header the rule refuses instead of repairing it.
     {'id': 'chat-compact', 'family': 'chat-construction',
      'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'generation/src/custom-writing.deal:177:7',
+     'after': 'generation/src/custom-writing.deal:181:7',
      'match': r'\$s\d+ = \(\$s\d+ === \$s\d+\);',
      'mutate': (' === ', ' !== '),
      'expect': 'the chat header was not repaired by one region edit',
@@ -206,7 +206,7 @@ SEAMS = [
     # The statement is anchored by the compiler's own attribution, like the fresh-draft control above.
     {'id': 'chat-edited-shape', 'family': 'chat-construction',
      'path': 'build/embedding-consumer/assets/generation/custom-writing.js',
-     'after': 'generation/src/custom-writing.deal:548:15',
+     'after': 'generation/src/custom-writing.deal:553:15',
      'match': r'\$s\d+ = \(\$s\d+ !== \$s\d+\);',
      'mutate': (' !== ', ' === '),
      'expect': 'a chat header reached the accepted source',
@@ -272,14 +272,14 @@ SEAMS = [
      'expect': 'a tampered signature is refused',
      'command': ['python3', 'tests/tools/test-cursor.py']},
     {'id': 'discovery', 'family': 'discovery-handoff', 'path': 'build/embedding-library/aar/assets/discovery/discovery-policy.js',
-     'after': 'discovery-policy.deal:34:56',
+     'after': 'discovery-policy.deal:33:56',
      'match': r'\$s\d+ = 4096\.0;',
      'mutate': ('4096.0', '4095.0'),
      'expect': 'the brief bound is inclusive at 4096',
      'command': ['node', 'tests/tools/test-discovery.js']},
     # The compiled handoff's fact-id bound: the unit that replaces the Kotlin schema assembly.
     {'id': 'discovery-handoff', 'family': 'discovery-handoff', 'path': 'build/embedding-library/aar/assets/discovery/discovery-policy.js',
-     'after': 'discovery-policy.deal:74:39',
+     'after': 'discovery-policy.deal:73:39',
      'match': r'\$s\d+ = 64\.0;',
      'mutate': ('64.0', '63.0'),
      'expect': 'the handoff fact id bound is 64',
@@ -289,7 +289,7 @@ SEAMS = [
     # the owning compiled-policy item observes at both the unchanged and the changed identity. `expect`
     # keeps a rebound anchor from passing on an unrelated assertion.
     {'id': 'discovery-permissions', 'family': 'discovery-handoff', 'path': 'build/embedding-library/aar/assets/discovery/discovery-policy.js',
-     'after': 'discovery-policy.deal:48:9',
+     'after': 'discovery-policy.deal:47:9',
      'match': r'\$s\d+ = \(\$s\d+ !== \$s\d+\);',
      'mutate': (' !== ', ' === '),
      'expect': 'Stale suggestion: the permission grant changed',

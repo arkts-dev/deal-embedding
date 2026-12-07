@@ -126,6 +126,16 @@ public final class FragmentMechanismsTest {
             var snapshot=FragmentQualifier.prepare(text,Map.of("value","number"),new HashSet<>(),List.of("value"));FragmentSyntax.valid(snapshot);
             var fact=(Map<?,?>)FragmentAnalysis.functions(text,Map.of("value","number")).get("update");
             if(!Boolean.TRUE.equals(fact.get("indirect"))||((List<?>)fact.get("unknowns")).isEmpty())throw new AssertionError("External declaration invented complete effects: "+fact);
+            if(!((Collection<?>)fact.get("reads")).contains("host.fact")||!((Collection<?>)fact.get("calls")).contains("host.fact"))throw new AssertionError("Direct member lost identity: "+fact);
+            var transitive=(Map<?,?>)FragmentAnalysis.functions("import * as host from \"external\"; function helper(): number { return host.fact(); } function probe(): number { let run = helper; return run(); }",Map.of()).get("probe");
+            if(!((Collection<?>)transitive.get("unresolved")).isEmpty()||!((Collection<?>)transitive.get("calls")).contains("host.fact")||!Boolean.TRUE.equals(transitive.get("indirect")))throw new AssertionError("External uncertainty erased known helper identity: "+transitive);
+            var unknown=(Map<?,?>)FragmentAnalysis.functions("function probe(callback: () => number): number { return callback(); }",Map.of()).get("probe");
+            if(((Collection<?>)unknown.get("unresolved")).isEmpty())throw new AssertionError("Unknown callback admitted: "+unknown);
+            for(String body:List.of("let captured = host.fact; return 0;","let captured = host.fact; return captured();","let record = {send: host.fact}; return record.send();")) {
+                var captured=(Map<?,?>)FragmentAnalysis.functions("import * as host from \"external\"; function probe(): number { "+body+" }",Map.of()).get("probe");
+                if(!((Collection<?>)captured.get("reads")).contains("host.fact"))throw new AssertionError("Frozen function capture lost identity: "+captured);
+                if(body.contains("return 0")&&((Collection<?>)captured.get("calls")).contains("host.fact"))throw new AssertionError("Capture invented call: "+captured);
+            }
         } finally { FragmentSyntax.HOST.set(previous); }
     }
     private static void transportLifetime() {
