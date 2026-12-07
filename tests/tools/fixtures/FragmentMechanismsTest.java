@@ -125,10 +125,13 @@ public final class FragmentMechanismsTest {
             String text="import * as host from \"external\"; function update(state: AppState): AppState { return {value: host.fact()}; }";
             var snapshot=FragmentQualifier.prepare(text,Map.of("value","number"),new HashSet<>(),List.of("value"));FragmentSyntax.valid(snapshot);
             var fact=(Map<?,?>)FragmentAnalysis.functions(text,Map.of("value","number")).get("update");
-            if(!Boolean.TRUE.equals(fact.get("indirect"))||((List<?>)fact.get("unknowns")).isEmpty())throw new AssertionError("External declaration invented complete effects: "+fact);
+            if(Boolean.TRUE.equals(fact.get("indirect"))||!((List<?>)fact.get("unknowns")).isEmpty())throw new AssertionError("Core scalar boundary memory summary lost: "+fact);
+            FragmentSyntax.HOST.set(Map.of("external.d.deal","export function fact(): number; export function inspect(value: number[]): number;"));
+            var reference=(Map<?,?>)FragmentAnalysis.functions("import * as host from \"external\"; function probe(state: AppState): number { return host.inspect(state.rows); }",Map.of("rows","number[]")).get("probe");
+            if(!Boolean.TRUE.equals(reference.get("indirect"))||((List<?>)reference.get("unknowns")).isEmpty())throw new AssertionError("Reference-bearing host uncertainty erased: "+reference);
             if(!((Collection<?>)fact.get("reads")).contains("host.fact")||!((Collection<?>)fact.get("calls")).contains("host.fact"))throw new AssertionError("Direct member lost identity: "+fact);
             var transitive=(Map<?,?>)FragmentAnalysis.functions("import * as host from \"external\"; function helper(): number { return host.fact(); } function probe(): number { let run = helper; return run(); }",Map.of()).get("probe");
-            if(!((Collection<?>)transitive.get("unresolved")).isEmpty()||!((Collection<?>)transitive.get("calls")).contains("host.fact")||!Boolean.TRUE.equals(transitive.get("indirect")))throw new AssertionError("External uncertainty erased known helper identity: "+transitive);
+            if(!((Collection<?>)transitive.get("unresolved")).isEmpty()||!((Collection<?>)transitive.get("calls")).contains("host.fact")||Boolean.TRUE.equals(transitive.get("indirect")))throw new AssertionError("Scalar host boundary lost known helper identity: "+transitive);
             var unknown=(Map<?,?>)FragmentAnalysis.functions("function probe(callback: () => number): number { return callback(); }",Map.of()).get("probe");
             if(((Collection<?>)unknown.get("unresolved")).isEmpty())throw new AssertionError("Unknown callback admitted: "+unknown);
             for(String body:List.of("let captured = host.fact; return 0;","let captured = host.fact; return captured();","let record = {send: host.fact}; return record.send();")) {
@@ -173,7 +176,7 @@ public final class FragmentMechanismsTest {
         var unsafe=FragmentAnalysis.elaborate("mutate(state)",types,"function mutate(state: AppState): number { state.rows[0] = 9; return state.value; }","number",variables,Map.of(),Map.of());
         if(!((Collection<?>)unsafe.get("borrowedWrites")).contains("state.rows[]"))throw new AssertionError("Elaboration lost mutation: "+unsafe);
         var external=FragmentAnalysis.elaborate("day.localDay()",types,context,"number",variables,Map.of(),Map.of());
-        if(!Boolean.TRUE.equals(external.get("indirect")))throw new AssertionError("External uncertainty suppressed: "+external);
+        if(Boolean.TRUE.equals(external.get("indirect"))||!((Collection<?>)external.get("calls")).contains("day.localDay"))throw new AssertionError("Scalar memory facts lost external clock call identity: "+external);
         for(String broken:List.of("function broken(): boolean { return invocationCurrent(); }", "function broken(): number { return missing; }")) {
             try { FragmentAnalysis.elaborate("state.value",types,broken,"number",variables,Map.of(),Map.of());throw new AssertionError("Incomplete closure admitted"); }
             catch(IllegalArgumentException expected) { if(!expected.getMessage().contains("E2001"))throw expected; }
@@ -208,7 +211,7 @@ public final class FragmentMechanismsTest {
         checkingContext();
         if(args.length==1&&args[0].equals("checking-context"))return;
         externalEffects();
-        if(args.length==1&&args[0].equals("external-effects")){System.out.println("external declarations: valid closure retains unresolved effects, no native purity exemption");return;}
+        if(args.length==1&&args[0].equals("external-effects")){System.out.println("external declarations: core scalar memory facts retain call identities; reference-bearing host calls and callbacks retain uncertainty");return;}
         transportLifetime();
         if(args.length==1&&args[0].equals("transport-lifetime")){System.out.println("transport Session: content identity, reuse, reset and host isolation passed");return;}
         dependencyContinuation();

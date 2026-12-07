@@ -235,6 +235,9 @@ public final class FragmentQualifier {
     }
     private static String literal(String text) { return quote(text); }
     private static String quote(String text) {
-        return "\""+deal.codegen.jvm.JvmJson.escapeString(text)+"\"";
+        var span=Span.synthetic("fragment-literal");
+        var literal=new LiteralExpr(span,new LiteralValue.StringLiteral(text));
+        String source=SourcePrinter.print(new ProgramNode(span,List.of(new ExpressionStatement(span,literal)))).source().strip();
+        return source.substring(0,source.length()-1);
     }
 }

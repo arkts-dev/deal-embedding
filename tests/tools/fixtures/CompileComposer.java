@@ -22,9 +22,7 @@ public final class CompileComposer {
         Path app=src.resolve("experience.deal"),ui=src.resolve("experience.dealui");
         Path framework=Path.of(System.getenv().getOrDefault("DEAL_UI_ROOT",root.resolve("dependencies/deal-ui").toString())).toAbsolutePath().normalize();
         Path pack=root.resolve("ui/platform.dealui-pack");
-        var result=UiSourceGenerator.generate(ui,uiSource,app,appSource,Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack))),framework,Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal"))));
-        Files.writeString(app,UiSourceGenerator.compilerSource(appSource)+result.augmentation());Files.writeString(ui,uiSource);
-        Files.writeString(src.resolve("experience_entry.deal"),result.source());
+        Files.writeString(app,appSource);Files.writeString(ui,uiSource);
         Files.createDirectories(src.resolve("embedding"));
         Files.copy(packaged(root,"distribution/embedding/policy.deal"),src.resolve("embedding/policy.deal"),StandardCopyOption.REPLACE_EXISTING);
         Files.copy(root.resolve("api/graphics.d.deal"),src.getParent().resolve("graphics.d.deal"),StandardCopyOption.REPLACE_EXISTING);
@@ -32,7 +30,7 @@ public final class CompileComposer {
         Files.copy(root.resolve("api/day.d.deal"),src.getParent().resolve("day.d.deal"),StandardCopyOption.REPLACE_EXISTING);
         // The public-probe mechanism is a checked external of composed source, exactly as packaged.
         Files.copy(root.resolve("api/probe.d.deal"),src.getParent().resolve("probe.d.deal"),StandardCopyOption.REPLACE_EXISTING);
-        Path stagedUi=src.getParent().resolve("ui");
+        Path stagedUi=src.resolve("ui");
         try(var paths=Files.walk(framework.resolve("ui"))){for(Path file:paths.toList()){Path targetPath=stagedUi.resolve(framework.resolve("ui").relativize(file));if(Files.isDirectory(file))Files.createDirectories(targetPath);else Files.copy(file,targetPath,StandardCopyOption.REPLACE_EXISTING);}}
         // The compiler writes each frozen contract's declaration and adds its external, so the
         // emitted provider import compiles exactly as the production compiler compiles it.
@@ -61,6 +59,9 @@ public final class CompileComposer {
         var config=new LinkedHashMap<String,Object>();
         config.put("languageVersion","1.6");config.put("backend","js");config.put("moduleRoots",List.of("src","ui"));config.put("externals",externals);
         Files.writeString(src.getParent().resolve("deal.json"),encode(config));
+        var result=UiSourceGenerator.generate(ui,uiSource,app,appSource,Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack))),framework,Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal"))));
+        Files.writeString(app,UiSourceGenerator.compilerSource(appSource)+result.augmentation());
+        Files.writeString(src.resolve("experience_entry.deal"),result.source());
         PayloadConsumption.verify(result.checked(),UiParser.parsePack(pack,Files.readString(pack)));
         int status=UiCheckpointCompiler.compile(src.resolve("experience_entry.deal"),src.getParent().resolve("js"),null);
         if(status!=0)throw new AssertionError("Emitted experience failed production compilation: "+status);

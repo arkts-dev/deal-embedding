@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'tools/library-inputs.txt'
 UI_SOURCES = ['UiModel', 'UiTypes', 'UiNominals', 'UiParser', 'UiDiagnostic', 'UiDiagnosticJson', 'UiRepairDiagnostics',
-              'UiCompilerWorkspace', 'CanonicalCompiler', 'UiChecker', 'UiFlowScope', 'UiBorrowedValueChecker',
+              'UiCompilerWorkspace', 'CanonicalCompiler', 'UiChecker', 'UiCheckedSource', 'UiSemanticContext', 'UiSourceFiles',
               'UiDealGenerator', 'UiViewBindings', 'UiSourceGenerator', 'DealUiDealSource', 'UiCheckpointCompiler']
 
 
@@ -102,6 +102,10 @@ def boundary_violations(paths):
 
 
 def main():
+    if '--ui-sources' in sys.argv[1:]:
+        root = dependency_roots()['deal-ui'] / 'src/main/java/deal/ui'
+        print('\n'.join(str(root / f'{name}.java') for name in UI_SOURCES))
+        return 0
     try:
         paths = resolve()
     except DeclarationError as error:

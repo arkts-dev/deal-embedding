@@ -16,6 +16,7 @@ internal class ExperienceCompiler(private val context: Context, private val conf
         val project = storage.candidateDirectory()
         try {
             val sources = File(project, "src").apply { mkdirs() }
+            File(distribution,"ui").copyRecursively(File(sources,"ui"),overwrite=true)
             val app = File(sources, "${config.sourceName}.deal").apply { writeText(dealSource) }
             val view = File(sources, "${config.sourceName}.dealui").apply { writeText(uiSource) }
             val packSource = context.assets.open("embedding/platform.dealui-pack").bufferedReader().use { it.readText() }
@@ -23,21 +24,6 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             val parsedPack = deal.ui.UiParser.parsePack(pack.toPath(), packSource)
             RenderComponent.verify(parsedPack)
             val imports=JSONArray(FragmentMechanisms.invoke("imports",JSONObject().put("source",deal.ui.UiSourceGenerator.compilerSource(dealSource)).toString()))
-            val generated = log.stage("compiler-ui", target = "Deal UI check/lower", detail = JSONObject().put("deal", dealSource).put("dealui", uiSource).toString()) {
-                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath(), mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() }))
-            }
-            val metadata=generated.checked().metadata()
-            runCatching { PayloadConsumption.verify(generated.checked(), parsedPack) }.onFailure { error ->
-                throw CandidateRejected(JSONArray().put(JSONObject().put("stage", "ui").put("code", "PAYLOAD_UNCONSUMED")
-                    .put("message", error.message ?: "A payload event must consume its payload")).toString())
-            }
-            check(generated.checked().effectPolicies().isEmpty() && generated.checked().effectFailures().isEmpty()) { "This session host does not yet support effect policies or failure mappers" }
-            val supported = RenderComponent.entries.map { it.capability }.toSet()
-            check(generated.checked().metadata().componentCapabilities().values.all { it in supported }) { "Unsupported renderer capability" }
-            app.writeText(deal.ui.UiSourceGenerator.compilerSource(dealSource) + generated.augmentation())
-            // The entry must not share a name with the application module: the entry imports the
-            // app module, so writing both to one path makes the view resolve the entry's exports.
-            val entry = File(sources, ENTRY_NAME + ".deal").apply { writeText(generated.source()) }
             // Trusted compiled policy is a real source module, not an external/native exemption.
             File(sources,"embedding").mkdirs()
             File(sources,"embedding/policy.deal").writeText(context.assets.open("distribution/embedding/policy.deal").bufferedReader().use { it.readText() })
@@ -70,6 +56,21 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             }
             File(project, "deal.json").writeText(JSONObject().put("languageVersion", "1.6").put("backend", "js")
                 .put("moduleRoots", JSONArray(listOf("src"))).put("externals", externals).toString())
+            // Check the actual staged closure, including all frozen provider declarations and
+            // ordinary policy modules. UI delegates resolution/types/effects to the core compiler.
+            val generated = log.stage("compiler-ui", target = "Deal UI check/lower", detail = JSONObject().put("deal", dealSource).put("dealui", uiSource).toString()) {
+                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath(), mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() }))
+            }
+            val metadata=generated.checked().metadata()
+            runCatching { PayloadConsumption.verify(generated.checked(), parsedPack) }.onFailure { error ->
+                throw CandidateRejected(JSONArray().put(JSONObject().put("stage", "ui").put("code", "PAYLOAD_UNCONSUMED")
+                    .put("message", error.message ?: "A payload event must consume its payload")).toString())
+            }
+            check(generated.checked().effectPolicies().isEmpty() && generated.checked().effectFailures().isEmpty()) { "This session host does not yet support effect policies or failure mappers" }
+            val supported = RenderComponent.entries.map { it.capability }.toSet()
+            check(metadata.componentCapabilities().values.all { it in supported }) { "Unsupported renderer capability" }
+            app.writeText(deal.ui.UiSourceGenerator.compilerSource(dealSource) + generated.augmentation())
+            val entry = File(sources, ENTRY_NAME + ".deal").apply { writeText(generated.source()) }
             // The issued assembly metadata is private compiler metadata: admission cross-checks it against
             // the compiled AppState declarations below, so a removed or changed fact rejects rather than
             // falling back to a source scan. Nothing of it enters generated source.
