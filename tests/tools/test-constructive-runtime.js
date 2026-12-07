@@ -8,12 +8,8 @@
 // never read as an admission.
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert'),cp=require('child_process');
 const stage=path.resolve(process.argv[2]),base=path.join(stage,'js'),classpath=process.argv[3],root=process.cwd(),sources={};
-// The plan fixture's batched analyses of the whole composition are the largest calls this harness makes:
-// the first ones measured 15-17 s on an already busy host, at the transport's 15 s diagnostic default. That
-// default is declared below the cost this one harness asks for, so a preparation call timed out and no
-// assertion even ran. The lane's own 480 s bound still stops a runaway mechanism, and a call that times out
-// is still a failed run; only the per-call budget is declared above the measured cost.
-if(process.env.DEAL_SYNTAX_TIMEOUT_MS===undefined)process.env.DEAL_SYNTAX_TIMEOUT_MS='60000';
+// Retain the shared 15s syntax-call bound and the lane's 480s bound during integration.
+// A slow or broken mechanism must still fail; unresolved controls never establish safety.
 const transport=require('./fixtures/syntax-transport.js')(classpath);
 function walk(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))sources[path.relative(base,file)]=fs.readFileSync(file,'utf8');}}
 walk(base);
