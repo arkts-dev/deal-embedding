@@ -83,6 +83,15 @@ function open(mode,source){
     dispatch:(handle,payload)=>{runtime.handle=handle;runtime.payload=payload===undefined?null:payload;return vm.runInContext('session.dispatch(handle,payload)',runtime);}};
 }
 function must(handle,message){assert.ok(Number.isInteger(handle),message);return handle;}
+// Pure compiled policy is not provider authority. Keep every other host/embedding module refused.
+function forbiddenCalculationImports(source){
+  return [...source.matchAll(/\bfrom\s+["']((?:host|embedding)\/[^"']+)["']/g)]
+    .map(match=>match[1]).filter(module=>module!=='embedding/policy');
+}
+assert.deepEqual(forbiddenCalculationImports('import * as p from "embedding/policy";'),[]);
+for(const module of ['host/notes','embedding/session','embedding/policy-extra','embedding/policy/host']){
+  assert.deepEqual(forbiddenCalculationImports('import * as p from "'+module+'";'),[module]);
+}
 
 // The disclosed provider records this calculation consumes, with the authoritative fields their frozen
 // contracts declare, and the task's own requirements. The expected results below are derived from these,
@@ -194,7 +203,7 @@ const app=open('outcomes',{deal:plan.source.deal,dealui:plan.source.dealui,metad
 const s=()=>app.state();
 assert(app.deal().includes('export function recompute(candidate: AppState): AppState'),'the emitted pair carries the composer recomputation');
 for(const field of ['f_food_allocation','f_food_foodCents','f_food_foodFeasible','f_hire_choice','f_hire_hireCents','f_hire_depositCents'])assert(new RegExp('\\b'+field+'\\b').test(app.deal()),'the emitted pair carries '+field);
-assert(!/from "(host|embedding)\//.test(app.deal()),'the calculation imports no provider or administration module');
+assert.deepEqual(forbiddenCalculationImports(app.deal()),[],'the calculation imports no provider or administration module; only compiled embedding/policy is permitted');
 assert.strictEqual(plan.metadata.operations.length,0,'the calculation issues no provider operation, so nothing can be ordered or booked');
 
 // ---- before any record is loaded the outcome is unknown, never "infeasible".

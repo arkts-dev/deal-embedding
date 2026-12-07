@@ -55,6 +55,7 @@ class PairCacheTest(unittest.TestCase):
             for name in ('dependencies/deal/deal/runtime.js', 'dependencies/deal-ui/ui/value',
                          'ui/platform.dealui-pack', 'api/graphics.d.deal', 'api/day.d.deal', 'api/probe.d.deal',
                          'build/embedding-consumer/assets/generation/session.d.deal',
+                         'build/embedding-consumer/assets/distribution/embedding/policy.deal',
                          'build/embedding-consumer/assets/embedding/prop-constraints.json',
                          'build/embedding-consumer/assets/embedding/card-profile.json',
                          'classes/Compiler.class', 'jdk/release'):
@@ -104,6 +105,9 @@ class PairCacheTest(unittest.TestCase):
                 compile(); self.assertEqual(count(), 9)
                 pair.compile_pair(work, stage, str(work/'classes'), 'chat', 'false', 5)
                 self.assertEqual(count(), 10)
+                (work/'build/embedding-consumer/assets/distribution/embedding/policy.deal').write_text('changed compiled policy')
+                pair.compile_pair(work, stage, str(work/'classes'), 'chat', 'false', 5)
+                self.assertEqual(count(), 11, 'changed policy source must invalidate the pair artifact')
 
 
 class CompileWorkerTest(unittest.TestCase):

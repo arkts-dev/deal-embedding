@@ -849,7 +849,7 @@ async function run(mode){
     assert.equal(catalogueBodyAsks.length,1,'one body ask per instance: '+catalogueBodyAsks.length);
     // The authored body replaces the compiling default inside the one composed hole function; the
     // composer completes its partial state record from the current state.
-    assert(acceptedSource.deal.includes('export function f_section_timed_whenFinished(state: AppState): AppState {\n  return {f_section_timed_running: false,'),'the authored body did not replace the default: '+acceptedSource.deal.slice(0,2000));
+    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s*\{\s*f_section_timed_running\s*:\s*false\s*,/.test(acceptedSource.deal),'the authored body did not replace the default: '+acceptedSource.deal.slice(0,2000));
     assert(!acceptedSource.dealui.includes('timed: body'),'an authored body was disclosed as reverted');
    } else if(mode==='catalogue-body-rejected'){
     // A body the compiler accepts syntactically but not semantically is still a failing body: after the
@@ -860,7 +860,7 @@ async function run(mode){
     assert.equal(checks,2,'the rejected composition and the reverted one are both candidate checks: '+checks);
     assert.equal(snapshot.result.candidateId,'checked-2');
     // The reverted composition carries the compiling default again, not the rejected body.
-    assert(acceptedSource.deal.includes('export function f_section_timed_whenFinished(state: AppState): AppState {\n  return state;'),'the reverted source lost the compiling default');
+    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s+state\s*;\s*\}/.test(acceptedSource.deal),'the reverted source lost the compiling default');
     assert(acceptedSource.dealui.includes('timed: body reverted — the checked composition was rejected, so the compiling default is used'),acceptedSource.dealui);
    } else if(mode==='catalogue-body-recheck-failed'){
     // The reverted composition still fails, so nothing ships and both the failure that triggered the
@@ -875,7 +875,7 @@ async function run(mode){
     // its need and only one authoring ask is spent.
     assert.equal(catalogueBodyAsks.length,1,'one body ask per instance: '+catalogueBodyAsks.length);
     assert.equal(checks,1);
-    assert(acceptedSource.deal.includes('export function f_section_timed_whenFinished(state: AppState): AppState {\n  return state;'),'the abandoned body replaced the compiling default: '+acceptedSource.deal.slice(0,2000));
+    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s+state\s*;\s*\}/.test(acceptedSource.deal),'the abandoned body replaced the compiling default: '+acceptedSource.deal.slice(0,2000));
     assert(acceptedSource.dealui.includes('timed: body abandoned — Hole body declares a top-level class: whenFinished'),acceptedSource.dealui);
     assert(!acceptedSource.deal.includes('Sneak'),'source outside the hole reached the emitted pair');
     // An abandoned body is reported missing with its located reason, never covered by its default body.
@@ -888,7 +888,7 @@ async function run(mode){
     assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,0,'an authority verdict authorized a source repair');
     assert.equal(checks,2,'the authored pair and the reverted pair are both candidate checks: '+checks);
     assert.equal(snapshot.result.candidateId,'checked-2');
-    assert(acceptedSource.deal.includes('export function f_section_timed_whenFinished(state: AppState): AppState {\n  return state;'),'the reverted body lost the compiling default: '+acceptedSource.deal.slice(0,2000));
+    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s+state\s*;\s*\}/.test(acceptedSource.deal),'the reverted body lost the compiling default: '+acceptedSource.deal.slice(0,2000));
     assert(acceptedSource.dealui.includes('timed: body reverted — the checked composition was rejected'),acceptedSource.dealui);
    } else {
     // The over-bound body is repaired twice and then reverted: the default stays and the located notice
@@ -1182,7 +1182,7 @@ async function run(mode){
      assert(acceptedSource.deal.includes('f_section_summary_summary'),'the accepted reader reached assembly connected');
      // The catalogue selection button binds the disclosed label and consumes the number payload.
      assert(acceptedSource.dealui.includes('ui.Button(text: "Alpha", onClick: action app.f_section_choice_Select {value: "Alpha", rank: payload})'),acceptedSource.dealui);
-     assert(/export class f_section_choice_Select \{\n  value: string;\n  rank: number;\n\}/.test(acceptedSource.deal),acceptedSource.deal);}
+     assert(/export\s+class\s+f_section_choice_Select\s*\{\s*value\s*:\s*string\s*;\s*rank\s*:\s*number\s*;\s*\}/.test(acceptedSource.deal),acceptedSource.deal);}
     if(mode==='catalogue-pair'){
      // One plan carries the two documented publisher/reader pairs. Both publishers - master_list with
      // its optional query reader and itinerary with its optional start/deadline readers - are deferred to
@@ -1214,8 +1214,11 @@ async function run(mode){
      assert(acceptedSource.dealui.includes('ui.TimelineItem(title: "Standup", subtitle: "daily", trailing: "09:30")'),acceptedSource.dealui);
      assert(acceptedSource.dealui.includes('ui.Sparkline(series: state.f_section_bars_series, maximum: 10.0, categories: state.f_section_bars_categories, bars: true, minimum: 0.0)'),acceptedSource.dealui);
      assert(acceptedSource.dealui.includes('ui.Sparkline(series: state.f_section_trend_series, maximum: 3.0, categories: state.f_section_trend_categories, minimum: (-3.0))'),acceptedSource.dealui);
-     assert(acceptedSource.deal.includes('f_section_table_row_1: ["Food", "2.5", "sh\\"q\\\\b\\n\u{1F600}\\u0001end"]'),acceptedSource.deal);
-     assert(acceptedSource.deal.includes('f_section_trend_series: [(-2.0), 0.25, 3.0]'),acceptedSource.deal);}
+     // Check decoded seed values, not the printer's array spacing or numeric spelling.
+     const row=acceptedSource.deal.match(/\bf_section_table_row_1\s*:\s*(\[[^\n]*?\])/);
+     assert(row,'the table row seed is absent');
+     assert.deepEqual(JSON.parse(row[1]),['Food','2.5','sh"q\\b\n\u{1F600}\u0001end']);
+     assert(/\bf_section_trend_series\s*:\s*\[\s*(?:-2(?:\.0)?|\(-2(?:\.0)?\))\s*,\s*0\.25\s*,\s*3(?:\.0)?\s*\]/.test(acceptedSource.deal),acceptedSource.deal);}
     if(mode==='catalogue-readonly-empty'){assert(asks.some(r=>r.stage==='content'));
      // Empty sections compile as their explanation alone: no container with missing children, no picture.
      for(const notice of ['No disclosed rows','No disclosed entries','No disclosed points'])assert(acceptedSource.dealui.includes('ui.Text(text: "'+notice+'", style: "muted")'),acceptedSource.dealui);
@@ -1244,8 +1247,8 @@ async function run(mode){
      assert(acceptedSource.dealui.includes('ui.Text(text: state.f_parts_scalar_0_notice_display)'),acceptedSource.dealui);
      // The status text is a derived value that states expired evidence instead of the reply's message, so
      // the result it accompanies is displayed stale and never reported as current.
-     assert(acceptedSource.deal.includes('export function f_parts_notice_scalar_0(state: AppState): string')&&acceptedSource.deal.includes('Provider evidence expired; load again'),acceptedSource.deal);
-     assert(/export class f_parts_Load_scalar_0 \{\n  sequence: number;\n\}/.test(acceptedSource.deal),acceptedSource.deal);}
+     assert(/export\s+function\s+f_parts_notice_scalar_0\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*string\b/.test(acceptedSource.deal)&&acceptedSource.deal.includes('Provider evidence expired; load again'),acceptedSource.deal);
+     assert(/export\s+class\s+f_parts_Load_scalar_0\s*\{\s*sequence\s*:\s*number\s*;\s*\}/.test(acceptedSource.deal),acceptedSource.deal);}
     if(mode==='provider-text'){
      // Both provider parts of the owner compose into one instance: the live read's Load control and the
      // text section's own generate control render side by side, each dispatches through its own emitted
