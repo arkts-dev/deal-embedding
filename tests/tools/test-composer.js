@@ -58,7 +58,9 @@ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(
   fs.writeFileSync(path.join(stage,'clock','experience.deal'),clock.source.deal);fs.writeFileSync(path.join(stage,'clock','experience.dealui'),clock.source.dealui);fs.writeFileSync(path.join(stage,'clock','metadata.json'),JSON.stringify(clock.metadata));
   assert(clock.source.deal.includes('f_parts_remaining_focus'),'countdown has no clamped remaining');
   const clockNeed=JSON.parse(vm.runInContext('clockNeed',context));  assert(clockNeed.source.deal.includes('f_parts_duration_focus'),'live-need countdown has no derived duration');
-  assert(clockNeed.source.deal.includes('(state.f_parts_remaining as number) * 1000.0'),'live-need countdown did not convert its source');
+  assert(/\(state\.f_parts_remaining as number\) \* 1000(?:\.0)?/.test(clockNeed.source.deal),'live-need countdown did not convert its source');
+  fs.mkdirSync(path.join(stage,'clock-need'),{recursive:true});
+  fs.writeFileSync(path.join(stage,'clock-need','experience.deal'),clockNeed.source.deal);fs.writeFileSync(path.join(stage,'clock-need','experience.dealui'),clockNeed.source.dealui);fs.writeFileSync(path.join(stage,'clock-need','metadata.json'),JSON.stringify(clockNeed.metadata));
   const clockInput=JSON.parse(vm.runInContext('clockInput',context));
   fs.mkdirSync(path.join(stage,'clock-input'),{recursive:true});
   fs.writeFileSync(path.join(stage,'clock-input','experience.deal'),clockInput.source.deal);fs.writeFileSync(path.join(stage,'clock-input','experience.dealui'),clockInput.source.dealui);fs.writeFileSync(path.join(stage,'clock-input','metadata.json'),JSON.stringify(clockInput.metadata));
