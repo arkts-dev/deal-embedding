@@ -492,7 +492,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
   let fields: screens.Field[] = []; let updates: screens.Handler[] = []; let effects: screens.Handler[] = []; let declarations: string = ""; let helpers: string = ""; let view: string = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() {";
   let computations: composer.Computation[] = []; let covers: string[] = [];
   // The private reading carriers this owner issues, carried to the composition as instance metadata.
-  let readings: string[] = [];
+  let readings: string[] = []; let context: screens.HelperContext[] = [];
   // The deadline pairs this owner's own provider results carry: a part that reads a provider result
   // records its window in authoritative state and assembly issues the pair the expiry transition commits.
   let deadlines: screens.Deadline[] = [];
@@ -588,6 +588,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
   // names the kind the accepted alternative declared, and admission re-derives it from the instance.
   if (text !== null) {
     let issued: textgen.Built = text as textgen.Built;
+    for (let entry of issued.context) { context[context.length] = entry; }
     for (let entry of issued.fields) { fields[fields.length] = entry; }
     for (let update of issued.updates) { updates[updates.length] = update; }
     for (let effect of issued.effects) { effects[effects.length] = effect; }
@@ -847,7 +848,7 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
   // assembly rejection instead of a located part rejection (a choice label field is one example).
   let resourceNames: string[] = [];
   for (let field of fields) { if (s.contains(resourceNames,field.name)) { s.reject("Duplicate part resource: "+field.name); } resourceNames[resourceNames.length] = field.name; }
-  let issuedInstance: screens.Instance = {id:"parts",kind:"inputs_figures",origin:"part",parameters:{kinds:partKinds},fragment:{declarations:declarations,fields:fields,updates:updates,effects:effects,helpers:helpers,view:view+"} }",options:[],content:[],ports:ports,holes:[],covers:covers,owns:["parts"]},bodies:{},drivers:drivers,readings:readings,deadlines:deadlines};
+  let issuedInstance: screens.Instance = {id:"parts",kind:"inputs_figures",origin:"part",parameters:{kinds:partKinds},fragment:{declarations:declarations,fields:fields,updates:updates,effects:effects,helpers:helpers,view:view+"} }",options:[],content:[],ports:ports,holes:[],covers:covers,owns:["parts"]},bodies:{},drivers:drivers,readings:readings,deadlines:deadlines,context:context};
   issuedInstance.definition = screens.issueDefinition(issuedInstance.fragment);
   return {instance:issuedInstance,computations:computations,unavailable:unavailable};
 }

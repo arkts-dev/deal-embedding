@@ -302,9 +302,9 @@ function instance(value: WireInstance, needIds: string[], catalogue: string[], i
   // exposes. One record per owner action, and only the start or completion kind its expressions declare.
   if (Object.hasOwn(value,"dispatches")) { entry.dispatches = dispatches(value.dispatches as Dispatch[]); }
   if (Object.hasOwn(value,"context")) {
-    if (entry.origin !== "catalogue") { s.reject("Helper context outside catalogue"); }
+    if (entry.origin !== "catalogue" && entry.origin !== "part") { s.reject("Helper context outside issued instance"); }
     let context: HelperContext[] = [];
-    for (let raw of value.context as HelperContext[]) { context[context.length] = {function:s.identifier(raw.function),kind:s.oneOf(raw.kind,["send","current","current-day","day"]),operation:raw.operation,phase:raw.phase}; }
+    for (let raw of value.context as HelperContext[]) { context[context.length] = {function:s.identifier(raw.function),kind:s.oneOf(raw.kind,["send","current","current-day","day","text-authority"]),operation:raw.operation,phase:raw.phase}; }
     entry.context = context;
   }
   let declaredConflict: string = conflict(entry);

@@ -311,6 +311,7 @@ function helperArguments(composition: screens.Composition, id: string, fn: strin
   let result: string = ""; let current: string = ""; let separator: string = ""; let day: boolean = false; let send: boolean = false;
   for (let instance of composition.screen.instances) { if (instance.id === id) {
     for (let dependency of (instance.context ?? [])) { if (dependency.function === fn) {
+      if (dependency.kind === "text-authority") { let module: string = literals.quote(dependency.operation); let target: string = literals.quote(dependency.phase); return ", session.epoch("+module+"), session.lifetime(), session.granted("+module+"), session.classification("+module+", "+target+"), session.consent("+module+")"; }
       if (dependency.kind === "send") { send = true; }
       if (dependency.kind === "day") { return ", embeddingDay.localDay()"; }
       if (dependency.kind === "current-day") { day = true; }
@@ -351,9 +352,13 @@ export async function assembleWith(composition: screens.Composition, computation
   let checkingTypes: Record<string, unknown> = {};
   for (let instance of composition.screen.instances) {
     for (let dependency of (instance.context ?? [])) {
-      if (instance.origin !== "catalogue") { s.reject("Helper context outside catalogue"); }
+      if (instance.origin !== "catalogue" && !(instance.origin === "part" && dependency.kind === "text-authority")) { s.reject("Helper context outside issued instance"); }
       let matched: boolean = false;
-      if (dependency.kind === "day") {
+      if (dependency.kind === "text-authority") {
+        let disclosed: boolean = false;
+        for (let contract of registry.contracts) { if (contract.module === dependency.operation) { for (let fn of contract.functions) { if (fn.name === dependency.phase) { disclosed = true; } } } }
+        if (instance.origin === "part" && s.contains(decoded.strings(instance.parameters.kinds),"text_generation") && disclosed) { for (let handler of instance.fragment.updates) { if (handler.function === dependency.function && handler.function.startsWith("start_text_")) { matched = true; } } }
+      } else if (dependency.kind === "day") {
         for (let handler of instance.fragment.updates) { if (handler.function === dependency.function) { matched = true; } }
       } else {
         for (let record of (instance.dispatches ?? [])) { if (record.operation === dependency.operation && record.phase === dependency.phase) {
@@ -1098,6 +1103,7 @@ export async function assembleWith(composition: screens.Composition, computation
   // so a composition that issues a deadline reads the same host facts a trigger route does. A resume
   // therefore retires evidence captured before it instead of leaving it operational until its instant.
   if (deadlines.length > 0) { addImport(imports,"embedding/session","composerSession"); }
+  for (let instance of composition.screen.instances) { for (let dependency of (instance.context ?? [])) { if (dependency.kind === "text-authority") { addImport(imports,"embedding/session","session"); } } }
   for (let instanceId of Object.keys(dispatchesByInstance)) {
     for (let record of dispatchesByInstance[instanceId] as screens.Dispatch[]) { addImport(imports,"embedding/session","session"); }
   }

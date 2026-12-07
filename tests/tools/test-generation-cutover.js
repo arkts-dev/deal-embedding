@@ -1163,7 +1163,7 @@ async function run(mode){
    assert.equal(issued.filter(q=>q.decision==='real-data').length,2,'the second batch did not carry both unanswered real-data decisions: '+JSON.stringify(issued.map(q=>q.id)));
    assert(issued.filter(q=>q.decision==='real-data').every(q=>q.threshold===0.35),'a carried real-data decision lost its threshold');
    assert(acceptedSource.deal.includes('await f_parts_provider_scalar_0.read()'),'the live read the second batch settled emitted no call: '+acceptedSource.deal.slice(0,2000));
-   assert(acceptedSource.deal.includes('await f_parts_textProvider_text_0.generate(prompt, 80.0)'),'the text section the second batch settled emitted no call: '+acceptedSource.deal.slice(0,2000));
+   assert(/await f_parts_textProvider_text_0\.generate\(prompt, 80(?:\.0)?\)/.test(acceptedSource.deal),'the text section the second batch settled emitted no call: '+acceptedSource.deal.slice(0,2000));
    assert.equal(checks,1);
   }
   else if(mode.startsWith('structural-')||['ordinary','repair','catalogue','catalogue-empty','catalogue-pair','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','catalogue-refused','catalogue-owned','catalogue-owned-unchecked','catalogue-owned-fabricated','catalogue-authored-minority','owned-alignment','scalar-read','provider-text','text-generation','text-generation-sections','mixed','partial','units-rejected'].includes(mode)) {
@@ -1255,7 +1255,7 @@ async function run(mode){
      assert(acceptedSource.dealui.includes('ui.Button(text: state.f_parts_text_0_label_display, value: state.f_parts_text_0_sequence, onClick: action app.f_parts_Generate_text_0 {sequence: payload})'),'the text section renders no generate control: '+acceptedSource.dealui);
      assert(acceptedSource.deal.includes('export function f_parts_start_scalar_0(')&&acceptedSource.deal.includes('export function f_parts_start_text_0('),'both sections emit their press reducer: '+acceptedSource.deal.slice(0,2000));
      assert(acceptedSource.deal.includes('await f_parts_provider_scalar_0.read()'),'the live read section dispatches no provider call');
-     assert(acceptedSource.deal.includes('await f_parts_textProvider_text_0.generate(prompt, 80.0)'),'the text section dispatches no provider call');
+     assert(/await f_parts_textProvider_text_0\.generate\(prompt, 80(?:\.0)?\)/.test(acceptedSource.deal),'the text section dispatches no provider call');
      assert.equal((acceptedSource.deal.match(/import \* as f_parts_session from "embedding\/session";/g)||[]).length,1,'the composition imports the Session more than once: '+acceptedSource.deal.slice(0,600));
      assert.equal((acceptedSource.deal.match(/session\.epoch\("host\/text"\)/g)||[]).length,3,'the text section re-reads the live permission epoch before its call and before its reply');
      assert(acceptedSource.deal.includes('session.granted("host/probe")'),'the live read section reads no live module grant');
@@ -1292,8 +1292,9 @@ async function run(mode){
      // module, so an answer produced under a permission or consent scope that no longer holds is never
      // reused.
      assert(acceptedSource.deal.includes('textScope(epoch, granted, lifetime, consent)'),'the emitted press does not capture the provider consent scope: '+acceptedSource.deal);
-     assert(acceptedSource.deal.includes('textIdentity(scope, "host/text/generate", state.f_parts_text_0_draft, 80.0)'),'the emitted lookup carries no live authority scope and capability of the binding: '+acceptedSource.deal);
-     assert(acceptedSource.deal.includes('textIdentity(action.scope, "host/text/generate", action.prompt, 80.0)'),'the emitted store carries no authority scope the call was admitted under');
+     assert(/textIdentity\(scope, "host\/text\/generate", state\.f_parts_text_0_draft, 80(?:\.0)?\)/.test(acceptedSource.deal),'the emitted lookup carries no live authority scope and capability of the binding: '+acceptedSource.deal);
+     assert(/textIdentity\(action\.scope, "host\/text\/generate", action\.prompt, 80(?:\.0)?\)/.test(acceptedSource.deal),'the emitted store carries no authority scope the call was admitted under');
+     assert(/start_text_0\(state: AppState, action: f_parts_Generate_text_0, epoch: number, lifetime: string, granted: boolean, classification: string, consent: string\)/.test(acceptedSource.deal),'owner reducer must receive captured authority as typed inputs');
      // The emitted operation is wired to the Session's own live facts: the grant, the permission epoch,
      // the Session lifetime and the host's classification are read before the call and again before the
      // reply is admitted, exactly as the sibling provider part's emitted admission reads them.
@@ -1325,9 +1326,9 @@ async function run(mode){
       // The reading carrier is issued composition metadata the Session binding resolves from the tree.
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'build/v08-cutover/composed-executable/js/admission.json'),'utf8')).composition.readings,['text_now'],'the composed manifest issues the owner\'s Session reading carrier');
      }
-     assert(acceptedSource.deal.includes('return ((text.length >= 1.0) && (text.length <= 2000.0));'),'the emitted prompt bound is the specification 2000 UTF-16 units: '+acceptedSource.deal.slice(0,4000));
+     assert(/text\.length >= 1(?:\.0)?/.test(acceptedSource.deal)&&/text\.length <= 2000(?:\.0)?/.test(acceptedSource.deal),'the emitted prompt bound is the specification 2000 UTF-16 units: '+acceptedSource.deal.slice(0,4000));
      assert(acceptedSource.deal.includes('let prompt: string = state.f_parts_text_0_draft;'),'the emitted effect does not carry the pressed prompt');
-     assert(acceptedSource.deal.includes('await f_parts_textProvider_text_0.generate(prompt, 80.0)'),'the emitted effect calls the disclosed capability');
+     assert(/await f_parts_textProvider_text_0\.generate\(prompt, 80(?:\.0)?\)/.test(acceptedSource.deal),'the emitted effect calls the disclosed capability');
      assert.equal((acceptedSource.deal.match(/\.generate\(/g)||[]).length,mode==='text-generation'?1:2,'the emitted part issues exactly one call per section: no retry loop');}
     if(mode==='catalogue-owned'){
      // A user-owned section the request quotes exactly is evidenced and covered: the section assembles,

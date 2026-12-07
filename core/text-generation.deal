@@ -70,7 +70,7 @@ export class Candidate {
 }
 export class Built {
   fields: screens.Field[]; updates: screens.Handler[]; effects: screens.Handler[];
-  computations: composer.Computation[]; imports: string; declarations: string; helpers: string; view: string; covers: string[];
+  computations: composer.Computation[]; imports: string; declarations: string; helpers: string; view: string; covers: string[]; context: screens.HelperContext[];
   readings: string[];
 }
 // The specification's own runtime bounds, stated once here so reuse, dispatch and the cache cannot
@@ -218,8 +218,9 @@ function helpersFor(candidate: Candidate): string {
   // eviction. A repeated identity replaces its slot and a future-dated use is clamped to now, so the
   // answer just produced is never its own victim.
   result = result+"export function stored_"+id+"(state: AppState, key: string, text: string, now: number): AppState { let keys: string[] = []; let texts: string[] = []; let stamps: number[] = []; let useds: number[] = []; let index: number = 0; while (index < state.textCacheKeys.length) { if (state.textCacheKeys[index] !== key) { keys[keys.length] = state.textCacheKeys[index]; texts[texts.length] = state.textCacheTexts[index]; stamps[stamps.length] = state.textCacheAt[index]; let used: number = state.textCacheUsed[index]; if (used > now) { used = now; } useds[useds.length] = used; } index = index+1; } keys[keys.length] = key; texts[texts.length] = text; stamps[stamps.length] = now; useds[useds.length] = now; while (keys.length > "+String(cacheCapacity())+") { let victim: number = 0; let scan: number = 1; while (scan < keys.length) { if (useds[scan] < useds[victim]) { victim = scan; } scan = scan+1; } let nextKeys: string[] = []; let nextTexts: string[] = []; let nextStamps: number[] = []; let nextUseds: number[] = []; let cursor: number = 0; while (cursor < keys.length) { if (cursor !== victim) { nextKeys[nextKeys.length] = keys[cursor]; nextTexts[nextTexts.length] = texts[cursor]; nextStamps[nextStamps.length] = stamps[cursor]; nextUseds[nextUseds.length] = useds[cursor]; } cursor = cursor+1; } keys = nextKeys; texts = nextTexts; stamps = nextStamps; useds = nextUseds; } return {textCacheKeys: keys, textCacheTexts: texts, textCacheAt: stamps, textCacheUsed: useds, "+p+"pending: false, "+p+"reply: text, "+p+"code: \"\", "+p+"outcome: \"success\", "+p+"status: \"Generated\"}; }\n";
-  // Admission runs in the reducer, on the committed store, at the host millisecond reading the Session
-  // published for this press: a duplicate pending press preserves the invocation and starts nothing, and
+  // The trusted outer update captures Session authority and supplies typed scalar inputs. The owner
+  // reducer itself is input-only; external declarations are not purity proofs. Admission uses the
+  // committed store and the host millisecond reading the Session published for this press: a duplicate pending press preserves the invocation and starts nothing, and
   // the press's authority is the live Session - its lifetime, this module's grant, its permission epoch,
   // the host's classification of the function and the provider owner's consent - so an ungranted,
   // lifetime-less, epoch-less or write-classified function, or a consent that is not granted, never
@@ -228,10 +229,9 @@ function helpersFor(candidate: Candidate): string {
   // live authority scope and identity in the owner's one cache, and the dispatch is recorded before the
   // call leaves so a failure counts toward the owner's cap. No reading is no measurement, so the press
   // is refused instead of deciding the windows from a placeholder.
-  let start: string = "export function start_"+id+"(state: AppState, action: Generate_"+id+"): AppState {"
+  let start: string = "export function start_"+id+"(state: AppState, action: Generate_"+id+", epoch: number, lifetime: string, granted: boolean, classification: string, consent: string): AppState {"
     +" if (action.sequence !== state."+p+"sequence || state."+p+"pending || state."+p+"sequence >= 9007199254740991) { return state; }"
     +" if (!allowed_"+id+"(state."+p+"draft)) { return state; }"
-    +" let epoch: number = session.epoch("+module+"); let lifetime: string = session.lifetime(); let granted: boolean = session.granted("+module+"); let classification: string = session.classification("+module+", "+functionName+"); let consent: string = session.consent("+module+");"
     +" if (lifetime === \"\") { return refusal_"+id+"(bump_"+id+"(state, action), \"INVALID_ARGUMENT\", \"Session lifetime is unknown\"); }"
     +" if (!granted) { return refusal_"+id+"(bump_"+id+"(state, action), \"DENIED\", \"Text generation is not granted\"); }"
     +" if (!(epoch >= 0)) { return refusal_"+id+"(bump_"+id+"(state, action), \"INVALID_ARGUMENT\", \"No permission epoch for this module\"); }"
@@ -283,7 +283,7 @@ function helpersFor(candidate: Candidate): string {
   return result;
 }
 export function build(plan: plans.Plan, candidates: Candidate[], first: selecting.Result, second: selecting.Result, intervalMs: number): Built {
-  let built: Built = {fields:[],updates:[],effects:[],computations:[],imports:"",declarations:"",helpers:"",view:"",covers:[],readings:[]};
+  let built: Built = {fields:[],updates:[],effects:[],computations:[],imports:"",declarations:"",helpers:"",view:"",covers:[],readings:[],context:[]};
   let shared: boolean = false;
   for (let candidate of candidates) {
     if (!admitted(candidate,first,second) || s.contains(built.covers,candidate.need)) { continue; }
@@ -327,6 +327,7 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     built.declarations = built.declarations+"export class Change_"+id+" {value: string;} export class Generate_"+id+" {sequence: number;} export class Generated_"+id+" {sequence: number;prompt: string;scope: string;ok: boolean;text: string;code: string;outcome: string;message: string;}";
     built.updates[built.updates.length] = {action:"Change_"+id,function:"change_"+id};
     built.updates[built.updates.length] = {action:"Generate_"+id,function:"start_"+id};
+    built.context[built.context.length] = {function:"start_"+id,kind:"text-authority",operation:candidate.module,phase:candidate.function};
     built.updates[built.updates.length] = {action:"Generated_"+id,function:"complete_"+id};
     built.effects[built.effects.length] = {action:"Generate_"+id,function:"generate_"+id};
     built.helpers = built.helpers+helpersFor(candidate);
