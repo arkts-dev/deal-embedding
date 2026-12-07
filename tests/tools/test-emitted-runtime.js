@@ -88,7 +88,7 @@ const {providerContract,factsContract,declaration}=require('./fixtures/provider-
   assert(source.includes('ui.NumberText(value: state.f_parts_calculate_display'),'a numeric figure binds no NumberText with its prepared value');
   assert(!source.includes('f_parts_calculate_text'),'a numeric figure still emits a text presentation');
   assert(source.includes('ui.Toggle(label: "Active", checked: state.f_parts_active, onChange: action app.f_parts_Change_active {value: payload})'),'the toggle binds label, checked and a boolean payload field');
-  assert(runtime.deal().includes('export class f_parts_Change_active {\n  value: boolean;\n}'),'the toggle action declares a boolean payload field');
+  assert(/export\s+class\s+f_parts_Change_active\s*\{\s*value\s*:\s*boolean\s*;\s*\}/.test(runtime.deal()),'the toggle action declares a boolean payload field');
 
   let change, toggle;
   nodes(runtime.tree(),'TextField',node=>{change=slot(node,'onChange');});
