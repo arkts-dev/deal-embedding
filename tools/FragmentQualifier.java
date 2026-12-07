@@ -100,6 +100,7 @@ public final class FragmentQualifier {
         var insertions=new TreeMap<Integer,String>(Comparator.reverseOrder());
         var functions=new ArrayList<FunctionDeclaration>();
         for(var ref:source.nodes().keySet()) {
+            if(!ref.module().equals(FragmentSyntax.MODULE))continue;
             Object node=source.node(ref);
             if(node instanceof FunctionDeclaration function) functions.add(function);
         }
@@ -116,7 +117,7 @@ public final class FragmentQualifier {
                 if(!writable.contains(p.name())&&!unchanged)unissued.add(p.name());
             }
             for(var field:declaration.fields())if(!supplied.contains(field.name())){
-                if(parameter.isEmpty())throw new FragmentSyntax.Diagnostic("AppState construction outside owner reducer requires full initialization");
+                if(parameter.isEmpty())throw new FragmentSyntax.Diagnostic("AppState construction outside owner reducer requires full initialization: "+owner.name()+" missing "+field.name()+" at "+literal.span().startScalarOffset());
                 String value=parameter.get().name()+"."+field.name();
                 if(dependencies&&!observed.getOrDefault(index,Set.of()).contains(field.name())){
                     // A throwing helper makes every later authored read unreachable. A checked

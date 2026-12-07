@@ -166,6 +166,19 @@ public final class FragmentMechanismsTest {
             actual.remove("source");
             if(!actual.equals(expected))throw new AssertionError("Normalized expression context changed safety/dependency facts: "+expression+"\n"+expected+"\n"+actual);
         }
+        // UTF-16 offsets are module-local. A smaller imported body overlapping a local
+        // reducer's literal must never become that literal's lexical owner.
+        String local="import * as other from \"offset-collision\"; function partial(state: AppState): AppState { let padding: number = 1; return {value: state.value}; }";
+        var snapshot=FragmentQualifier.prepare(local,types,new LinkedHashSet<>(),new ArrayList<>(types.keySet()));
+        int offset=FragmentQualifier.constructions(snapshot).getFirst().span().startScalarOffset();
+        String prefix="export function collision(): number ";
+        String imported=" ".repeat(offset-prefix.length()-2)+prefix+"{ return 1;                  }";
+        var previousHost=FragmentSyntax.HOST.get();
+        try {
+            FragmentSyntax.HOST.set(Map.of("offset-collision.deal",imported));
+            var collision=FragmentAnalysis.elaborate("partial(state).value",types,local,"number",variables,Map.of(),Map.of());
+            if(Boolean.TRUE.equals(collision.get("indirect"))||!((Collection<?>)collision.get("reads")).contains("state.value"))throw new AssertionError("Imported offsets captured local construction: "+collision);
+        } finally { FragmentSyntax.HOST.set(previousHost); }
         var entry=FragmentAnalysis.elaborate("(((): AppState => { return {value: state.value}; })()).value",types,partial,"number",variables,Map.of(),Map.of());
         if(!((Collection<?>)entry.get("reads")).contains("state.value"))throw new AssertionError("Expression-local construction lost authored read: "+entry);
         System.out.println("checking context: shared safety/emission revision, normalized partial reducers, late import with UTF-16 comment, missing hooks, expected types, borrowed writes and external uncertainty passed");
