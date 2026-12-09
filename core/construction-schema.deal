@@ -12,7 +12,9 @@ export function integral(value: unknown): number { let n: number = finite(value)
 export function text(value: unknown): string { if (typeof value === "string") { return value; } reject("Expected text"); }
 export function truth(value: unknown): boolean { if (typeof value === "boolean") { return value; } reject("Expected boolean"); }
 export function nonblank(value: unknown): string { let result: string = text(value); if (result.trim() === "") { reject("Expected nonblank text"); } return result; }
-export function identifier(value: unknown): string {
+// Issued selection identities concatenate already validated plan IDs and kind names.
+// They retain the identifier alphabet but are not themselves model-authored plan IDs.
+export function issuedIdentifier(value: unknown): string {
   const name = text(value);
   for (let index = 0; index < name.length; index++) {
     const ch = name.substring(index,index+1);
@@ -20,7 +22,12 @@ export function identifier(value: unknown): string {
     if (index > 0) alphabet += "0123456789_";
     if (!alphabet.includes(ch)) reject("Invalid identifier: "+name);
   }
-  if (name.length < 1 || name.length > 64) reject("Identifier length");
+  if (name.length < 1) reject("Identifier length");
+  return name;
+}
+export function identifier(value: unknown): string {
+  const name = issuedIdentifier(value);
+  if (name.length > 64) reject("Identifier length");
   return name;
 }
 export function unique(ids: string[], value: string): void { if (contains(ids,value)) { reject("Duplicate identity: "+value); } ids[ids.length] = value; }

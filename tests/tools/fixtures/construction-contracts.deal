@@ -215,6 +215,17 @@ export function schemas(): null {
   insist(coverage.judge(independent,emptyScreen,[]).requirements[0].status === "unchecked","Missing requirement judgment fabricated coverage");
   let judged: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"requirement_exclude\",\"selected\":\"covered\",\"probabilities\":[{\"id\":\"covered\",\"p\":1},{\"id\":\"missing\",\"p\":0}]}]}",questions);
   insist(coverage.judge(independent,emptyScreen,judged).requirements[0].status === "covered","Explicit original exclusion judgment lost");
+  // Maximum-length plan identifiers remain exact when the framework qualifies selection IDs.
+  let longId: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab";
+  let longPlan: plans.Plan = plans.decode("{\"title\":\"Long identity\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\""+longId+"\",\"text\":\"Keep\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",[],[],"","");
+  let longScreen: screens.Screen = screens.reserve(longPlan,"screen");
+  let longQuestions: selection.Question[] = coverage.questions(longPlan,longScreen);
+  insist(longQuestions[0].id === "requirement_"+longId,"Qualified requirement identity changed");
+  let longAnswers: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"requirement_"+longId+"\",\"selected\":\"covered\",\"probabilities\":[{\"id\":\"covered\",\"p\":1},{\"id\":\"missing\",\"p\":0}]}]}",longQuestions);
+  insist(coverage.judge(longPlan,longScreen,longAnswers).requirements[0].status === "covered","Qualified coverage identity lost");
+  let longOption: selection.Question = selection.question("formula_"+longId,longId,"ordinary","Select",[{id:"part_"+longId,criteria:"Issued part"}]);
+  insist(longOption.options[0].id === "part_"+longId,"Qualified option identity changed");
+  insist(!s.identifierText(longId+"x"),"Plan identifier bound changed");
   let parsed: custom.Parsed = custom.parse("<classes></classes><fields></fields><functions></functions><view>export view Main(state: app.AppState): View { ui.Text(text: state.label) }</view>");
   insist(parsed.accepted,"Full custom fragment regions");
   const rawRegions: string = "<classes></classes><fields></fields><functions></functions><view>export view Panel(state: app.AppState): View { ui.Column() {} }</view>";

@@ -56,9 +56,9 @@ export function settled(first: Answer[], second: Answer[]): Answer[] {
   return result;
 }
 export function question(id: string, need: string, category: string, instructions: string, options: Option[]): Question {
-  let ids: string[] = []; for (let option of options) { s.unique(ids,s.identifier(option.id)); s.nonblank(option.criteria); }
+  let ids: string[] = []; for (let option of options) { s.unique(ids,s.issuedIdentifier(option.id)); s.nonblank(option.criteria); }
   if (options.length === 0) { s.reject("Empty issued selection"); }
-  return {id:s.identifier(id),need:need,decision:category,instructions:instructions,options:options,threshold:threshold(category)};
+  return {id:s.issuedIdentifier(id),need:need,decision:category,instructions:instructions,options:options,threshold:threshold(category)};
 }
 export function decode(raw: string, questions: Question[]): Answer[] {
   const envelope: Envelope = JSON.parse(raw);

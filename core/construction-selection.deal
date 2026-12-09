@@ -54,7 +54,7 @@ export async function repair(context: Context, plan: plans.Plan, questions: sele
   catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; } return []; }
 }
 export function implementationQuestions(plan: plans.Plan, alternatives: Alternative[], settled: string[]): selections.Question[] {
-  let ids: string[] = []; for (let alternative of alternatives) { s.unique(ids,s.identifier(alternative.id)); }
+  let ids: string[] = []; for (let alternative of alternatives) { s.unique(ids,s.issuedIdentifier(alternative.id)); }
   let questions: selections.Question[] = [];
   for (let need of plan.needs) {
     if (!s.contains(settled,need.id)) {
