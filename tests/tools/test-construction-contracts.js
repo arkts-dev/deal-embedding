@@ -129,6 +129,9 @@ const classificationScript=[
     }else if(ask.stage==='question-review'){
      const script=reviewScript[reviews++];assert(script,'unscripted question review');
      assert.equal(ask.maxTokens,2000);assert.equal(ask.questions,ask.input.split('\nISSUED QUESTIONS\n')[1].split('\nReturn ')[0]);
+     assert(ask.input.startsWith('Review only the proposed human questions.'));
+     assert(!ask.input.includes('Construct a Plan')&&!ask.input.includes('closed Plan JSON object'));
+     assert(ask.input.includes('ORIGINAL REQUEST\nKeep the request')&&ask.input.includes('CURRENT PLAN\n'));
      if(script.malformed){reply.value={content:'{not a review',finish:'stop',refusal:''};}
      else{const issued=JSON.parse(ask.questions);reply.value={content:JSON.stringify({answers:issued.map(question=>({id:question.id,selected:script.winner,probabilities:question.options.map(option=>({id:option.id,p:option.id===script.winner?script.p:Math.round((1-script.p)*1000000)/1000000}))}))}),finish:'stop',refusal:''};}
     }else if(ask.stage==='answered-replan'){
