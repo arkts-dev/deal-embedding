@@ -125,6 +125,8 @@ class TransportTest(unittest.TestCase):
             self.assertEqual(payload['model'],'jev-latest')
             self.assertEqual(payload['state'],body['input']+'\nPREVIOUS RESPONSE\nprior\nDIAGNOSTICS\ndiagnostic')
             self.assertEqual(payload['questions']['q']['criteria'],{'yes':'Covered','no':'Missing'})
+            self.assertNotIn('ISSUED QUESTIONS',payload['state'])
+            self.assertEqual(gateway.messages(body)[0]['content'],body['input']+'\nISSUED QUESTIONS\n'+body['questions'])
             self.assertEqual(result['model'],'jev-1.14.0');self.assertEqual(result['metadata']['in'],12)
             self.assertEqual(json.loads(result['content'])['answers'][0],{'id':'q','selected':'yes',
                              'probabilities':[{'id':'yes','p':0.8},{'id':'no','p':0.2}]})

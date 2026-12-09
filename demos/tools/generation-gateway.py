@@ -41,7 +41,10 @@ def validate(body):
 
 
 def messages(body):
-    result = [{'role':'user','content':body['input']}]
+    prompt = body['input']
+    if body['questions']:
+        prompt += '\nISSUED QUESTIONS\n' + body['questions']
+    result = [{'role':'user','content':prompt}]
     if body['previous']:
         result.append({'role':'assistant','content':body['previous']})
     if body['diagnostics']:
@@ -82,7 +85,7 @@ def jev_payload(body, model):
         if not criteria or not isinstance(question['instructions'], str):
             raise ValueError('Invalid issued question')
         questions[name] = {'type':'choice','instructions':question['instructions'],'criteria':criteria}
-    # Step 1 deliberately retains the ENTIRE current prompt, including its spec.
+    # State is the shared context; the separate question map carries all options.
     state = body['input']
     if body['previous']:
         state += '\nPREVIOUS RESPONSE\n' + body['previous']

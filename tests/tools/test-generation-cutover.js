@@ -1640,7 +1640,8 @@ async function run(mode){
      assert(r.input.includes('FACTS (data)'),'the ask retains the disclosed facts: '+r.stage);
      if(r.stage!=='classification'&&r.stage!=='catalogue-body')assert(r.input.includes('SPECIFICATION'));assert(r.ask>=1);
      if(['selection-first','selection-second','alignment','coverage','question-review','structural-edit'].includes(r.stage)) {
-      assert.deepEqual(JSON.parse(r.questions),JSON.parse(r.input.split('\nISSUED QUESTIONS\n')[1].split('\nReturn ')[0]),'Typed questions match the unchanged prompt');
+      assert(JSON.parse(r.questions).length>0,'Missing typed questions');
+      assert(!r.input.includes('\nISSUED QUESTIONS\n'),'Duplicated typed questions in context');
      } else assert.equal(r.questions,'');
      if(mode==='failure'||mode==='construction-failure'&&r.stage==='selection-first'){error={code:'PROVIDER_HTTP',message:'Original provider failure'};break;}
      if(['retained','retained-delegated','retained-operation-failure'].includes(mode)&&r.stage==='custom-edit') {
@@ -1746,7 +1747,7 @@ async function run(mode){
      }
      else if(r.stage==='planning'){assert(r.input.includes('\nFROZEN TARGET\n'+frozenTarget+'\n'));value={content:mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?'{"title":"Unusable':JSON.stringify(chosenPlan),finish:'stop',refusal:''};}
      else if(['selection-first','selection-second'].includes(r.stage)) {
-      const questions=JSON.parse(r.input.split('\nISSUED QUESTIONS\n')[1]);
+      const questions=JSON.parse(r.questions);
       const reads=mode==='scalar-read'||mode==='provider-text'||mode==='selection-first-empty-parts';const writes=mode.startsWith('text-generation')||mode==='provider-text'||mode==='selection-first-empty-parts';
       if((mode==='selection-first-empty'||mode==='selection-first-empty-parts')&&r.stage==='selection-first'){value={content:'',finish:'stop',refusal:''};}
       else if((mode==='selection-empty'||mode==='quote-whole'||mode==='whole-bindings')&&r.stage==='selection-second'){value={content:'',finish:'stop',refusal:''};}
@@ -1787,7 +1788,7 @@ async function run(mode){
       // One batch per round, one question per open need, armed by the issued candidates only. The
       // driver serves the mechanism and records what production policy asked; every admission and
       // ordering assertion lives with the packaged receipt below.
-      const questions=JSON.parse(r.input.split('\nISSUED QUESTIONS\n')[1]);
+      const questions=JSON.parse(r.questions);
       const round=alignmentAsks;alignmentAsks++;alignmentQuestions.push(questions);
       if(mode==='alignment-stop'){value={content:'',finish:'stop',refusal:''};break;}
       const picks={};
@@ -2028,7 +2029,7 @@ async function run(mode){
        const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id==='coverage_calculate'?'missing':'covered',probabilities:[{id:'covered',p:q.id==='coverage_calculate'?0:1},{id:'missing',p:q.id==='coverage_calculate'?1:0}]}))}),finish:'stop',refusal:''};break;
       }
       const refused=mode==='decisions-covered-need'?'requirement_preserve':'';
-      const questions=JSON.parse(r.input.split('\nISSUED QUESTIONS\n')[1]);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id===refused?'missing':'covered',probabilities:[{id:'covered',p:q.id===refused?0:1},{id:'missing',p:q.id===refused?1:0}]}))}),finish:'stop',refusal:''};}
+      const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id===refused?'missing':'covered',probabilities:[{id:'covered',p:q.id===refused?0:1},{id:'missing',p:q.id===refused?1:0}]}))}),finish:'stop',refusal:''};}
      else throw Error('Unexpected inference stage: '+r.stage);break;
     }
     case 'embedding/questions':{

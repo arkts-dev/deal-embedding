@@ -95,7 +95,7 @@ fun checkTargetTransport(context: Context): String {
             when(request.stage) {
                 "planning" -> { check(request.input.contains("\nFROZEN TARGET\n$target\n"));planned=true;"""{"title":"Target probe","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"probe","type":"other","words":"Show target probe","reads":[],"spec":{}}],"questions":[]}""" }
                 "selection-first", "selection-second", "alignment", "coverage" -> {
-                    val questions=JSONArray(request.input.substringAfter("\nISSUED QUESTIONS\n"))
+                    val questions=JSONArray(request.questions)
                     JSONObject().put("answers",JSONArray((0 until questions.length()).map { index ->
                         val q=questions.getJSONObject(index);val options=q.getJSONArray("options")
                         val ids=(0 until options.length()).map{options.getJSONObject(it).getString("id")}

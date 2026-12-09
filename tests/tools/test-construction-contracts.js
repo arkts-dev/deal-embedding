@@ -128,7 +128,7 @@ const classificationScript=[
      }
     }else if(ask.stage==='question-review'){
      const script=reviewScript[reviews++];assert(script,'unscripted question review');
-     assert.equal(ask.maxTokens,2000);assert.equal(ask.questions,ask.input.split('\nISSUED QUESTIONS\n')[1].split('\nReturn ')[0]);
+     assert.equal(ask.maxTokens,2000);assert(JSON.parse(ask.questions).length>0);assert(!ask.input.includes('\nISSUED QUESTIONS\n'));
      assert(ask.input.startsWith('Review only the proposed human questions.'));
      assert(!ask.input.includes('Construct a Plan')&&!ask.input.includes('closed Plan JSON object'));
      assert(ask.input.includes('ORIGINAL REQUEST\nKeep the request')&&ask.input.includes('CURRENT PLAN\n'));
