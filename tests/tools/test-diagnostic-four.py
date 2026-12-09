@@ -43,6 +43,27 @@ class Evidence(unittest.TestCase):
             self.assertEqual(result['missingArtifacts'], ['gone'])
             self.assertEqual(result['responses'][0]['finish'], ['length'])
 
+    def test_lookup_and_structured_receipts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary) / 'round.tar'
+            events = [
+                {'trace':'t','stage':'logger','outcome':'started','target':'lookup','span':'lookup','artifact':'ask'},
+                {'trace':'t','stage':'model-provider','outcome':'completed','parent':'lookup','target':'model '+json.dumps({'stage':'lookup','ask':2,'max_tokens':6000,'thinkingRequested':False,'finish':'stop'})},
+                {'trace':'t','stage':'model-provider','outcome':'request','parent':'lookup'},
+                {'trace':'t','stage':'model-provider','outcome':'completed','parent':'selector','target':'jev '+json.dumps({'finish':'stop'})},
+                {'trace':'t','stage':'model-provider','outcome':'response','parent':'selector','artifact':'selection'}]
+            files = {'files/private/reports.json':json.dumps([{'trace':'t'}]),
+                     'files/embedding-log/ask.json':json.dumps({'id':'status','input':'lookup'}),
+                     'files/embedding-log/selection.json':json.dumps({'answers':{'q':{'choice':'covered'}}}),
+                     'files/embedding-log/events.jsonl':'\n'.join(map(json.dumps,events))}
+            with tarfile.open(archive,'w') as tar:
+                for name, text in files.items():
+                    raw=text.encode(); info=tarfile.TarInfo(name);info.size=len(raw)
+                    tar.addfile(info,io.BytesIO(raw))
+            result=runner.summarize(archive,'private')
+            self.assertEqual(result['asks'],[{'stage':'lookup','ask':2,'maxTokens':6000,'thinking':False,'diagnostics':''}])
+            self.assertEqual(result['responses'][0]['finish'],['stop'])
+
 
 if __name__ == '__main__':
     unittest.main()

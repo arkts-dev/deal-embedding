@@ -37,6 +37,15 @@ def summarize(archive, scenario):
         selected = [e for e in events if trace and e.get('trace') == trace]
         requests = [e for e in selected if e['stage'] == 'model-provider' and e['outcome'] == 'request']
         asks, responses, missing = [], [], []
+        # Provider completion receipts identify the originating dispatch even for
+        # concurrent lookup calls and native structured answers without choices.
+        receipts = {}
+        for event in selected:
+            if event['stage'] == 'model-provider' and event['outcome'] == 'completed':
+                try:
+                    receipts[event['parent']] = json.loads(event['target'].split(' ', 1)[1])
+                except (KeyError, IndexError, ValueError):
+                    pass
         for event in selected:
             artifact = event.get('artifact')
             if not artifact or event['stage'] not in ('logger', 'model-provider'):
@@ -46,11 +55,18 @@ def summarize(archive, scenario):
             except (KeyError, json.JSONDecodeError):
                 missing.append(artifact)
                 continue
-            if event['stage'] == 'logger' and isinstance(data, dict) and 'ask' in data:
-                asks.append({k: data.get(k) for k in ['stage', 'ask', 'maxTokens', 'thinking', 'diagnostics']})
+            if event['stage'] == 'logger' and isinstance(data, dict):
+                if 'ask' in data:
+                    asks.append({k: data.get(k) for k in ['stage', 'ask', 'maxTokens', 'thinking', 'diagnostics']})
+                elif event.get('target') == 'lookup' and event.get('span') in receipts:
+                    receipt = receipts[event['span']]
+                    asks.append({'stage': receipt['stage'], 'ask': receipt['ask'],
+                                 'maxTokens': receipt['max_tokens'], 'thinking': receipt['thinkingRequested'], 'diagnostics': ''})
             if event['stage'] == 'model-provider' and event['outcome'] == 'response':
-                responses.append({'artifact': artifact, 'usage': data.get('usage'),
-                                  'finish': [c.get('finish_reason') for c in data.get('choices', [])]})
+                finish = [c.get('finish_reason') for c in data.get('choices', [])]
+                if not finish and event.get('parent') in receipts:
+                    finish = [receipts[event['parent']]['finish']]
+                responses.append({'artifact': artifact, 'usage': data.get('usage'), 'finish': finish})
         return {'report': report, 'inferenceCalls': len(requests), 'asks': asks,
                 'responses': responses, 'missingArtifacts': missing}
 

@@ -11,7 +11,7 @@ import java.util.UUID
 /** Host-facing facts, never inferred from generated source or its title. */
 enum class WorkspaceOrigin { AI_SOURCE, CATALOGUE, SAVED_SOURCE }
 class GenerationRejected(val attempts: Int, val reason: Reason, val diagnostics: String) : IllegalStateException("Generation rejected ($reason, attempts=$attempts): ${diagnostics.take(4000)}") {
-    enum class Reason { ATTEMPT_LIMIT }
+    enum class Reason { NOT_BUILT }
 }
 internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, internal val frozen: FrozenRequest? = null, internal val compiled: SavedIdentity) : AutoCloseable {
     internal var consumed = false
@@ -50,7 +50,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
                     snapshot.optJSONObject("error")?.let{throw ProtocolFailure(it.getString("code"),it.getString("message"))}
                     val result=snapshot.getJSONObject("result"); val id=result.getString("candidateId")
                     cancellation.check()
-                    if(id.isEmpty())throw GenerationRejected(result.getInt("attempts"),GenerationRejected.Reason.ATTEMPT_LIMIT,result.getString("diagnostics"))
+                    if(id.isEmpty())throw GenerationRejected(result.getInt("attempts"),GenerationRejected.Reason.NOT_BUILT,result.getString("diagnostics"))
                     val candidate=checked.take(id)
                     log.event("request","completed",candidate=id)
                     return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request,savedIdentity(candidate.second, contractsIdentity(config.contracts))).also{accepted=it}
@@ -89,7 +89,8 @@ internal class ExperienceGenerator(private val context: Context, private val con
                                 val futures=(0 until needs.length()).map{index->val item=needs.getJSONObject(index);pool.submit(java.util.concurrent.Callable{
                                     val inference=InferenceRequest(item.getString("input"),"","",batch.getString("operation"),stage,batch.getInt("asks")+index,maxTokens,thinking,"")
                                     cancellation.check();progress("Looking up missing behavior")
-                                    val reply=log.operation("inference",operation=inference.operation,target=inference.stage,detail=item.toString()){child->model.dispatch(inference,cancellation,child)}
+                                    val detail=JSONObject(item.toString()).put("stage",stage).put("ask",inference.ask).put("maxTokens",maxTokens).put("thinking",thinking).put("diagnostics","")
+                                    val reply=log.operation("inference",operation=inference.operation,target=inference.stage,detail=detail.toString()){child->model.dispatch(inference,cancellation,child)}
                                     JSONObject().put("need",item.getString("id")).put("content",reply.content).put("finish",reply.finish).put("refusal",reply.refusal)
                                 })}
                                 // A failed lookup keeps its own classification: a worker's cancellation is the
