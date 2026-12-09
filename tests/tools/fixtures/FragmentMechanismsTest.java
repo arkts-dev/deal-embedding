@@ -15,7 +15,9 @@ public final class FragmentMechanismsTest {
             new Case("function leaf(state: AppState): number { return state.other; } function invoke(callback: () => number): number { return callback(); }","invoke((): number => leaf(state))","state.other",null,"leaf",false),
             new Case("function leaf(state: AppState): number { return state.other; }","state.ns.map((n: number): number => leaf(state)+n).length","state.other",null,"leaf",false),
             new Case("function leaf(): number { return Date.now(); } function middle(): number { return leaf(); }","middle()",null,null,"Date.now",false),
-            new Case("function recurse(): number { return recurse(); }","recurse()",null,null,"recurse",true),
+            // DEAL proves recursive scalar summaries when the closure has no stores or opaque calls.
+            new Case("function recurse(): number { return recurse(); }","recurse()",null,null,"recurse",false),
+            new Case("function recurse(state: AppState): number { state.ns[0] = 9; return recurse(state); }","recurse(state)",null,"state.ns[]","recurse",true),
             new Case("function broken(): number { return missing; }","state.value","state.value",null,null,true),
             new Case("function partial(state: AppState): AppState { return {value: state.other}; }","partial(state).value","state.other",null,"partial",false)
         );

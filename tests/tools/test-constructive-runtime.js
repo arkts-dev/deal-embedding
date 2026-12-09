@@ -168,23 +168,14 @@ function admitted(index,control){
  assert.strictEqual(entry.verdict,'accepted','safe control '+index+' ('+control+') was not admitted: '+entry.verdict+' '+entry.message);
 }
 
-// ---- the controls the checked compiler could not decide are reported apart from the verdicts below: an
-// assembly that failed inside the compiler's own effect analysis neither refuses with a located reason nor
-// admits, so it is not read as a rejection it did not make and not silently dropped either. The failure is
-// delivered with the host's fault classification, because the compiler raised an exception it did not locate
-// in the fragment source, so it is no syntax diagnostic. The exact outcome of each is declared here, so a run
-// that decides the control - or fails differently - fails this assertion until the expectation is revisited.
+// Compiler faults are neither admissions nor located refusals. Every control must be decided.
 const unresolved=controls.map((entry,index)=>({index:index,entry:entry})).filter(item=>item.entry.verdict==='unresolved');
-assert.deepStrictEqual(unresolved.map(item=>item.index+': '+item.entry.cause+' '+item.entry.message),
- ['1: FRAGMENT_FAULT UnsupportedOperationException: Invalid fragment syntax'],
- 'the constructive controls the checked compiler could not decide are not the declared ones: '+JSON.stringify(unresolved));
-for(const item of unresolved)console.error('unresolved constructive control '+item.index+' ('+item.entry.cause+'): '+item.entry.message);
+assert.deepStrictEqual(unresolved,[], 'the checked compiler must decide every constructive control');
 
-// A write to the state parameter, a write through a local that borrows a state array, an asserted state
-// element write and a loop binding that shadows a fresh local stay refused with the construct they reach.
-// A field write to the state parameter after rebinding it to a container the helper allocated is the one
-// control the checked compiler cannot decide; its outcome is declared with the unresolved controls above.
+// A write to the borrowed state is refused; rebinding the parameter to a fresh container instead
+// permits a field write on that allocation without changing the caller's state.
 refused(0,'a write to the state parameter','Borrowed state is written: gap.probe state.menu');
+admitted(1,'a field write after rebinding the state parameter to a fresh container');
 refused(2,'a write through a local that borrows a state array','Borrowed state is written: gap.probe state.menu[]');
 // A function this helper defines is a call the checked summary resolves, so its read of `state.menu` is the
 // only obligation and the declared dependency satisfies it; an array the helper allocates and fills itself is
