@@ -752,15 +752,15 @@ async function run(mode){
     const question=issued.filter(q=>q.id==='addition_allowed');
     assert.equal(question.length,1,'the uncovered behavior issued no addition decision: '+JSON.stringify(issued.map(q=>q.id)));
     assert.equal(question[0].decision,'added-input');assert.equal(question[0].threshold,0.5);
-    assert.deepEqual(question[0].options.map(o=>o.id),['added','unavailable']);
+    assert.deepEqual(question[0].options.map(o=>o.id),['existing','added','unavailable']);
     assert(issued.some(q=>q.id==='addition_refused'),'both uncovered behaviors are decided in one batch');
     const section=asks.filter(r=>r.stage==='custom-section');
     assert.equal(section.length,1,'the uncovered behaviors did not reach one writer: '+JSON.stringify(asks.map(r=>r.stage)));
     const written=(section[0].input.match(/missing needs: \[[^\]]*\]/)||[''])[0];
     assert(written.includes('"allowed"'),'the authorized addition did not reach the writer: '+written);
     assert(!written.includes('"refused"'),'an unauthorized addition reached the writer: '+written);
-    assert(acceptedSource.dealui.includes('refused: missing — The request authorizes no addition (added-input)'),'the refused addition kept no located notice: '+acceptedSource.dealui);
-    assert(snapshot.result.diagnostics.includes('refused: The request authorizes no addition (added-input)'),'the refused addition kept no diagnostic: '+snapshot.result.diagnostics);
+    assert(acceptedSource.dealui.includes('refused: missing — No authorized implementation or addition (added-input)'),'the refused addition kept no located notice: '+acceptedSource.dealui);
+    assert(snapshot.result.diagnostics.includes('refused: No authorized implementation or addition (added-input)'),'the refused addition kept no diagnostic: '+snapshot.result.diagnostics);
     const gapJudgment=asks.filter(r=>r.stage==='coverage').slice(1);
     assert.equal(gapJudgment.length,1,'the accepted gap candidate must be judged');
     assert(acceptedSource.deal.includes('f_gap_Change'),'the accepted addition was lost');
@@ -775,7 +775,7 @@ async function run(mode){
     assert.equal(question[0].decision,'added-value');assert.equal(question[0].threshold,0.5);
     assert(!acceptedSource.dealui.includes('notice_edit'),'a non-covered requirement re-reported a covered section as missing: '+acceptedSource.dealui);
     assert(acceptedSource.dealui.includes('requirement_preserve'),'the missing requirement was not disclosed: '+acceptedSource.dealui);
-    assert(!snapshot.result.diagnostics.includes('edit: The request authorizes no addition'),'the addition refusal replaced a covered verdict: '+snapshot.result.diagnostics);
+    assert(!snapshot.result.diagnostics.includes('edit: No authorized implementation or addition'),'the addition refusal replaced a covered verdict: '+snapshot.result.diagnostics);
     assert(snapshot.result.diagnostics.includes('preserve: missing'),'the missing requirement kept no located diagnostic: '+snapshot.result.diagnostics);
     assert.equal(asks.filter(r=>r.stage==='custom-section').length,0,'the writer ran for a covered need whose addition was refused: '+JSON.stringify(asks.map(r=>r.stage)));
    }
@@ -1771,7 +1771,7 @@ async function run(mode){
        // The second batch's binding, deadline, multistep and addition decisions: each answers at its own
        // table threshold, and one decisions mode refuses a single need's decision so the consumer's
        // located refusal is observed end to end.
-       if(q.id.startsWith('addition_')){const low=(mode==='decisions-addition'&&q.id==='addition_refused')||mode==='decisions-covered-need'||mode==='structural-refused-addition';return {id:q.id,selected:low?'unavailable':'added',probabilities:q.options.map(o=>({id:o.id,p:o.id===(low?'unavailable':'added')?1:0}))};}
+       if(q.id.startsWith('addition_')){const low=(mode==='decisions-addition'&&q.id==='addition_refused')||mode==='decisions-covered-need'||mode==='structural-refused-addition';const pick=low?'unavailable':mode==='decisions-addition'&&q.id==='addition_allowed'?'existing':'added';return {id:q.id,selected:pick,probabilities:q.options.map(o=>({id:o.id,p:o.id===pick?1:0}))};}
        if(q.id.startsWith('multistep_')){const low=mode==='decisions-multistep'&&q.id==='multistep_second';return {id:q.id,selected:low?'unavailable':'preserve',probabilities:q.options.map(o=>({id:o.id,p:o.id===(low?'unavailable':'preserve')?1:0}))};}
        if(q.id.startsWith('deadline_')){const low=mode==='decisions-deadline'&&q.id==='deadline_refused';return {id:q.id,selected:low?'unavailable':'preserve',probabilities:q.options.map(o=>({id:o.id,p:o.id===(low?'unavailable':'preserve')?1:0}))};}
        if(q.id.startsWith('binding_')){const pick=mode==='decisions-binding'&&q.id==='binding_refused'?'unavailable':q.options[0].id;return {id:q.id,selected:pick,probabilities:q.options.map(o=>({id:o.id,p:o.id===pick?1:0}))};}

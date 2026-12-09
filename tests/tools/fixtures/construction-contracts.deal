@@ -619,6 +619,13 @@ export function selectDecisions(): null {
   insist(issuedAdditions[2].id === "addition_raw" && issuedAdditions[2].decision === "added-input" && issuedAdditions[2].threshold === 0.5,"A need with no issued input is not the added-input 0.5 row");
   insist(issuedAdditions[4].id === "addition_more" && issuedAdditions[4].decision === "added-other" && issuedAdditions[4].threshold === 0.7,"A need with an issued input and value is not the added-other 0.7 row");
   insist(decisions.additionQuestions(additions,["covered","base","compute","more"]).length === 1,"A settled need still carried an addition decision");
+  for (let question of issuedAdditions) {
+    insist(optionIds(question).join(",") === "existing,added,unavailable","Uncovered behavior must allow existing resources without adding state");
+    insist(!(question.instructions).includes("plan supplies no issued resource"),"Uncovered behavior asserts a resource gap without evidence");
+  }
+  insist(decisions.additionAccepted("compute",[decided("addition_compute","existing",true)]),"Local computation using existing inputs was withheld");
+  insist(decisions.additionAccepted("covered",[decided("addition_covered","existing",true)]),"Behavior without reads required an invented input");
+  insist(!decisions.additionAccepted("compute",[decided("addition_compute","existing",false)]),"Below-threshold implementation was authorized");
   insist(decisions.additionAccepted("raw",[decided("addition_raw","added",true)]),"An authorized addition was refused");
   insist(!decisions.additionAccepted("raw",[decided("addition_raw","added",false)]),"A below-threshold addition was authorized");
   insist(!decisions.additionAccepted("raw",[decided("addition_raw","unavailable",true)]),"An unavailable addition was authorized");

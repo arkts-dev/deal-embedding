@@ -155,8 +155,8 @@ function additionQuestion(plan: plans.Plan, need: plans.Need): selections.Questi
   let addition: string = "a new user input it does not declare";
   if (category === "added-value") { addition = "a new computed value it does not declare"; }
   if (category === "added-other") { addition = "new other behavior or state it does not declare"; }
-  let options: selections.Option[] = [{id:"added",criteria:"The original request authorizes this one addition, and the written section owns it as its own checked state with validation, readiness and no fabricated data."},{id:"unavailable",criteria:"The request does not authorize an addition beyond the issued plan resources; the behavior stays visibly missing instead of being invented."}];
-  return selections.question("addition_"+need.id,need.id,category,"No first-batch implementation covers this requested behavior, and the plan supplies no issued resource for "+addition+": "+need.words+". Does the original request authorize that one addition to the written section?",options);
+  let options: selections.Option[] = [{id:"existing",criteria:"Implement the requested behavior using only issued resources and disclosed facts, including local computation, presentation or enforcement of a constraint. No new user input or authoritative value is required."},{id:"added",criteria:"Existing resources are insufficient; the original request authorizes this one addition, and the written section owns it as its own checked state with validation, readiness and no fabricated data."},{id:"unavailable",criteria:"Neither implementation using existing resources nor the proposed addition can preserve the original request."}];
+  return selections.question("addition_"+need.id,need.id,category,"No first-batch implementation covers this requested behavior: "+need.words+". Issued reads: "+s.encode(need.reads)+". Can custom code implement it without adding resources? Only if insufficient, consider "+addition+". The absence of an issued implementation does not imply a missing input or value.",options);
 }
 export function additionQuestions(plan: plans.Plan, settled: string[]): selections.Question[] {
   let result: selections.Question[] = [];
@@ -172,14 +172,14 @@ export function additionQuestions(plan: plans.Plan, settled: string[]): selectio
 // authorizes no invented input, value or behavior; a need no addition question was issued for is not
 // gated here.
 export function additionAccepted(need: string, answers: selections.Answer[]): boolean {
-  for (let answer of answers) { if (answer.id === "addition_"+need) { return answer.accepted && answer.selected === "added"; } }
+  for (let answer of answers) { if (answer.id === "addition_"+need) { return answer.accepted && (answer.selected === "existing" || answer.selected === "added"); } }
   return true;
 }
 export function additionReason(plan: plans.Plan, need: string, answers: selections.Answer[]): string {
   for (let answer of answers) { if (answer.id === "addition_"+need) {
     let category: string = "added-input";
     for (let entry of plan.needs) { if (entry.id === need) { category = additionCategory(plan,entry); } }
-    if (answer.selected === "unavailable") { return "The request authorizes no addition ("+category+"); the behavior stays missing"; }
+    if (answer.selected === "unavailable") { return "No authorized implementation or addition ("+category+"); the behavior stays missing"; }
     return "The "+category+" decision is below its threshold; the behavior stays missing";
   } }
   return "";

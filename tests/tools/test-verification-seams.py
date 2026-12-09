@@ -172,9 +172,9 @@ SEAMS = [
     # which the contract lane's consumer assertion observes on the same production predicate the
     # packaged decisions-addition mode drives end to end.
     {'id': 'selection-decisions', 'family': 'selection-alignment', 'path': 'core/select-decisions.deal',
-     'old': 'if (answer.id === "addition_"+need) { return answer.accepted && answer.selected === "added"; }',
+     'old': 'if (answer.id === "addition_"+need) { return answer.accepted && (answer.selected === "existing" || answer.selected === "added"); }',
      'new': 'if (answer.id === "addition_"+need) { return true; }',
-     'expect': 'A below-threshold addition was authorized',
+     'expect': 'Below-threshold implementation was authorized',
      'command': ['python3', 'tests/tools/test-construction-contracts.py']},
     # An unusable first batch moves every question it left unanswered into the second. Dropping that
     # carry leaves the ownership decision unasked, so the second batch never issues it and the contract
