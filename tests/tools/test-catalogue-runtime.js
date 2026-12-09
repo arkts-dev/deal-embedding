@@ -66,6 +66,37 @@ async function step(name){
  }
  throw Error('Catalogue runtime item did not settle: '+name);
 }
+// Check the emitted DEAL effects independently of Session admission. This is an additional
+// language-runtime assertion; the full pair must still compile and pass the Session checks below.
+async function liveAdmission(source){
+ const directory=path.join(root,'build/v08-cutover/catalogue-runtime/live-admission');
+ fs.rmSync(directory,{recursive:true,force:true});fs.mkdirSync(path.join(directory,'src/embedding'),{recursive:true});
+ fs.writeFileSync(path.join(directory,'src/experience.deal'),source.deal);
+ fs.copyFileSync(path.join(root,'tests/tools/fixtures/live-admission.deal'),path.join(directory,'src/probe.deal'));
+ fs.copyFileSync(path.join(root,'build/embedding-consumer/assets/distribution/embedding/policy.deal'),path.join(directory,'src/embedding/policy.deal'));
+ fs.copyFileSync(path.join(root,'api/probe.d.deal'),path.join(directory,'host.d.deal'));
+ fs.writeFileSync(path.join(directory,'deal.json'),JSON.stringify({languageVersion:'1.6',backend:'js',moduleRoots:['src'],externals:{'embedding/probe':{declaration:'host.d.deal'}}}));
+ const compiled=cp.spawnSync('java',['-Ddeal.home='+path.resolve(process.env.DEAL_ROOT||'dependencies/deal'),'-cp',classpath,'deal.Main','compile',path.join(directory,'src/probe.deal'),'--backend','js','--output',path.join(directory,'js')],{encoding:'utf8',timeout:30000});
+ if(compiled.error)throw compiled.error;
+ assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
+ const files={},emitted=path.join(directory,'js');
+ (function visit(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())visit(file);else if(name.endsWith('.js'))files[path.relative(emitted,file)]=fs.readFileSync(file,'utf8');}})(emitted);
+ const runtime=vm.createContext({sources:files});
+ vm.runInContext(fs.readFileSync('android/assets/embedding/bindings/sandbox.js','utf8'),runtime);
+ const result=vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));
+ const {entry}=dealLoad(factories,'probe.js');
+ globalThis.result={done:false,error:null};
+ entry.run.$f().then(()=>{result.done=true;},error=>{result.error=error;result.done=true;});
+ result`,runtime);
+ for(let turn=0;turn<100&&!result.done;turn++){
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(vm.runInContext('dealProbe.take()',runtime),'[]','a refused action started a read');
+ }
+ assert.equal(vm.runInContext('dealProbe.take()',runtime),'[]','a refused action started a read');
+ assert(result.done,'refused actions did not settle');
+ if(result.error)throw result.error;
+ console.log('catalogue live admission effects passed');
+}
 // Compile one assembled pair with the production compiler path and open the packaged session.
 // A wired section is opened with the frozen capability contracts configured on the host sandbox and a
 // scheduler that runs the compiled effect, so a dispatch executes end to end against a stubbed adapter.
@@ -1908,6 +1939,7 @@ if(group==='all'||group==='custom') {
 }
 if(group==='all'||group==='live') {
   const source=JSON.parse(await step('live'));
+  await liveAdmission(source);
   const app=await open('live',source,undefined),s=()=>app.state();
   const reads=()=>app.probed.splice(0);
   // Initially unavailable: no figure, no source and no observation time exists before a validated read.
@@ -1974,6 +2006,7 @@ if(group==='all'||group==='live') {
   assert.deepEqual(reads(),['https://example.com/data.json 65536'],'a tick during an explicit read starts no second read');
   assert.strictEqual(s().f_section_live_refresh_outcome,'success','the explicit read keeps its own reply');
   assert.strictEqual(s().f_section_live_live1_ready,true,'the explicit read publishes its figures');
+  assert.strictEqual(app.fault(),'','a refused poll during an explicit read must not fault the Session');
   // A search-mode source polls at its own 300 s interval; that comparison is executed, not only emitted.
   app.clock(5_000_000);
   app.press('Button','Refresh',1);

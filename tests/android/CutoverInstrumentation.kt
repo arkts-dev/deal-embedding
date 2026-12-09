@@ -10,6 +10,7 @@ class CutoverInstrumentation : Instrumentation() {
     private var scenarioInput:String?=null
     private var scenarioDirectory="scenario-results"
     private var installedProvidersOnly=false
+    private var compilerPackagingOnly=false
     private var scenarioGateway="http://127.0.0.1:8787/generate"
     private var replaySource=false
     private var providersOnly=false
@@ -20,10 +21,11 @@ class CutoverInstrumentation : Instrumentation() {
     private var constructionOnly=false
     private var constructionMode:String?=null
     private var storageOnly=false
-    override fun onCreate(arguments: Bundle?) { constructionMode=arguments?.getString("mode");constructionOnly=arguments?.getString("construction")=="true";storageOnly=arguments?.getString("storage")=="true";timerOnly=arguments?.getString("timer")=="true";targetsOnly=arguments?.getString("targets")=="true";providersOnly=arguments?.getString("providers")=="true";tabsOnly=arguments?.getString("tabs")=="true";scenarioInput=arguments?.getString("scenarios");scenarioDirectory=arguments?.getString("scenarioDirectory")?:scenarioDirectory;require(scenarioDirectory.matches(Regex("[a-z0-9-]+")));installedProvidersOnly=arguments?.getString("installedProviders")=="true";scenarioGateway=arguments?.getString("scenarioGateway")?:scenarioGateway;replaySource=arguments?.getString("replay")=="true";imagesOnly=arguments?.getString("images")=="true";super.onCreate(arguments); start() }
+    override fun onCreate(arguments: Bundle?) { compilerPackagingOnly=arguments?.getString("compilerPackaging")=="true";constructionMode=arguments?.getString("mode");constructionOnly=arguments?.getString("construction")=="true";storageOnly=arguments?.getString("storage")=="true";timerOnly=arguments?.getString("timer")=="true";targetsOnly=arguments?.getString("targets")=="true";providersOnly=arguments?.getString("providers")=="true";tabsOnly=arguments?.getString("tabs")=="true";scenarioInput=arguments?.getString("scenarios");scenarioDirectory=arguments?.getString("scenarioDirectory")?:scenarioDirectory;require(scenarioDirectory.matches(Regex("[a-z0-9-]+")));installedProvidersOnly=arguments?.getString("installedProviders")=="true";scenarioGateway=arguments?.getString("scenarioGateway")?:scenarioGateway;replaySource=arguments?.getString("replay")=="true";imagesOnly=arguments?.getString("images")=="true";super.onCreate(arguments); start() }
     override fun onStart() {
         val result=Bundle()
         try {
+            if(compilerPackagingOnly) { result.putString("result",checkCompilerPackaging(targetContext));finish(-1,result);return }
             if(installedProvidersOnly) {
                 Embedding.open(targetContext,EmbeddingConfig("diagnostic-provider-preflight",GenerationGatewayConfig(scenarioGateway,"cerebras"),target="screen"),trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{targetContext.packageManager.getApplicationInfo(it,0).uid==uid}}).use { api ->
                     val modules=api.refresh().map{it.module}.toSet()

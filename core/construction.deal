@@ -64,20 +64,13 @@ export function quotes(plan: plans.Plan, original: string): QuotePass {
   return result;
 }
 // The plan a route may implement: the whole-writing fallback writes against the plan rather than against a
-// per-need ledger, so a need whose quote the frozen request never contains is removed from the plan that
-// writer receives and every requirement keeps only its remaining needs. The caller discloses each refusal
-// with its located reason, so removing the need never turns it into a silent lost requirement
+// per-need ledger, so a need whose quote the frozen request never contains is withheld from the writer.
+// Keep the original requirement links; the refusal is evidence of missing work, not permission to erase it
 // (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
 export function evidenced(plan: plans.Plan, refused: Unchecked[]): plans.Plan {
   let needs: plans.Need[] = [];
   for (let need of plan.needs) { if (needReason(refused,need.id) === "") { needs[needs.length] = need; } }
-  let requirements: plans.Requirement[] = [];
-  for (let requirement of plan.requirements) {
-    let kept: string[] = [];
-    for (let id of requirement.needs) { if (needReason(refused,id) === "") { kept[kept.length] = id; } }
-    requirements[requirements.length] = {id:requirement.id,text:requirement.text,sources:requirement.sources,needs:kept};
-  }
-  return {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:requirements,needs:needs,questions:plan.questions};
+  return {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:plan.requirements,needs:needs,questions:plan.questions};
 }
 // Ownership and disclosure for one configured section, in the ownership rule the stage that issued it
 // decides: "initial" for a section an initial selection batch or the missing-need lookup issued and
@@ -689,10 +682,6 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let questions: selections.Question[] = coverage.questions(plan,composition.screen);
   let judged: selections.Answer[] = await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+coverage.evidence(composition)+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(assembled.source)},plan,questions,false);
   let ledger: coverage.Ledger = coverage.judge(plan,composition.screen,judged); let open: string[] = []; let diagnostics: string = reasons;
-  // Every omitted need carries its coverage row at status missing with the projection's located reason.
-  // It is disclosed, never judged: the judgment above only reached the retained plan, and an omission is
-  // never reported as covered (generation-recovery-and-source-editing "Chat construction").
-  for (let entry of omitted) { coverage.omitted(ledger,entry.id,entry.reason); }
   // A need whose quote the frozen request never contains is rejected with its located reason: no
   // implementation was issued for it, so the ledger reports it missing and the composition discloses
   // that reason instead of covering behavior built on asserted request wording
@@ -716,11 +705,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let unsettled: string[] = [];
   for (let outcome of settlement.outcomes) { if (outcome.status === "open") { unsettled[unsettled.length] = outcome.need; } }
   let attempts: number = 0;
-  let missingRequirements: string[] = [];
-  for (let requirement of ledger.requirements) { if (requirement.status !== "covered") {
-    diagnostics = diagnostics+requirement.id+": "+requirement.status+"; "; missingRequirements[missingRequirements.length] = requirement.id;
-    for (let need of requirement.needs) { if (!s.contains(open,need) && !s.contains(unsettled,need)) { open[open.length] = need; } }
-  } }
+
   // A validated coverage gap is the judge's own accepted `missing` verdict on behavior a catalogue
   // section implements, so it is read from that verdict before any later stage replaces a need's
   // reason. Only a validated gap authorizes the one structural repair below; an addition decision or a
@@ -765,6 +750,14 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // request never supplied (docs/spec-v0.8.md:283). The same pass rejects no need: a fabricated quote is
   // already rejected above.
   for (let evidence of uncheckedEvidence) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; diagnostics = diagnostics+need.id+": unchecked; "; } } }
+  // A requirement cannot retain a covered verdict when final evidence withholds a linked need.
+  // Reconcile after all need verdicts, including absent quotes and reverted bodies; this does not
+  // create a validated gap or authorize rewriting a covered section.
+  ledger.requirements = coverage.requirements(plan,ledger.needs,judged);
+  let missingRequirements: string[] = [];
+  for (let requirement of ledger.requirements) { if (requirement.status !== "covered") {
+    diagnostics = diagnostics+requirement.id+": "+requirement.status+"; "; missingRequirements[missingRequirements.length] = requirement.id;
+  } }
   // A validated coverage gap on behavior a catalogue section implements authorizes one structural
   // repair: the selector chooses another issued kind at the structural-edit threshold and the edit route
   // rebuilds the pair from the issued record, compiles, manifest-admits and checks it, and only a checked
@@ -781,27 +774,26 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     diagnostics = diagnostics+"structural edit refused: "+committed.reason+"; ";
   }
   let wrote: boolean = false;
-  // Every request-quote verdict reaches the pair before the write, never after it: the gap writer replaces
-  // one need of this composition and ships the rest exactly as it received them, so a notice appended after
-  // its candidate exists is lost with the composition it was appended to. The pass discloses what the quote
-  // decided and never a need its own implementation already settles: a rejected need's located refusal and a
-  // need with no exact quote's unchecked status join the composition the writer builds on, and the
-  // writer-success return below carries the same reasons in its result (docs/spec-v0.8.md:283;
-  // plan-schemas-values-and-parts "Request evidence").
+  // A checked gap candidate may ship directly. Carry final evidence and notices for all behavior
+  // withheld from that writer, not only quote refusals. Do not mark repairable work missing in advance.
+  let evidence: writing.Evidence[] = [];
   for (let need of ledger.needs) {
-    if (need.status === "unchecked") { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": unchecked — "+need.reason); }
-    else if (need.status === "missing" && needReason(quotePass.rejected,need.id) !== "") { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": missing — "+need.reason); }
+    if (need.status === "covered") { continue; }
+    let quoteUnchecked: boolean = need.status === "unchecked" && needReason(uncheckedEvidence,need.id) !== "";
+    if (!s.contains(writeable,need.id) || quoteUnchecked) {
+      evidence[evidence.length] = {need:need.id,status:need.status,reason:need.reason};
+      if (!s.contains(omittedIds,need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); }
+    }
   }
   if (writeable.length > 0) {
-    let written: writing.Result = await writing.run({original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification,language:input.language,pack:input.pack,target:input.target,plan:plan,answers:input.answers,base:composition,computations:computations,openNeeds:writeable,separate:splitWriters,providers:providers,registry:registry,clockIntervalMs:input.clockIntervalMs,clockToleranceMs:input.clockToleranceMs});
+    let written: writing.Result = await writing.run({original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification,language:input.language,pack:input.pack,target:input.target,plan:plan,answers:input.answers,base:composition,computations:computations,openNeeds:writeable,separate:splitWriters,providers:providers,registry:registry,clockIntervalMs:input.clockIntervalMs,clockToleranceMs:input.clockToleranceMs,evidence:evidence});
     attempts = attempts+written.attempts;
     // The writer's own draft is admitted before emission too; its verdict is an authority decision
     // that ends the request instead of falling back to a partial composition. One predicate decides
     // both classifications: a non-repairable diagnostic is never source feedback.
     if (written.candidateId === "" && !checker.repairable(written.diagnostics)) { return {candidateId:"",attempts:attempts,diagnostics:written.diagnostics,runnable:true}; }
-    // A non-verdict failure falls through to the located notices below: the writer was never issued
-    // the unsettled need, so its candidate cannot report why the trigger stayed open.
-    if (written.candidateId !== "" && unsettled.length === 0) { return {candidateId:written.candidateId,attempts:attempts,diagnostics:diagnostics+written.diagnostics,runnable:true}; }
+    // A non-verdict failure falls through to the original composition and discloses its remaining work.
+    if (written.candidateId !== "") { return {candidateId:written.candidateId,attempts:attempts,diagnostics:diagnostics+written.diagnostics,runnable:true}; }
     wrote = true;
   }
   // A runnable partial ships its missing and unchecked behavior as notices whether or not a writer

@@ -109,17 +109,8 @@ export function project(plan: plans.Plan, target: string): Projection {
     if (s.contains(closed.orphans,need.id)) { reason = orphanReason(); }
     omitted[omitted.length] = {id:need.id,need:need,reason:reason};
   } }
-  // A requirement names only planned behaviors, so the projected plan carries the requirement's own
-  // needs filtered to the retained set: a projected plan that named an omitted need would violate the
-  // plan invariant `plans.decode` enforces and would report the projection's own decision as a lost
-  // requirement. The omitted behavior is disclosed as missing like every other omission.
-  let requirements: plans.Requirement[] = [];
-  for (let requirement of plan.requirements) {
-    let needs: string[] = [];
-    for (let id of requirement.needs) { if (present(kept,id)) { needs[needs.length] = id; } }
-    requirements[requirements.length] = {id:requirement.id,text:requirement.text,sources:requirement.sources,needs:needs};
-  }
-  return {plan:{title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:requirements,needs:kept,questions:plan.questions},omitted:omitted};
+  // Projection restricts work, not the original requirements or their links to omitted needs.
+  return {plan:{title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:plan.requirements,needs:kept,questions:plan.questions},omitted:omitted};
 }
 // The one disclosure sentence for a need the chat projection omitted: the projection owns the rule and
 // every emitting route renders this text, so neither the disclosure nor its located reason can drift

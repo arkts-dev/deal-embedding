@@ -50,10 +50,10 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     let surface: writing.Result = await writing.run(surfaceInput);
     return {candidateId:surface.candidateId,attempts:surface.attempts,diagnostics:surface.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
   }
-  let input: planning.Input = {requestId:await identity.issue(),request:request.intent,facts:disclosed,factIds:factIds,sourceIds:[],contracts:contracts,specification:assets.planningSpecification(),target:target};
+  let input: planning.Input = {requestId:await identity.issue(),request:request.intent,facts:disclosed,factIds:factIds,sourceIds:[],contracts:contracts,specification:assets.planningSpecification(),target:target,classification:classified.classification};
   let result: planning.Result = await planning.review(input,await planning.run(input));
   // A part classification enters the plan as exactly one scene need that reads the plan inputs.
-  if (result.plan !== null && classified.classification === "part") { classification.scene(result.plan as plans.Plan,request.intent); }
+  if (result.plan !== null && classified.classification === "part") { classification.scene(result.plan as plans.Plan,request.intent,factIds); }
   // A chat projection is decided once, before construction: it retains the first five visible needs
   // with their hidden dependencies and discloses every omission as missing. One lookup session carries
   // the missing-need cache and counters across the route.

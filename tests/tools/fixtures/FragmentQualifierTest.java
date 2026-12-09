@@ -65,8 +65,12 @@ public final class FragmentQualifierTest {
         String code=(String)result.get("helpers"),ui=(String)result.get("view");
         for(String expected:List.of("state.f_a_rows","state.f_a_value","action.value","row.value","value: row.value","f_a_value: state.f_a_value","f_a_helper(action.value)","function f_a_helper(value: number)"))if(!code.contains(expected))throw new AssertionError("Lost contextual identity: "+expected+"\n"+code);
         if(code.contains("action.f_a_value")||code.contains("row.f_a_value"))throw new AssertionError("Retagged foreign member");
-        if(!ui.contains("state.f_a_rows")||!ui.contains("row.value")||!ui.contains("app.f_a_Row")||!ui.contains("app.f_a_Apply")||!ui.contains("helper value 😀"))throw new AssertionError(ui);
-        FragmentSyntax.parse((String)result.get("declarations")+code);UiParser.parseViews(Path.of("qualified.dealui"),ui);
+        if(!ui.contains("state.f_a_rows")||!ui.contains("row.value")||!ui.contains("app.f_a_Row")||!ui.contains("app.f_a_Apply"))throw new AssertionError(ui);
+        FragmentSyntax.parse((String)result.get("declarations")+code);
+        var parsedUi=UiParser.parseViews(Path.of("qualified.dealui"),ui);
+        var column=(deal.ui.UiModel.Call)parsedUi.views().getFirst().nodes().getFirst();
+        var text=(deal.ui.UiModel.Call)column.children().getFirst();
+        if(!(text.arguments().get("text") instanceof deal.ui.UiModel.Literal literal)||!"helper value 😀".equals(literal.value()))throw new AssertionError(ui);
         types=Map.of("value","number");
         String shadow="export function helper(state: AppState): number { let helper: number = 4; return helper + state.value; }";
         String renamed=(String)FragmentQualifier.qualify("",shadow,view,names,fields,types).get("helpers");

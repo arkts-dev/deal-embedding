@@ -88,11 +88,10 @@ export async function chatProjection(): Promise<null> {
   let recordNeeds: string[] = []; for (let slot of projectedSlots.slots) { recordNeeds[recordNeeds.length] = slot.need; }
   let reread: screens.Projection = screens.decode(screens.encode(composed),"chat",recordNeeds);
   insist(reread.composition.screen.slots.length === 7 && missingSlot(reread.composition.screen,"six",chat.retentionReason()) === "","The chat record lost its omission slot: "+missingSlot(reread.composition.screen,"six",chat.retentionReason()));
-  // A projected plan is a decodable plan: a requirement names only behaviors the plan still carries,
-  // so the omitted need is never reported as a lost requirement and a retained one keeps its own.
+  // Projection restricts implementation, not requirement provenance (spec v0.8:182).
   insist(projected.plan.requirements.length === 2 && projected.plan.requirements[0].id === "preserve","Requirement IDs were not preserved");
-  insist(projected.plan.requirements[0].needs.length === 0,"An omitted need stayed in a projected requirement: "+s.encode(projected.plan.requirements[0]));
-  insist(joined2(projected.plan.requirements[1].needs) === "one","A retained requirement need was dropped: "+s.encode(projected.plan.requirements[1]));
+  insist(joined2(projected.plan.requirements[0].needs) === "six","Omitted requirement link was erased");
+  insist(joined2(projected.plan.requirements[1].needs) === "one,six","Mixed requirement links were erased");
   // A screen or card target is never projected.
   insist(chat.project(plan,"screen").omitted.length === 0 && chat.project(plan,"screen").plan.needs.length === 7,"A screen target was projected");
   // An orphan-dependent plan: the retained need reads a visible behavior the cut dropped, so the fixpoint

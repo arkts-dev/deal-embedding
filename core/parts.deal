@@ -298,22 +298,22 @@ export function defineWithProviders(plan: plans.Plan, providerOperands: formula.
         // port; every other format yields a finite number.
         let format: string = s.text(need.spec.format); let booleanValue: boolean = format === "yes_no";
         let required: string = "number"; if (booleanValue) { required = "boolean"; }
-        let expression: formula.Expression = formula.compile(s.text(need.spec.formula),issued);
-        // The value type follows the format in both directions, and a formula over a source the need does
-        // not declare is an undeclared read: the need keeps the located reason instead of the figure
-        // disappearing from the alternative set. A formula naming a result a later pass still builds is
-        // handled by the catch below, never by this check.
-        let valid: boolean = true;
-        for (let dependency of expression.dependencies) { let original: string = readSource(dependency,issued); if (!s.contains(need.reads,original)) { valid = false; } }
-        if (!valid) {
-          refused[need.id] = "formula reads a source the need does not declare in its reads";
-        } else if (expression.type !== required) {
+        // A figure's declared reads bound the operands available to both formula selection and
+        // written replacements. Other plan values remain available to their own readers only.
+        let available: formula.Operand[] = [];
+        for (let operand of issued) {
+          let source: string = operand.id;
+          if (Object.hasOwn(operand,"aggregate")) { source = operand.aggregate as string; }
+          if (s.contains(need.reads,source)) { available[available.length] = operand; }
+        }
+        let expression: formula.Expression = formula.compile(s.text(need.spec.formula),available);
+        if (expression.type !== required) {
           refused[need.id] = format+" figure requires a "+required+"-typed formula";
         } else {
           let example: Record<string, unknown> = need.spec.example as Record<string, unknown>; let examples: Record<string, unknown> = example.inputs as Record<string, unknown>;
           let testOperands: formula.Operand[] = [];
-          for (let operand of issued) { if (Object.hasOwn(examples,operand.id)) { testOperands[testOperands.length] = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency,value:s.finite(examples[operand.id])}; } }
-          for (let key of Object.keys(examples)) { let known: boolean = false; for (let operand of issued) { if (operand.id === key) { known = true; } } if (!known) { s.reject("Unissued example operand: "+key); } }
+          for (let operand of available) { if (Object.hasOwn(examples,operand.id)) { testOperands[testOperands.length] = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency,value:s.finite(examples[operand.id])}; } }
+          for (let key of Object.keys(examples)) { let known: boolean = false; for (let operand of available) { if (operand.id === key) { known = true; } } if (!known) { s.reject("Unissued example operand: "+key); } }
           let tested: formula.Expression = exampleExpression(s.text(need.spec.formula),testOperands); let expected: number = s.finite(example.result);
           if (booleanValue) {
             // A boolean example is judged exactly: the encoded 0 is false and 1 is true.
@@ -326,7 +326,6 @@ export function defineWithProviders(plan: plans.Plan, providerOperands: formula.
             if (!Number.isFinite(actual) || Math.abs(actual-expected) > tolerance) { s.reject("Formula fails the issued numeric example"); }
           }
           // The alternative set is measured over the operands this figure's own formula can reference.
-          let available: formula.Operand[] = issued.slice();
           definitions.figures[definitions.figures.length] = {need:need.id,expression:expression,label:s.nonblank(need.spec.label),unit:s.text(need.spec.unit),format:format,shown:s.truth(need.spec.shown),valueType:required,operands:available,example:examples,result:expected};
           let criteria: string = "Pure checked numeric formula "+s.text(need.spec.formula)+" over issued inputs/constants. Preserves numeric value, explicit readiness and units; no provider work, timer, records or external action.";
           if (booleanValue) { criteria = "Pure checked boolean comparison "+s.text(need.spec.formula)+" over issued inputs/constants. Preserves the boolean value, explicit readiness and the fixed Yes/No spelling; no provider work, timer, records or external action."; }
@@ -340,7 +339,15 @@ export function defineWithProviders(plan: plans.Plan, providerOperands: formula.
         // naming a result a later pass still builds is retried, and a figure that is finally built keeps
         // no stale reason. The last failure is the one reported, so an example gap is not hidden by an
         // earlier pass's missing operand.
-        refused[need.id] = error.message;
+        let reason: string = error.message;
+        let prefix: string = "Unissued formula operand: ";
+        if (error.name === "CONSTRUCTION_SCHEMA" && reason.startsWith(prefix)) {
+          let id: string = reason.substring(prefix.length);
+          for (let operand of issued) {
+            if (operand.id === id) { reason = "formula reads a source the need does not declare in its reads: "+id; }
+          }
+        }
+        refused[need.id] = reason;
       }
     } }
   }

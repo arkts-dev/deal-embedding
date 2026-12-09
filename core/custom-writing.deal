@@ -28,6 +28,17 @@ export class Result { candidateId: string; attempts: number; diagnostics: string
 // instead of being dropped with the plan (docs/spec-v0.8.md:283; plan-schemas-values-and-parts
 // "Request evidence").
 export class Evidence { need: string; status: string; reason: string; }
+function blockedRequirements(input: Input): plans.Requirement[] {
+  let blocked: plans.Requirement[] = []; let missing: string[] = [];
+  if (Object.hasOwn(input,"omitted")) { for (let entry of input.omitted as chat.Omission[]) { missing[missing.length] = entry.id; } }
+  if (Object.hasOwn(input,"evidence")) { for (let entry of input.evidence as Evidence[]) { missing[missing.length] = entry.need; } }
+  if (input.plan !== null) {
+    for (let requirement of (input.plan as plans.Plan).requirements) {
+      if (coverageEvidence.blockedNeed(requirement,missing) !== "") { blocked[blocked.length] = requirement; }
+    }
+  }
+  return blocked;
+}
 // The emitted pair with the issued assembly metadata the compiler and checking admission consume.
 export class Assembled { deal: string; dealui: string; metadata: string; }
 function readers(input: Input): screens.Port[] {
@@ -275,6 +286,7 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   if (!Object.hasOwn(input,"base") && Object.hasOwn(input,"evidence")) { for (let notice of input.evidence as Evidence[]) { disclosedInstances[disclosedInstances.length] = screens.notice("notice_"+notice.need,notice.need+": "+notice.status+" — "+notice.reason); } }
   let title: string = "Requested outcome"; if (input.plan !== null) { title = (input.plan as plans.Plan).title; }
   let composition: screens.Composition = {screen:{title:title,target:input.target,layout:{kind:"stack",positions:[]},slots:slots,instances:[instance]},bindings:{},actions:{},connections:[]};
+  for (let requirement of blockedRequirements(input)) { disclosedInstances[disclosedInstances.length] = screens.notice("requirement_"+requirement.id,"Requirement "+requirement.id+": missing or unchecked original behavior"); }
   for (let disclosedInstance of disclosedInstances) { composition.screen.instances[composition.screen.instances.length] = disclosedInstance; }
   let computations: composer.Computation[] = [];
   for (let entry of calculations) { computations[computations.length] = entry; }
@@ -296,6 +308,7 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
       instances[instances.length] = retained;
     }
     instances[instances.length] = instance;
+    for (let notice of disclosedInstances) { instances[instances.length] = notice; }
     let mergedSlots: screens.Slot[] = [];
     for (let prior of base.screen.slots) { if (!s.contains(covers,prior.need)) { mergedSlots[mergedSlots.length] = prior; } }
     for (let slot of slots) {
@@ -368,7 +381,10 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     if (Object.hasOwn(input,"openNeeds") && !s.contains(input.openNeeds as string[],need.id)) { continue; }
     needs[needs.length] = need.id; questions[questions.length] = selection.question(need.id,need.id,"coverage",need.words,options); } }
   else { needs[0] = "outcome"; questions[0] = selection.question("outcome","outcome","coverage",input.original,options); }
+  let blocked: string[] = [];
+  for (let requirement of blockedRequirements(input)) { blocked[blocked.length] = requirement.id; }
   if (input.plan !== null) { for (let requirement of (input.plan as plans.Plan).requirements) {
+    if (s.contains(blocked,requirement.id)) { continue; }
     let id: string = "requirement_"+requirement.id; needs[needs.length] = id;
     questions[questions.length] = selection.question(id,"","coverage","Independently verify this original requirement against actual complete source, original request and facts, not just planned needs: "+requirement.text+". Preserve exact quantities, units/scale, requested named status rather than numeric codes, editability and exclusions.",options);
   } }
@@ -517,7 +533,9 @@ export async function run(input: Input): Promise<Result> {
           catch (unknownError) {
             let error: Error = unknownError as Error;
             if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) {
-              diagnostics = error.message;
+              // The accepted edit issued new region bytes. Any later rejected edit must retain
+              // this revision's repair goal, never diagnostics from an older region revision.
+              diagnostics = error.message; repairGoal = diagnostics; behaviorEdit = false;
               let stall: SyntaxStall = syntaxStall(syntaxGoal,stalled,error.name,error.message);
               stalled = stall.stalled; syntaxGoal = stall.goal;
             }
@@ -596,7 +614,7 @@ export async function run(input: Input): Promise<Result> {
         diagnostics = checked.diagnostics as string; repairGoal = diagnostics; behaviorEdit = false;
         // An admission or authority verdict is not source feedback: the writer is never asked to
         // repair an unauthorized import, pack identity or provider access.
-        if (!checking.repairable(diagnostics)) { break; }
+        if (!checking.repairable(diagnostics)) { return {candidateId:"",attempts:attempts,diagnostics:diagnostics}; }
         // The same syntax diagnostics over the same offending source are no progress: the repair repeats
         // what it was already asked to fix, so the operation stops its edits and takes this loop's one
         // final increased-reasoning ask. Ask, edit, attempt and token accounting stay the shared

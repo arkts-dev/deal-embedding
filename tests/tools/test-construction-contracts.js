@@ -105,7 +105,18 @@ const classificationScript=[
    else if(request.module==='embedding/inference'){
     const ask=request.args[0];
     if(ask.stage==='planning'){
-     planningDispatches++;const sequence=(planningDispatches-1)%3+1;
+     planningDispatches++;
+     assert(ask.input.includes('[A-Za-z][A-Za-z0-9_]{0,63}'));
+     if(planningDispatches>6){
+      const part=planningDispatches>8, retry=planningDispatches%2===0;
+      assert.equal(ask.ask,retry?2:1);assert.equal(ask.maxTokens,8000);assert.equal(ask.thinking,false);
+      assert(ask.input.includes('\nFROZEN CLASSIFICATION\n'+(part?'part':'none')+'\n'));
+      if(retry)assert(ask.diagnostics.includes(part?'only one scene need':'scene requires part classification'),ask.diagnostics);
+      const need={id:'header',type:!part&&retry?'content':'scene',words:'Show the event context',reads:[],spec:{}};
+      const needs=part&&!retry?[need,{...need,id:'extra'}]:[need];
+      reply.value={content:JSON.stringify({title:'Event',inputs:[],constants:[],requirements:[],questions:[],needs}),finish:'stop',refusal:''};
+     }else{
+     const sequence=(planningDispatches-1)%3+1;
      assert.equal(ask.ask,sequence);assert.equal(ask.thinking,sequence===3);assert.equal(ask.maxTokens,sequence===3?24000:8000);
      if(sequence>1){assert(ask.previous);assert(ask.diagnostics);}
      // The plan boundary classifies its own JSON: a fenced and then a truncated document reach the
@@ -114,6 +125,7 @@ const classificationScript=[
      if(planningDispatches===2||planningDispatches===3)assert(ask.diagnostics.includes('plan: not a JSON document'),'plan document rejection lost: '+ask.diagnostics);
      if(planningDispatches>3&&sequence>1)assert(ask.diagnostics.includes('Missing field: title'),'plan rejection lost: '+ask.diagnostics);
      reply.value={content:planningDispatches===1?'```json\n{"title":"Fenced"}\n```':planningDispatches===2?'{"title":':planningDispatches===3?'{"title":"Preserved","inputs":[],"constants":[],"requirements":[],"needs":[],"questions":[]}':'{"legacy":[]}',finish:'stop',refusal:''};
+     }
     }else if(ask.stage==='question-review'){
      const script=reviewScript[reviews++];assert(script,'unscripted question review');
      assert.equal(ask.maxTokens,2000);assert.equal(ask.questions,ask.input.split('\nISSUED QUESTIONS\n')[1].split('\nReturn ')[0]);
@@ -161,7 +173,7 @@ const classificationScript=[
    context.reply=reply;vm.runInContext('dealCapabilities.deliver([reply])',context);
   }
   if(vm.runInContext('finished',context)){
-   assert.equal(vm.runInContext('failure',context),null);assert.equal(dispatches,2);assert.equal(planningDispatches,6);assert(ids>=4,'the host issues every construction identity');
+   assert.equal(vm.runInContext('failure',context),null);assert.equal(dispatches,2);assert.equal(planningDispatches,10);assert(ids>=4,'the host issues every construction identity');
    assert.equal(reviews,reviewScript.length,'every review scenario dispatched once');assert.equal(hostQuestions,hostScript.length);assert.equal(replans,3,'only a nondefault option or free text replans');
    assert.equal(classificationAsks,classificationScript.length,'every classification scenario asked exactly once');assert.equal(alignments,alignmentScript.length,'every alignment batch dispatched once');
    assert.equal(selectionAsks,selectScript.length,'every selection batch dispatched exactly once');

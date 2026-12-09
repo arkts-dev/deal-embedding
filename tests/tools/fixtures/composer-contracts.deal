@@ -746,8 +746,11 @@ export async function entryAggregateCases(): Promise<string> {
   let operandIds: string[] = []; let aggregateIds: string[] = [];
   for (let operand of figure.operands) { operandIds[operandIds.length] = operand.id; if (Object.hasOwn(operand,"aggregate")) { aggregateIds[aggregateIds.length] = operand.id; } }
   let operandText: string = s.encode(operandIds); let aggregateText: string = s.encode(aggregateIds);
-  insist((operandText).includes("count_spend") && (operandText).includes("total_spend") && (operandText).includes("total_logged"),"the issued entry aggregates are not formula operands: "+operandText);
-  insist((aggregateText).includes("count_spend") && (aggregateText).includes("total_spend") && (aggregateText).includes("total_logged"),"an issued entry aggregate carries no owning need: "+aggregateText);
+  insist(operandText === '["count_spend","total_spend"]',"The figure's entry operands differ from its declared reads: "+operandText);
+  insist(aggregateText === operandText,"An issued entry aggregate carries no owning need: "+aggregateText);
+  let spanOperands: string[] = [];
+  for (let operand of definitions.figures[2].operands) { insist(Object.hasOwn(operand,"aggregate") && (operand.aggregate as string) === "logged","Wrong owning entry need"); spanOperands[spanOperands.length] = operand.id; }
+  insist(s.encode(spanOperands) === '["count_logged","total_logged"]',"The separate entry reader lost its aggregates: "+s.encode(spanOperands));
   for (let operand of figure.operands) { if (operand.id === "total_spend") { insist(operand.type === "number" && operand.dependency === "f_parts_total_spend","an entry aggregate operand is not the emitted number field: "+operand.expression); } if (operand.id === "count_spend") { insist(operand.type === "number" && operand.dependency === "f_parts_count_spend","the count aggregate operand is not the emitted number field: "+operand.expression); } }
   insist(figure.expression.dependencies.length === 1 && figure.expression.dependencies[0] === "f_parts_total_spend","a figure over the entries total did not depend on its emitted getter: "+s.encode(figure.expression.dependencies));
   insist(countFigure.expression.dependencies.length === 1 && countFigure.expression.dependencies[0] === "f_parts_count_spend","a figure over the entries count did not depend on its emitted getter: "+s.encode(countFigure.expression.dependencies));
@@ -909,6 +912,17 @@ export function writtenFormula(): null {
   let boundedFormula: number = 0;
   for (let question of boundedQuestions) { insist(question.id !== "written_formula_over","Bounded figure requested a written formula"); if (question.id === "formula_over") { boundedFormula = boundedFormula+1; } }
   insist(boundedFormula === 1,"A bounded figure requested no formula question: "+s.encode(boundedQuestions));
+  // Unrelated inputs and constants cannot force this figure over the enumeration bound.
+  plan.needs[0].reads = ["op0","op1"];
+  plan.needs[0].spec.formula = "op0-op1";
+  plan.needs[0].spec.example = JSON.parse("{\"inputs\":{\"op0\":1,\"op1\":1},\"result\":0}");
+  let narrowDefinitions: parts.Definitions = parts.defineWithProviders(plan,[]);
+  insist(narrowDefinitions.figures.length === 1 && narrowDefinitions.figures[0].operands.length === 2,"Unrelated operands entered the figure's compatible set");
+  let narrowQuestions: selections.Question[] = parts.formulaQuestions(plan,narrowDefinitions,{choices:[],answers:[],settled:[],usable:true});
+  insist(narrowQuestions.length === 2 && narrowQuestions[0].decision === "formula","Unrelated operands forced written-formula selection: "+s.encode(narrowQuestions));
+  plan.needs[0].spec.formula = "op0+scale";
+  let undeclaredConstant: parts.Definitions = parts.defineWithProviders(plan,[]);
+  insist(undeclaredConstant.figures.length === 0 && undeclaredConstant.unavailable.length === 1 && undeclaredConstant.unavailable[0].reason.includes("does not declare in its reads"),"Undeclared constant entered the figure");
   // The built part is gated on the answer its own question issued: an over-bound figure whose formula
   // question was answered unavailable is still built when its written formula was accepted, and one whose
   // written formula was unavailable is not built at all.

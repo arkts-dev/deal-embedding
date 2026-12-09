@@ -537,6 +537,12 @@ async function run(mode){
      assert.equal(snapshot.result.diagnostics,mode==='admission-imports'?'ADMISSION_IMPORT: std/console':mode==='admission-digest'?'ADMISSION_PACK: compiler pack digest mismatch':'ADMISSION_PACK: compiler pack version mismatch');
     }
    }
+   else if(mode==='retained-admission-failure') {
+    assert.equal(snapshot.error,null);assert.equal(snapshot.result.diagnostics,'ADMISSION_IMPORT: std/console');
+    assert.equal(snapshot.result.candidateId,'','authority rejection must not publish the earlier partial');
+    assert.equal(snapshot.result.attempts,2);assert.equal(checks,2);assert.equal(discarded,2);assert.equal(isolatedStarts,1);
+    assert.deepEqual(asks.filter(r=>r.stage.startsWith('custom')).map(r=>r.stage),['custom-whole','custom-edit']);
+   }
    else if(['retained','retained-delegated','repeated','retained-operation-failure'].includes(mode)) {
     if(mode==='retained-operation-failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.equal(checks,1);assert.equal(discarded,1);
      // An operational failure ends the route as itself: it authorizes no further write, no increased
@@ -545,7 +551,8 @@ async function run(mode){
      assert(!asks.some(r=>r.thinking),'a provider failure issued a reasoning ask');
      return {checks};}
     assert.equal(snapshot.error,null);assert(snapshot.result.candidateId);assert(snapshot.result.diagnostics.includes('calculate'));
-    assert(acceptedSource.dealui.includes('Missing or unchecked behavior: calculate'));assert(acceptedSource.dealui.includes('Retained authored text 😀'));
+    assert(acceptedSource.dealui.includes('Missing or unchecked behavior: calculate'));
+    assert([...acceptedSource.dealui.matchAll(/ui\.Text\(text: ("(?:[^"\\]|\\.)*")/g)].some(match=>JSON.parse(match[1])==='Retained authored text 😀'));
     assert(!acceptedSource.dealui.includes('Missing or unchecked behavior: requirement_preserve'));
     if(mode==='retained-delegated')assert(acceptedSource.dealui.includes('ui.Column() {\nui.Text('));
     assert.equal(checks,mode==='repeated'?3:2);assert.equal(discarded,mode==='repeated'?2:1);
@@ -754,6 +761,11 @@ async function run(mode){
     assert(!written.includes('"refused"'),'an unauthorized addition reached the writer: '+written);
     assert(acceptedSource.dealui.includes('refused: missing — The request authorizes no addition (added-input)'),'the refused addition kept no located notice: '+acceptedSource.dealui);
     assert(snapshot.result.diagnostics.includes('refused: The request authorizes no addition (added-input)'),'the refused addition kept no diagnostic: '+snapshot.result.diagnostics);
+    const gapJudgment=asks.filter(r=>r.stage==='coverage').slice(1);
+    assert.equal(gapJudgment.length,1,'the accepted gap candidate must be judged');
+    assert(acceptedSource.deal.includes('f_gap_Change'),'the accepted addition was lost');
+    assert(!gapJudgment.some(r=>JSON.parse(r.questions).some(q=>q.id==='requirement_preserve')),'an unrelated gap writer was asked to cover a requirement whose other linked need was refused');
+    assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'the mixed requirement lost its notice beside the authorized addition');
    } else if(mode==='decisions-covered-need'){
     // A non-covered requirement names a need the coverage judge accepted as covered, and the addition
     // decision refuses the writer's addition for it. The refusal may withhold the writer, but the judged
@@ -1067,6 +1079,8 @@ async function run(mode){
    assert(omissionSlots.every(slot=>slot.reason==='chat retains the first five visible needs'),'the omission slot reasons: '+JSON.stringify(omissionSlots.map(slot=>slot.reason)));
    assert(snapshot.result.diagnostics.includes('five: missing; ')&&snapshot.result.diagnostics.includes('six: missing; '),'the omission ledger rows are absent: '+snapshot.result.diagnostics);
    assert(!snapshot.result.diagnostics.includes('five: covered')&&!snapshot.result.diagnostics.includes('six: covered'),'an omission was reported covered: '+snapshot.result.diagnostics);
+   assert(snapshot.result.diagnostics.includes('preserve: missing; '),'the omitted requirement was reported covered');
+   assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'the gap writer lost the omitted requirement notice');
   }
   else if(mode==='chat-orphan'){
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result));
@@ -1107,6 +1121,7 @@ async function run(mode){
    assert.equal(asks.filter(r=>r.stage==='custom-whole').length,1,'the whole chat was not written: '+JSON.stringify(asks.map(r=>r.stage)));
    assert.equal(asks.filter(r=>r.stage==='custom-section').length,0,'an unrunnable construction still ran a section write');
    assert(acceptedSource.dealui.includes('six: missing — chat retains the first five visible needs'),acceptedSource.dealui);
+   assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'the whole writer lost the omitted requirement notice');
   }
   else if(mode==='chat-edited'){
    // An edit cannot widen the whole chat: a pair edited into a header is source feedback, the previous
@@ -1206,11 +1221,12 @@ async function run(mode){
    assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    assert.equal(asks.filter(r=>r.stage==='custom-section').length,1,mode+' rewrote the complete draft: '+JSON.stringify(asks.map(r=>r.stage)));
    assert(!asks.some(r=>r.stage==='custom-whole'),mode+' entered whole writing');
-   assert.equal(asks.filter(r=>r.stage==='custom-edit').length,mode==='region-repair'?1:2,mode+' region edits '+JSON.stringify(asks.map(r=>r.stage)));
+   assert.equal(asks.filter(r=>r.stage==='custom-edit').length,mode==='region-repair'?1:mode==='region-feedback-progress'?3:2,mode+' region edits '+JSON.stringify(asks.map(r=>r.stage)));
    assert.equal(checks,1,'only the repaired draft reaches a candidate check: '+checks);
    assert(acceptedSource.deal.includes('f_gap_'),'the repaired section reached the accepted source');
    assert(acceptedSource.deal.includes('> 9'),'the localized functions repair reached the accepted source');
-   assert(acceptedSource.dealui.includes('Retained authored text 😀'),'a working region was lost');
+   const retainedText=[...acceptedSource.dealui.matchAll(/ui\.Text\(text: ("(?:[^"\\]|\\.)*")/g)].map(match=>JSON.parse(match[1]));
+   assert(retainedText.includes('Retained authored text 😀'),'a working region was lost');
   }
   else if(mode==='selection-first-empty'){
    // An unusable first selection batch settles nothing: its empty reply is retried exactly once, the
@@ -1427,6 +1443,8 @@ async function run(mode){
      assert(spotlight('Highlighted message').test(acceptedSource.dealui),acceptedSource.dealui);
      assert(acceptedSource.dealui.includes('owned: unchecked — Content or action need has no exact request quote'),acceptedSource.dealui);
      assert(!snapshot.result.diagnostics.includes('owned: missing'),'an absent request quote was reported as a validated gap: '+snapshot.result.diagnostics);
+     assert(snapshot.result.diagnostics.includes('preserve: unchecked;'),'unchecked quote evidence was lost from the original requirement verdict: '+snapshot.result.diagnostics);
+     assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'unchecked original requirement was not disclosed: '+acceptedSource.dealui);
      assert.equal(asks.filter(r=>r.stage==='custom-section').length,0,'a need with an absent quote was handed to a writer');}
     if(mode==='catalogue-owned-fabricated'){
      // A nonempty quote the frozen request never contains is fabricated evidence: the section never
@@ -1529,7 +1547,10 @@ async function run(mode){
     const whole=asks.filter(r=>r.stage==='custom-whole');
     assert.equal(whole.length,1,'the whole-writing fallback did not write the candidate: '+JSON.stringify(asks.map(r=>r.stage)));
     const written=whole[0].input.split('\nCURRENT PLAN\n')[1].split('\nRESOLVED ANSWERS')[0];
-    assert(!written.includes('"transfer"'),'a need whose quote the request never contains reached the whole writer: '+written);
+    const projected=JSON.parse(written);
+    assert(!projected.needs.some(n=>n.id==='transfer'),'a need whose quote the request never contains reached the whole writer: '+written);
+    assert(projected.requirements[0].needs.includes('transfer'),'the refused need lost its original requirement link');
+    assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'the refused need lost its requirement notice');
     assert(written.includes('"submit"'),'the exactly quoted need was dropped from the whole writer plan: '+written);
     assert(snapshot.result.diagnostics.includes('transfer: missing — Content or action request quote is not an exact request substring'),'the refused need kept no located diagnostic: '+snapshot.result.diagnostics);
     assert(acceptedSource.dealui.includes('transfer: missing — Content or action request quote is not an exact request substring'),'the fallback shipped no disclosure of the refused need: '+acceptedSource.dealui);
@@ -1626,9 +1647,9 @@ async function run(mode){
       if(mode==='retained-operation-failure')error={code:'PROVIDER_HTTP',message:'No partial fallback on infrastructure failure'};
       else value={content:'',finish:'stop',refusal:''};break;
      }
-     if(mode==='repeated'&&r.stage==='custom-edit') {
+     if(['repeated','retained-admission-failure'].includes(mode)&&r.stage==='custom-edit') {
       const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nReturn only ')[0]);
-      value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'Retained authored text 😀',replace:'Worse replacement'}]}),finish:'stop',refusal:''};break;
+      value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'label: "Value"',replace:'label: "Edited value"'}]}),finish:'stop',refusal:''};break;
      }
      if(syntaxModes.includes(mode)&&r.stage==='custom-whole'){
       // The first whole draft and the stagnation route's final increased-reasoning whole ask both retain
@@ -1662,7 +1683,7 @@ async function run(mode){
      if(['store-reducer','assembly-imports'].includes(mode)&&r.stage==='coverage') {
       const questions=JSON.parse(r.questions);const missed=q=>q.id==='coverage_calculate';value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:missed(q)?'missing':'covered',probabilities:[{id:'covered',p:missed(q)?0:1},{id:'missing',p:missed(q)?1:0}]}))}),finish:'stop',refusal:''};break;
      }
-     if(['retained','retained-delegated','repeated','retained-operation-failure'].includes(mode)&&r.stage==='coverage') {
+     if(['retained','retained-delegated','repeated','retained-operation-failure','retained-admission-failure'].includes(mode)&&r.stage==='coverage') {
       const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id==='calculate'?'missing':'covered',probabilities:[{id:'covered',p:q.id==='calculate'?0:1},{id:'missing',p:q.id==='calculate'?1:0}]}))}),finish:'stop',refusal:''};break;
      }
      if(mode==='budget' && r.stage==='custom-edit'){
@@ -1802,6 +1823,7 @@ async function run(mode){
        assert.equal(r.maxTokens,6000,mode+' section tokens');assert(r.input.includes('Write only a custom section'));
        value={content:r.input.includes('write each missing need as its own section in plan order')?splitRegions:regions,finish:'stop',refusal:''};break;
       }
+      if(mode==='decisions-addition'){value={content:regions,finish:'stop',refusal:''};break;}
       if(mode.startsWith('decisions-')){
        // The writer is asked only for a need whose addition the second batch authorized; this mode ends on
        // the assembled composition, so its pair is the one the request actually issued.
@@ -1838,7 +1860,7 @@ async function run(mode){
      else if(r.stage==='assembled-edit') {
       if(mode==='assembled-recovery'&&r.ask===1){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
       const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nRepair only ')[0]);assert.equal(r.maxTokens,2000);value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'label: "Value"',replace:'label: "Repaired value"'}]}),finish:'stop',refusal:''};}
-     else if(r.stage==='custom-whole'){assert.equal(r.maxTokens,8000);
+     else if(r.stage==='custom-whole'){assert.equal(r.maxTokens,8000,r.diagnostics);
       if(mode==='whole-bindings'){
        // The whole-writing route has no composition and no parts owner, so the operation is issued over the
        // state field the draft itself declares: the writer is given that binding as data before it writes.
@@ -1924,6 +1946,29 @@ async function run(mode){
        assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(form)).digest('hex'),'the internal digest does not bind the ordered {classes,fields,functions,view} form');
        const edit=mode==='region-field-stagnation'?{file:'view',search:'Retained authored text 😀',replace:'Unrelated retained text 😀'}:{file:'functions',search:'export function change(',replace:'export function shifted(): number { return 1; } export function change('};
        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[edit]}),finish:'stop',refusal:''};break;
+      }
+      if(mode==='region-feedback-progress'){
+       // Captured Food failure: an accepted edit fixes the old error but exposes a new one;
+       // a rejected ambiguous edit must retain the NEW revision's diagnostic, not resurrect the old one.
+       const prior=asks.filter(a=>a.stage==='custom-edit').length;
+       const first=regionForm(invalidConditionRegions);
+       const advanced={...first,fields:'value: number = 3;}',functions:first.functions.replace('state.value >)','state.value > 9)')};
+       const current=prior===1?first:advanced;
+       assert.deepEqual(revision.regions,current,'rejected edit changed the issued regions');
+       assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(current)).digest('hex'));
+       if(prior===1){
+        assert(r.diagnostics.includes('Invalid fragment syntax'));
+        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'state.value >)',replace:'state.value > 9)'},{file:'fields',search:first.fields,replace:advanced.fields}]}),finish:'stop',refusal:''};break;
+       }
+       assert(r.diagnostics.includes('Unbalanced field syntax'),'current revision diagnostic lost: '+r.diagnostics);
+       assert(!r.diagnostics.includes('Invalid fragment syntax'),'fixed diagnostic resurrected: '+r.diagnostics);
+       if(prior===2){
+        assert(advanced.functions.split('value').length>2);
+        value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'functions',search:'value',replace:'changed'}]}),finish:'stop',refusal:''};break;
+       }
+       assert.equal(prior,3);
+       assert(r.diagnostics.includes('Ambiguous edit search'),'exact edit rejection was lost');
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'fields',search:advanced.fields,replace:first.fields}]}),finish:'stop',refusal:''};break;
       }
       if(mode==='region-field-progress'){
        // The repair changes the rejected region's own offending bytes: the same parser message over a
@@ -2053,7 +2098,7 @@ async function run(mode){
      if(RETAINED.has(mode)){const kept=path.join(root,'build/v08-cutover/emitted',mode);fs.rmSync(kept,{recursive:true,force:true});fs.cpSync(path.join(root,'build/v08-cutover/composed-executable'),kept,{recursive:true});
       // The runtime item refuses a stale pair; its recorded digest is written once every mode passed.
       emitted.push(kept);}
-     value=mode==='ui-location'||mode==='payload-feedback'||mode==='syntax-guidance'||mode.startsWith('format-')?{accepted:true,candidateId:'checked-guidance',diagnostics:''}:syntaxModes.includes(mode)?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:mode==='catalogue-body-authority'||mode==='catalogue-body-rejected'?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:['retained','retained-delegated','repeated','retained-operation-failure'].includes(mode)?{accepted:true,candidateId:'retained-'+checks,diagnostics:''}:['repair','assembled-recovery'].includes(mode)?{accepted:checks===2,candidateId:checks===2?'repaired':'',diagnostics:'FIXTURE_CHECK: source repair required'}:['gap-ownership','truncated','ordinary','catalogue','selection-first-empty','selection-first-empty-parts','catalogue-empty','catalogue-pair','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','catalogue-refused','catalogue-owned','catalogue-owned-unchecked','catalogue-owned-fabricated','catalogue-authored-minority','owned-alignment','scalar-read','provider-text','whole-bindings','text-generation','text-generation-sections','mixed','partial','units-rejected'].includes(mode)||mode.startsWith('events')||mode==='trigger-settled'||mode.startsWith('classified-')||mode.startsWith('region-')||mode.startsWith('alignment-')||mode.startsWith('structural-')||mode==='lookup-found'||mode==='lookup-refused'||mode==='lookup-refused-partial'||mode==='lookup-undisclosed'||mode==='lookup-deduped'||mode.startsWith('catalogue-body')||mode.includes('decisions-')||mode==='quote-gap'||mode==='chat-projection'||mode==='chat-orphan'||mode==='chat-omitted-whole'||mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:mode==='budget'?{accepted:true,candidateId:'discard-me',diagnostics:''}:{accepted:checks===2,candidateId:checks===2?'checked-2':'',diagnostics:checks===1?'FIXTURE_CHECK: retain exact pair and revise label':''};     value.manifest=JSON.parse(fs.readFileSync(path.join(stage,'../composed-executable/js/admission.json'),'utf8'));
+     value=mode==='ui-location'||mode==='payload-feedback'||mode==='syntax-guidance'||mode.startsWith('format-')?{accepted:true,candidateId:'checked-guidance',diagnostics:''}:syntaxModes.includes(mode)?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:mode==='catalogue-body-authority'||mode==='catalogue-body-rejected'?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:['retained','retained-delegated','repeated','retained-operation-failure','retained-admission-failure'].includes(mode)?{accepted:true,candidateId:'retained-'+checks,diagnostics:''}:['repair','assembled-recovery'].includes(mode)?{accepted:checks===2,candidateId:checks===2?'repaired':'',diagnostics:'FIXTURE_CHECK: source repair required'}:['gap-ownership','truncated','ordinary','catalogue','selection-first-empty','selection-first-empty-parts','catalogue-empty','catalogue-pair','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','catalogue-refused','catalogue-owned','catalogue-owned-unchecked','catalogue-owned-fabricated','catalogue-authored-minority','owned-alignment','scalar-read','provider-text','whole-bindings','text-generation','text-generation-sections','mixed','partial','units-rejected'].includes(mode)||mode.startsWith('events')||mode==='trigger-settled'||mode.startsWith('classified-')||mode.startsWith('region-')||mode.startsWith('alignment-')||mode.startsWith('structural-')||mode==='lookup-found'||mode==='lookup-refused'||mode==='lookup-refused-partial'||mode==='lookup-undisclosed'||mode==='lookup-deduped'||mode.startsWith('catalogue-body')||mode.includes('decisions-')||mode==='quote-whole'||mode==='quote-gap'||mode==='chat-projection'||mode==='chat-orphan'||mode==='chat-omitted-whole'||mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?{accepted:true,candidateId:'checked-'+checks,diagnostics:''}:mode==='budget'?{accepted:true,candidateId:'discard-me',diagnostics:''}:{accepted:checks===2,candidateId:checks===2?'checked-2':'',diagnostics:checks===1?'FIXTURE_CHECK: retain exact pair and revise label':''};     value.manifest=JSON.parse(fs.readFileSync(path.join(stage,'../composed-executable/js/admission.json'),'utf8'));
      // A declared frozen provider module is part of the permitted import surface: the composed
      // manifest of the provider mode imports it and lists it among its providers, and that candidate
      // is admitted.
@@ -2063,6 +2108,9 @@ async function run(mode){
      else if(hasProvider){assert(mode.startsWith('decisions-')||value.manifest.imports.includes('host/probe'),'the composed manifest imports the declared provider module');assert.deepEqual([...value.manifest.providers].sort(),mode==='decisions-binding'?['host/alternate','host/probe']:['host/probe'],mode==='decisions-binding'?'the composed manifest declares both disclosed provider modules':'the composed manifest declares the provider module');}
      // Admission controls mutate only the compiled manifest the production checker path consumes; the
      // first attempt carries the injected defect and the repaired attempt carries the real one.
+     if(mode==='retained-admission-failure'&&checks===2){
+      value.manifest.imports=[...value.manifest.imports,'std/console'];
+     }
      if(mode.startsWith('admission-')&&checks===1){
       if(mode==='admission-imports')value.manifest.imports=[...value.manifest.imports,'std/console'];
       else if(mode==='admission-digest')value.manifest.packDigests=[value.manifest.issuedPackDigest.replace(/^./,'0')];
@@ -2079,7 +2127,7 @@ async function run(mode){
  }
  throw Error('Production generation did not settle');
 }
-const MODES=[['uiLocation','ui-location'],['fragmentContextFault','fragment-context-fault'],['fragmentCompilerFault','fragment-compiler-fault'],['fragmentTransportFault','fragment-transport-fault'],['retainedDelegated','retained-delegated'],['payloadFeedback','payload-feedback'],['formatFences','format-fences'],['formatProse','format-prose'],['formatEmpty','format-empty'],['syntaxGuidance','syntax-guidance'],['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['regionStagnation','region-stagnation'],['regionFieldStagnation','region-field-stagnation'],['regionDeclarationStagnation','region-declaration-stagnation'],['regionFieldProgress','region-field-progress'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['emptyLength','empty-length'],['emptyStop','empty-stop'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['selectionEmpty','selection-empty'],['selectionFirstEmpty','selection-first-empty'],['selectionFirstEmptyParts','selection-first-empty-parts'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['cataloguePair','catalogue-pair'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['catalogueOwned','catalogue-owned'],['catalogueOwnedUnchecked','catalogue-owned-unchecked'],['catalogueOwnedFabricated','catalogue-owned-fabricated'],['catalogueAuthoredMinority','catalogue-authored-minority'],['ownedAlignment','owned-alignment'],['alignmentRounds','alignment-rounds'],['alignmentSeparate','alignment-separate'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['alignmentLive','alignment-live'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['structuralRefusedAddition','structural-refused-addition'],['scalarRead','scalar-read'],['providerText','provider-text'],['wholeBindings','whole-bindings'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsWritten','events-written'],['eventsOpen','events-open'],['triggerSettled','trigger-settled'],['decisionsBinding','decisions-binding'],['decisionsDeadline','decisions-deadline'],['decisionsQuoteExact','decisions-quote-exact'],['decisionsQuoteFabricated','decisions-quote-fabricated'],['quoteWhole','quote-whole'],['quoteGap','quote-gap'],['decisionsMultistep','decisions-multistep'],['decisionsAddition','decisions-addition'],['decisionsCoveredNeed','decisions-covered-need'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupRefusedPartial','lookup-refused-partial'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOrphan','chat-orphan'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];// A seam control breaks one production rule and reruns this item to observe that rule's assertion.
+const MODES=[['regionFeedbackProgress','region-feedback-progress'],['uiLocation','ui-location'],['fragmentContextFault','fragment-context-fault'],['fragmentCompilerFault','fragment-compiler-fault'],['fragmentTransportFault','fragment-transport-fault'],['retainedDelegated','retained-delegated'],['payloadFeedback','payload-feedback'],['formatFences','format-fences'],['formatProse','format-prose'],['formatEmpty','format-empty'],['syntaxGuidance','syntax-guidance'],['gapOwnership','gap-ownership'],['regionInvalid','region-invalid'],['regionRepair','region-repair'],['regionStagnation','region-stagnation'],['regionFieldStagnation','region-field-stagnation'],['regionDeclarationStagnation','region-declaration-stagnation'],['regionFieldProgress','region-field-progress'],['editRecovery','edit-recovery'],['assembledRecovery','assembled-recovery'],['truncated','truncated'],['emptyLength','empty-length'],['emptyStop','empty-stop'],['retained','retained'],['repeated','repeated'],['syntaxStagnation','syntax-stagnation'],['syntaxProgress','syntax-progress'],['syntaxNonsyntax','syntax-nonsyntax'],['syntaxView','syntax-view'],['syntaxContract','syntax-contract'],['retainedOperationFailure','retained-operation-failure'],['retainedAdmissionFailure','retained-admission-failure'],['unitsRejected','units-rejected'],['ordinary','ordinary'],['selectionEmpty','selection-empty'],['selectionFirstEmpty','selection-first-empty'],['selectionFirstEmptyParts','selection-first-empty-parts'],['repair','repair'],['admissionImports','admission-imports'],['admissionDigest','admission-digest'],['admissionVersion','admission-version'],['admissionPermitted','admission-permitted'],['catalogue','catalogue'],['catalogueEmpty','catalogue-empty'],['cataloguePair','catalogue-pair'],['catalogueSections','catalogue-sections'],['catalogueReadonly','catalogue-readonly'],['catalogueReadonlyEmpty','catalogue-readonly-empty'],['catalogueUndisclosed','catalogue-undisclosed'],['catalogueRefused','catalogue-refused'],['catalogueOwned','catalogue-owned'],['catalogueOwnedUnchecked','catalogue-owned-unchecked'],['catalogueOwnedFabricated','catalogue-owned-fabricated'],['catalogueAuthoredMinority','catalogue-authored-minority'],['ownedAlignment','owned-alignment'],['alignmentRounds','alignment-rounds'],['alignmentSeparate','alignment-separate'],['alignmentOnce','alignment-once'],['alignmentStop','alignment-stop'],['alignmentLive','alignment-live'],['structuralRepair','structural-repair'],['structuralDeclined','structural-declined'],['structuralCheckFailed','structural-check-failed'],['structuralRefusedAddition','structural-refused-addition'],['scalarRead','scalar-read'],['providerText','provider-text'],['wholeBindings','whole-bindings'],['textGeneration','text-generation'],['textGenerationSections','text-generation-sections'],['mixed','mixed'],['partial','partial'],['events','events'],['eventsCustom','events-custom'],['eventsWritten','events-written'],['eventsOpen','events-open'],['triggerSettled','trigger-settled'],['decisionsBinding','decisions-binding'],['decisionsDeadline','decisions-deadline'],['decisionsQuoteExact','decisions-quote-exact'],['decisionsQuoteFabricated','decisions-quote-fabricated'],['quoteWhole','quote-whole'],['quoteGap','quote-gap'],['decisionsMultistep','decisions-multistep'],['decisionsAddition','decisions-addition'],['decisionsCoveredNeed','decisions-covered-need'],['classifiedWhole','classified-whole'],['classifiedPart','classified-part'],['classifiedPartGap','classified-part-gap'],['classifiedNone','classified-none'],['classifiedUnusable','classified-unusable'],['classifiedChat','classified-chat'],['lookupFound','lookup-found'],['lookupRefused','lookup-refused'],['lookupRefusedPartial','lookup-refused-partial'],['lookupUndisclosed','lookup-undisclosed'],['lookupDuplicate','lookup-duplicate'],['lookupDeduped','lookup-deduped'],['lookupTwins','lookup-twins'],['chatProjection','chat-projection'],['chatOrphan','chat-orphan'],['chatOmittedWhole','chat-omitted-whole'],['chatWhole','chat-whole'],['chatEdited','chat-edited'],['chatEditedBroken','chat-edited-broken'],['catalogueBody','catalogue-body'],['catalogueBodyAbandoned','catalogue-body-abandoned'],['catalogueBodyAuthority','catalogue-body-authority'],['catalogueBodyReverted','catalogue-body-reverted'],['catalogueBodyRejected','catalogue-body-rejected'],['catalogueBodyRecheckFailed','catalogue-body-recheck-failed'],['storeReducer','store-reducer'],['assemblyImports','assembly-imports'],['success','success'],['failure','failure'],['constructionFailure','construction-failure'],['budget','budget']];// A seam control breaks one production rule and reruns this item to observe that rule's assertion.
 // `--mode=<name>` runs only the named modes, so a control pays for the rule it breaks instead of the
 // whole matrix; an unfiltered run stays the gate item and is the only one that records pair digests.
 const supplied=process.argv.slice(2);

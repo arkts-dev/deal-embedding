@@ -90,10 +90,16 @@ export async function run(request: string, facts: string, contracts: string, tar
 // A part classification enters the plan as exactly one scene need that reads the plan inputs the
 // scene consumes. An accepted scene need the planner already proposed is kept instead of adding a
 // second one, so the plan never holds two scene needs for one part classification.
-export function scene(plan: plans.Plan, request: string): plans.Need {
+export function scene(plan: plans.Plan, request: string, issuedSources: readonly string[]): plans.Need {
   for (let need of plan.needs) { if (need.type === "scene") { return need; } }
-  let taken: string[] = []; for (let need of plan.needs) { taken[taken.length] = need.id; }
-  let id: string = "scene"; while (s.contains(taken,id)) { id = id+"_scene"; }
+  let taken: string[] = issuedSources.slice();
+  for (let input of plan.inputs) { taken[taken.length] = input.id; }
+  for (let constant of plan.constants) { taken[taken.length] = constant.id; }
+  for (let need of plan.needs) { taken[taken.length] = need.id; }
+  for (let requirement of plan.requirements) { taken[taken.length] = requirement.id; }
+  for (let question of plan.questions) { taken[taken.length] = question.id; }
+  let id: string = "scene"; let suffix: number = 0;
+  while (s.contains(taken,id)) { suffix += 1; id = "scene_"+String(suffix); }
   let reads: string[] = []; for (let input of plan.inputs) { reads[reads.length] = input.id; }
   let added: plans.Need = {id:id,type:"scene",words:request,quote:request,reads:reads,required:true,spec:{}};
   plan.needs[plan.needs.length] = added;

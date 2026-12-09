@@ -1,0 +1,23 @@
+import * as app from "./experience";
+
+// Run the actual emitted effects on the snapshots produced by competing admissions.
+function refused(reply: app.f_section_live_RefreshedLive): void {
+  if (reply.code !== "NOT_ADMITTED" || reply.sequence !== -1 || reply.ok || reply.values.length !== 0) {
+    throw {name:"TEST",message:"An unadmitted effect returned an attempt or result"};
+  }
+}
+export async function run(): Promise<void> {
+  const initial = app.initialState();
+  const refresh: app.f_section_live_RefreshLive = {sequence:0};
+  const poll: app.f_section_live_PollLive = {now:1200000};
+  const activation: app.f_section_live_Activate = {now:1200000};
+  const refreshing = app.update_f_section_live_RefreshLive(initial,refresh);
+  const activating = app.update_f_section_live_Activate(initial,activation);
+  if (!refreshing.f_section_live_refresh_pending || !activating.f_section_live_refresh_pending) {
+    throw {name:"TEST",message:"Competing reads were not admitted by the emitted reducers"};
+  }
+  refused(await app.f_section_live_runPoll(refreshing,poll));
+  refused(await app.f_section_live_runActivate(refreshing,activation));
+  refused(await app.f_section_live_runRefresh(activating,refresh));
+}
+export function main(): void { return; }

@@ -24,7 +24,7 @@ public final class GenerationGuidance {
                 +between(specification,"### Source edits\n","### Structural editing\n"))
             +function("language",between(languageSpecification,"### String escapes and Unicode\n","### Numbers\n")
                 +between(languageSpecification,"### Semicolon rules\n","## Type system\n")
-                +between(languageSpecification,"### Narrowing and checked assertions\n","### Equality and comparison operand rules\n")
+                +between(languageSpecification,"## Type system\n","### Equality and comparison operand rules\n")
                 +between(languageSpecification,"## Classes\n","## Functions\n")
                 +between(languageSpecification,"## Functions\n","## Records\n")
                 +between(languageSpecification,"## Records\n","## Arrays\n")

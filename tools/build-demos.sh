@@ -267,7 +267,11 @@ embedding_dex() {
     rm -rf "$out"; mkdir -p "$out"
     local classpath_args=() jar
     for jar in "${RUNTIME_JARS[@]}" "$KOTLIN_HOME/lib/kotlin-stdlib.jar"; do classpath_args+=(--classpath "$jar"); done
-    java -Xmx2g -XX:ActiveProcessorCount=4 -cp build/toolchain/r8.jar com.android.tools.r8.D8 --release --min-api 36 --lib "$ANDROID" \
+    # The compiler inspects AST records reflectively. D8 otherwise drops their Record annotation
+    # even on API 36+, making getRecordComponents() return null in the installed app. Preserve the
+    # original class metadata; do not desugar compiler queries or replace the checked-source API.
+    java -Xmx2g -XX:ActiveProcessorCount=4 -Dcom.android.tools.r8.emitRecordAnnotationsInDex=true \
+        -cp build/toolchain/r8.jar com.android.tools.r8.D8 --release --min-api 36 --lib "$ANDROID" \
         --desugared-lib build/toolchain/desugar.json "${classpath_args[@]}" \
         --output "$out" "$EMBEDDING_JAR"
     test -f "$out/classes.dex"

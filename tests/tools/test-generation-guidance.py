@@ -52,7 +52,7 @@ class GuidanceTest(unittest.TestCase):
         passages = ''.join(language_spec[language_spec.index(start):language_spec.index(end, language_spec.index(start))] + '\n'
                            for start, end in [('### String escapes and Unicode\n', '### Numbers\n'),
                                               ('### Semicolon rules\n', '## Type system\n'),
-                                              ('### Narrowing and checked assertions\n', '### Equality and comparison operand rules\n'),
+                                              ('## Type system\n', '### Equality and comparison operand rules\n'),
                                               ('## Classes\n', '## Functions\n'),
                                               ('## Functions\n', '## Records\n'),
                                               ('## Records\n', '## Arrays\n'),
@@ -64,6 +64,9 @@ class GuidanceTest(unittest.TestCase):
         self.assertIn('Declarations without initializers require annotation', values['language'])
         self.assertIn('Local `const` booleans retain true/false refinements', values['language'])
         self.assertIn('Under contextual `unknown`, object literals infer', values['language'])
+        self.assertIn('Reject other unions.', values['language'])
+        self.assertIn('Record/Promise applications are closed builtins, not general generics.', values['language'])
+        self.assertIn('Reject promise variables, nesting and unions.', values['language'])
         self.assertLess(len(planning), 11000)
         self.assertLess(len(selection), 1500)
         self.assertLess(len(writing), 20000)

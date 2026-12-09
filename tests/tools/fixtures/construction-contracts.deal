@@ -201,6 +201,13 @@ export function schemas(): null {
   insist(screens.catalogueKinds().length === 36,"Catalogue vocabulary");
   let ledger: coverage.Ledger = coverage.judge(plan,screen,[]);
   insist(ledger.needs[0].status === "missing" && ledger.requirements[0].status === "missing","Unimplemented requirement marked covered");
+  let projected: plans.Plan = {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:plan.requirements,needs:[],questions:[]};
+  let projectedScreen: screens.Screen = screens.reserve(projected,"chat");
+  screens.omit(projectedScreen,plan.needs[0],"Chat projection omitted this need");
+  let optimistic: selection.Answer[] = [{id:"requirement_"+plan.requirements[0].id,selected:"covered",probability:1,accepted:true,probabilities:[{id:"covered",p:1},{id:"missing",p:0}]}];
+  let projectedLedger: coverage.Ledger = coverage.judge(projected,projectedScreen,optimistic);
+  insist(projectedLedger.needs[0].reason === "Chat projection omitted this need","Projection lost its omission reason");
+  insist(projectedLedger.requirements[0].status === "missing" && projectedLedger.requirements[0].reason === "Required behavior missing: "+plan.needs[0].id,"An optimistic judgment covered a requirement with an omitted need");
   let independent: plans.Plan = plans.decode("{\"title\":\"Excluded action\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"exclude\",\"text\":\"No booking\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",[],[],"","");
   let emptyScreen: screens.Screen = screens.reserve(independent,"screen");
   let questions: selection.Question[] = coverage.questions(independent,emptyScreen);
@@ -336,13 +343,19 @@ export async function edits(): Promise<null> {
   return null;
 }
 export async function planningLimits(): Promise<null> {
-  let input: planning.Input = {requestId:"request",request:"Preserve all constraints",facts:"{}",factIds:[],sourceIds:[],contracts:"[]",specification:"Plan contract",target:"screen"};
+  let input: planning.Input = {requestId:"request",request:"Preserve all constraints",facts:"{}",factIds:[],sourceIds:[],contracts:"[]",specification:"Plan contract",target:"screen",classification:"none"};
   let result: planning.Result = await planning.run(input);
   insist(result.plan !== null && result.asks === 3,"Planning retry/escalation bounds");
   let reviewed: planning.Result = await planning.review(input,result);
   insist(reviewed.asks === 3,"Empty question batch dispatched");
   result = await planning.run(input);
   insist(result.plan === null && result.asks === 3,"Failed planning exceeded cap or fabricated plan");
+  result = await planning.run(input);
+  insist(result.plan !== null && result.asks === 2,"Ordinary plan with an unauthorized scene did not retry");
+  insist((result.plan as plans.Plan).needs[0].type === "content","Ordinary content entered as a scene");
+  input.classification = "part";
+  result = await planning.run(input);
+  insist(result.plan !== null && result.asks === 2 && classification.scenes(result.plan as plans.Plan).length === 1,"Part plan did not retry multiple scenes and retain one");
   return null;
 }
 // ---- Action triggers are a second-batch decision -------------------------------------------
@@ -620,7 +633,7 @@ function humanQuestion(id: string): string { return "{\"id\":\""+id+"\",\"text\"
 
 function questionPlan(questions: string): plans.Plan { return plans.decode("{\"title\":\"Pick\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[{\"id\":\"body\",\"type\":\"other\",\"words\":\"Something useful\",\"reads\":[],\"spec\":{}}],\"questions\":["+questions+"]}",[],[],"",""); }
 function seeded(plan: plans.Plan, closed: string[]): planning.Result { return {plan:plan,diagnostics:"",answers:[],asks:0,review:[],closed:closed}; }
-function reviewInput(requestId: string): planning.Input { return {requestId:requestId,request:"Keep the request",facts:"{}",factIds:[],sourceIds:[],contracts:"[]",specification:"Plan contract",target:"screen"}; }
+function reviewInput(requestId: string): planning.Input { return {requestId:requestId,request:"Keep the request",facts:"{}",factIds:[],sourceIds:[],contracts:"[]",specification:"Plan contract",target:"screen",classification:"none"}; }
 export async function reviewAdmission(): Promise<null> {
   // 0.59 does not reach the human-question threshold of 0.6: nothing is shown, the issued default
   // stands and the decision is retained with its winning probability.
@@ -1087,17 +1100,20 @@ export async function classificationRoute(): Promise<null> {
   // Part enters the plan as exactly one scene need reading every plan input, and a second part
   // classification adds none.
   let plan: plans.Plan = plans.decode("{\"title\":\"Draw\",\"constants\":[],\"requirements\":[],\"questions\":[],\"inputs\":[{\"id\":\"size\",\"label\":\"Size\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3},{\"id\":\"active\",\"label\":\"Active\",\"kind\":\"toggle\",\"measure\":\"count\",\"value\":true}],\"needs\":[{\"id\":\"body\",\"type\":\"other\",\"words\":\"Draw it\",\"reads\":[],\"spec\":{}}]}",[],[],"","");
-  let added: plans.Need = classification.scene(plan,"Draw freely");
+  let added: plans.Need = classification.scene(plan,"Draw freely",[]);
   insist(added.id === "scene" && added.type === "scene" && added.quote === "Draw freely" && added.reads.join(",") === "size,active","Scene need shape: "+s.encode(added));
   insist(classification.scenes(plan).length === 1,"Scene need not exactly once");
-  classification.scene(plan,"Draw freely");
+  classification.scene(plan,"Draw freely",[]);
   insist(classification.scenes(plan).length === 1,"Second part classification added a scene");
   let order: string[] = []; for (let need of plan.needs) { order[order.length] = need.id; }
   insist(order.join(",") === "body,scene","Scene need order: "+order.join(","));
   // A plan that already proposed a scene keeps it instead of gaining a second one.
   let proposed: plans.Plan = plans.decode("{\"title\":\"Draw\",\"constants\":[],\"requirements\":[],\"questions\":[],\"inputs\":[],\"needs\":[{\"id\":\"picture\",\"type\":\"scene\",\"words\":\"Draw it\",\"reads\":[],\"spec\":{}}]}",[],[],"","");
-  let kept: plans.Need = classification.scene(proposed,"Draw freely");
+  let kept: plans.Need = classification.scene(proposed,"Draw freely",[]);
   insist(kept.id === "picture" && classification.scenes(proposed).length === 1,"Proposed scene was duplicated");
+  let collisions: plans.Plan = plans.decode("{\"title\":\"Draw\",\"constants\":[],\"requirements\":[{\"id\":\"scene_1\",\"text\":\"Draw\",\"sources\":[\"request\"],\"needs\":[]}],\"questions\":[],\"inputs\":[{\"id\":\"scene\",\"label\":\"Size\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"needs\":[]}",["scene_2"],[],"Draw freely","{}");
+  let reserved: plans.Need = classification.scene(collisions,"Draw freely",["scene_2"]);
+  insist(reserved.id === "scene_3" && reserved.reads.join(",") === "scene","Scene identity collided with a plan or disclosed source ID: "+s.encode(reserved));
   return null;
 }
 

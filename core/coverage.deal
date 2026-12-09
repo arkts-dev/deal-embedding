@@ -6,6 +6,10 @@ import * as s from "./construction-schema";
 export class NeedCoverage { id: string; status: string; reason: string; instances: string[]; }
 export class RequirementCoverage { id: string; status: string; reason: string; needs: string[]; }
 export class Ledger { needs: NeedCoverage[]; requirements: RequirementCoverage[]; }
+export function blockedNeed(requirement: plans.Requirement, missing: readonly string[]): string {
+  for (let id of requirement.needs) { if (s.contains(missing,id)) { return id; } }
+  return "";
+}
 function implemented(screen: screens.Screen, need: string): boolean {
   for (let slot of screen.slots) {
     // An action need implemented by an issued binding is served by that emitted operation, so it is
@@ -56,6 +60,21 @@ export function judge(plan: plans.Plan, screen: screens.Screen, answers: selecti
     }
     result.needs[result.needs.length] = {id:need.id,status:status,reason:reason,instances:instances};
   }
+  // Projected-out needs still have missing slots. Include them before checking requirement links.
+  for (let slot of screen.slots) {
+    if (slot.status !== "missing") { continue; }
+    let found: boolean = false;
+    for (let need of result.needs) { if (need.id === slot.need) { found = true; } }
+    if (!found) { result.needs[result.needs.length] = {id:slot.need,status:"missing",reason:slot.reason,instances:[]}; }
+  }
+  result.requirements = requirements(plan,result.needs,answers);
+  return result;
+}
+// Requirement verdicts depend on the final need evidence, including located refusals that
+// construction establishes after the coverage batch. Reuse the independent judgment, not a
+// previously reconciled requirement status.
+export function requirements(plan: plans.Plan, needs: readonly NeedCoverage[], answers: readonly selection.Answer[]): RequirementCoverage[] {
+  let result: RequirementCoverage[] = [];
   for (let requirement of plan.requirements) {
     let status: string = "unchecked"; let reason: string = "Original requirement judgment unavailable";
     for (let answer of answers) { if (answer.id === "requirement_"+requirement.id && answer.accepted) {
@@ -64,19 +83,12 @@ export function judge(plan: plans.Plan, screen: screens.Screen, answers: selecti
     } }
     for (let id of requirement.needs) {
       let found: boolean = false;
-      for (let need of result.needs) { if (need.id === id) { found = true; if (need.status === "missing") { status = "missing"; reason = "Required behavior missing: "+id; } else if (need.status !== "covered" && status !== "missing") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } } }
+      for (let need of needs) { if (need.id === id) { found = true; if (need.status === "missing") { status = "missing"; reason = "Required behavior missing: "+id; } else if (need.status !== "covered" && status !== "missing") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } } }
       if (!found) { status = "missing"; reason = "Lost requirement need: "+id; }
     }
-    result.requirements[result.requirements.length] = {id:requirement.id,status:status,reason:reason,needs:requirement.needs};
+    result[result.length] = {id:requirement.id,status:status,reason:reason,needs:requirement.needs};
   }
   return result;
-}
-// The coverage row of a need the chat projection omitted: status missing with the projection's located
-// reason. The projected plan no longer names the need, so the judged rows above never reach it; the
-// omission keeps its row anyway and can never be reported as covered
-// (generation-recovery-and-source-editing "Chat construction").
-export function omitted(ledger: Ledger, id: string, reason: string): void {
-  ledger.needs[ledger.needs.length] = {id:id,status:"missing",reason:reason,instances:[]};
 }
 // Trace issued needs to actual owners/resources and view source. These are navigation facts, not
 // assertions of coverage: the judge must still inspect the complete source and original constraints.

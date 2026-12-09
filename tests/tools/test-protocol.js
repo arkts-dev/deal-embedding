@@ -448,5 +448,25 @@ async function refineCall(id,deal,dealui,handler){
   invalid.sources=sources;
   assert.throws(()=>vm.runInContext(`(function(){const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));protocolInitialize(factories,'application.js',{seed:'invalid',saved:[],contracts:[],health:{incomplete:false,active:false,code:'',lost:0},waits:${waits}});})()`,invalid),error=>error.code==='INVALID_ARGUMENT','waits='+waits);
  }
- console.log('PASS packaged compiled controller: frozen requests, context bounds, cancellation, grant epochs, single-flight/live Session reuse, saved-release rejection, closure/forget and public transport');
+ // Supplied-source admission uses the same compiled checker as generation. Exercise the packaged
+ // adapter against that entry's actual ABI: omitted restored state must be the empty string, not
+ // undefined (which the checked function rejects before invoking the compiler mechanism).
+ const checking=vm.createContext({});
+ for(const name of ['sandbox.js','protocol-contracts.js','generation-contracts.js','protocol-host.js','checking-policy.js'])
+  vm.runInContext(fs.readFileSync(path.join(assets,'embedding/bindings',name),'utf8'),checking);
+ const generation={};
+ function collectGeneration(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())collectGeneration(file);else if(name.endsWith('.js'))generation[path.relative(path.join(assets,'generation'),file)]=fs.readFileSync(file,'utf8');}}
+ collectGeneration(path.join(assets,'generation'));checking.sources=generation;
+ vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));startCheckingPolicy(factories,{deal:'source',dealui:'view'});`,checking);
+ await settleTurn();
+ const compilation=JSON.parse(vm.runInContext('dealCapabilities.take()',checking));
+ assert.equal(compilation.length,1,'supplied-source adapter must reach the actual compiler boundary');
+ assert.equal(compilation[0].module,'embedding/checker');assert.equal(compilation[0].function,'compile');
+ assert.deepEqual(compilation[0].args,['source','view','',false,'']);
+ checking.reply={id:compilation[0].id,ok:true,value:{accepted:false,diagnostics:'fixture source rejection'}};
+ vm.runInContext('dealCapabilities.deliver([reply])',checking);await settleTurn();
+ const rejected=JSON.parse(vm.runInContext('checkingPolicySnapshot()',checking));
+ assert.equal(rejected.done,true);assert.equal(rejected.error,null);
+ assert.equal(rejected.result.accepted,false);assert.equal(rejected.result.diagnostics,'fixture source rejection');
+ console.log('PASS packaged compiled controller and supplied-source checking adapter ABI: frozen requests, context bounds, cancellation, grant epochs, single-flight/live Session reuse, saved-release rejection, closure/forget and public transport');
 })().catch(error=>{console.error(error.stack||error);process.exitCode=1;});
