@@ -95,7 +95,11 @@ def jev_content(data, questions):
     # Translate representation only. DEAL still validates sum, maximum, ties and
     # thresholds. Never renormalize rounded probabilities or fabricate answers.
     answers = data.get('answers')
-    invalid = json.dumps({'answers':[]})
+    # Only the provider's empty answer map denotes an empty batch. A malformed
+    # nonempty reply must not enter the controller's empty-batch retry route.
+    if isinstance(answers, dict) and not answers:
+        return json.dumps({'answers':[]})
+    invalid = 'Invalid structured selection response'
     if not isinstance(answers, dict) or set(answers) != set(questions):
         return invalid
     result = []

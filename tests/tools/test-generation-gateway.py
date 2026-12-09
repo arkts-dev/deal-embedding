@@ -153,7 +153,9 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(json.loads(gateway.jev_content(data,questions))['answers'][0]['selected'],'unissued')
         for invalid in ({'a':True,'b':0,'c':0},{'a':float('nan'),'b':0,'c':0},{'a':1}):
             answer['probabilities']=invalid
-            self.assertEqual(json.loads(gateway.jev_content(data,questions)),{'answers':[]})
+            self.assertEqual(gateway.jev_content(data,questions),'Invalid structured selection response')
+        for malformed in ({}, {'answers':None}, {'answers':[]}, {'answers':{'wrong':answer}}, {'answers':{'q':None}}):
+            self.assertEqual(gateway.jev_content(malformed,questions),'Invalid structured selection response')
         self.assertEqual(json.loads(gateway.jev_content({'answers':{}},questions)),{'answers':[]})
 
     def test_explicit_audit_count(self):
