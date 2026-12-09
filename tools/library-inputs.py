@@ -13,7 +13,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'tools/library-inputs.txt'
 UI_SOURCES = ['UiModel', 'UiTypes', 'UiNominals', 'UiParser', 'UiDiagnostic', 'UiDiagnosticJson', 'UiRepairDiagnostics',
-              'UiCompilerWorkspace', 'CanonicalCompiler', 'UiChecker', 'UiCheckedSource', 'UiSemanticContext', 'UiSourceFiles',
+              'UiCompilerWorkspace', 'CanonicalCompiler', 'AppInterfaceSnapshot', 'UiAppInterface', 'UiCapabilities',
+              'UiChecker', 'UiCheckedSource', 'UiSemanticContext', 'UiSourceFiles',
               'UiDealGenerator', 'UiViewBindings', 'UiSourceGenerator', 'DealUiDealSource', 'UiCheckpointCompiler']
 
 
