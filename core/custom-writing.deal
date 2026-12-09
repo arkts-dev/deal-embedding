@@ -379,10 +379,10 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   // The issued metadata is carried with the pair and reaches the compiler and checking admission.
   return {deal:result.source.deal,dealui:result.source.dealui,metadata:s.encode(result.metadata)};
 }
-export class Coverage { covered: number; missing: string[]; diagnostics: string; }
+export class Coverage { covered: number; missing: string[]; misleading: string[]; diagnostics: string; }
 export async function judgeCoverage(input: Input, source: revisions.Source): Promise<Coverage> {
   let questions: selection.Question[] = []; let needs: string[] = [];
-  let options: selection.Option[] = [{id:"covered",criteria:"The actual source constructs the complete original requested behavior under all constraints, authority, readiness and required replies, not merely labels or data displays."},{id:"missing",criteria:"Requested behavior is absent, replaced by display/manual work, violates a constraint or claims unvalidated success."}];
+  let options: selection.Option[] = [{id:"covered",criteria:"The actual source constructs the complete original requested behavior under all constraints, authority, readiness and required replies, not merely labels or data displays."},{id:"missing",criteria:"Requested behavior is absent or incomplete, or replaced by explicitly labelled manual work; the draft does not present an incorrect result as valid."},{id:"misleading",criteria:"The draft presents invented provider data, an incorrect calculation, an unvalidated success or a constraint-violating result as valid. Select this instead of missing even if a separate missing-behavior notice exists."}];
   // A section writer is only ever judged on the needs it was issued: a need kept open for another
   // reason must never be claimed covered by a draft that could not have implemented it.
   if (input.plan !== null) { for (let need of (input.plan as plans.Plan).needs) {
@@ -396,19 +396,27 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     let id: string = "requirement_"+requirement.id; needs[needs.length] = id;
     questions[questions.length] = selection.question(id,"","coverage","Independently verify this original requirement against actual complete source, original request and facts, not just planned needs: "+requirement.text+". Preserve exact quantities, units/scale, requested named status rather than numeric codes, editability and exclusions.",options);
   } }
-  if (questions.length === 0) { return {covered:0,missing:[],diagnostics:"No original behavior has validated coverage"}; }
+  if (questions.length === 0) { return {covered:0,missing:[],misleading:[],diagnostics:"No original behavior has validated coverage"}; }
   let plan: plans.Plan = {title:"Requested outcome",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[],questions:[]};
   if (input.plan !== null) { plan = input.plan as plans.Plan; }
   let evidence: string = "Whole authored source; inspect fields, handlers and views below.";
   if (Object.hasOwn(input,"base")) { evidence = coverageEvidence.evidence(input.base as screens.Composition); }
   let context: selecting.Context = {original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (base navigation only; judge current source, not claimed coverage)\n"+evidence+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(source)};
   let answers: selection.Answer[] = await selecting.batch("coverage",context,plan,questions,false);
-  let covered: string[] = []; let missing: string[] = [];
-  for (let need of needs) { let accepted: boolean = false; for (let answer of answers) { if (answer.id === need && answer.accepted && answer.selected === "covered") { accepted = true; } } if (accepted) { covered[covered.length] = need; } else { missing[missing.length] = need; } }
+  let covered: string[] = []; let missing: string[] = []; let misleading: string[] = [];
+  for (let need of needs) {
+    let accepted: boolean = false;
+    for (let answer of answers) { if (answer.id === need && answer.accepted) {
+      if (answer.selected === "covered") { accepted = true; }
+      if (answer.selected === "misleading") { misleading[misleading.length] = need; }
+    } }
+    if (accepted) { covered[covered.length] = need; } else { missing[missing.length] = need; }
+  }
   let diagnostics: string = "";
   if (covered.length === 0) { diagnostics = "Zero validated behavioral coverage: "+s.encode(missing); }
   else if (missing.length > 0) { diagnostics = "Missing or unchecked original behavior: "+s.encode(missing); }
-  return {covered:covered.length,missing:missing,diagnostics:diagnostics};
+  if (misleading.length > 0) { diagnostics = diagnostics+"; Misleading behavior: "+s.encode(misleading)+". Remove or correct the invalid claims; a missing notice alone is not a correction."; }
+  return {covered:covered.length,missing:missing,misleading:misleading,diagnostics:diagnostics};
 }
 export async function coverage(input: Input, source: revisions.Source): Promise<string> {
   return (await judgeCoverage(input,source)).diagnostics;
@@ -613,8 +621,8 @@ export async function run(input: Input): Promise<Result> {
         // compared with the next syntax diagnostics, never with the ones that stopped applying.
         syntaxGoal = "";
         // Keep the best checked runnable draft without converting unchecked judgments to success.
-        // Whole-screen zero coverage still rejects; no operational failure reaches this fallback.
-        if (judged.covered > 0 && (best === null || judged.missing.length < bestMissing.length)) { best = value; bestMissing = judged.missing; bestMetadata = metadata; bestFresh = fresh; }
+        // An omission can be disclosed; a validated false claim must be corrected before retention.
+        if (judged.misleading.length === 0 && judged.covered > 0 && (best === null || judged.missing.length < bestMissing.length)) { best = value; bestMissing = judged.missing; bestMetadata = metadata; bestFresh = fresh; }
         let signature: string = s.encode(judged.missing);
         if (s.contains(seenMissing,signature)) { break; }
         seenMissing[seenMissing.length] = signature;
