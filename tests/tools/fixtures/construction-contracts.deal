@@ -561,9 +561,8 @@ function uncoveredPlan(): plans.Plan {
   return plans.decode("{\"title\":\"Additions\",\"inputs\":[{\"id\":\"amount\",\"label\":\"Amount\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":"+needs+",\"questions\":[]}",[],[],"Add what the request asks for","{\"facts\":[]}");
 }
 export function selectDecisions(): null {
-  // A binding decision exists only where the frozen contracts supply the operation name more than
-  // once. Its alternatives are the exact functions; its threshold is the ordinary-option row, because
-  // the decision table defines no binding row and the choice selects among issued alternatives.
+  // Ambiguous names and semantic intent require a binding decision over frozen functions.
+  // Its threshold is the ordinary-option row, because the decision table defines no binding row.
   let plan: plans.Plan = callPlan("write","button","");
   let ambiguous: bindings.Registry = bindings.create([callContract("demo/facts","write"),callContract("demo/other","write")]);
   let bindings1: selection.Question[] = decisions.bindingQuestions(plan,ambiguous);
@@ -573,13 +572,31 @@ export function selectDecisions(): null {
   let unique: bindings.Registry = bindings.create([callContract("demo/facts","write")]);
   insist(decisions.bindingQuestions(plan,unique).length === 0,"A unique frozen operation was asked for a binding decision");
   let absent: plans.Plan = callPlan("absent","button","");
-  insist(decisions.bindingQuestions(absent,unique).length === 0,"An operation no contract supplies issued a binding alternative");
-  let chosen: decisions.BindingOption | null = decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_other_write",true)]);
+  let semantic: selection.Question[] = decisions.bindingQuestions(absent,unique);
+  insist(semantic.length === 1 && optionIds(semantic[0]).join(",") === "demo_facts_write,unavailable","Intent requires a decision even with one eligible function");
+  let options: decisions.BindingOption[] = decisions.bindingOptions(absent.needs[0],unique);
+  insist(decisions.bindingChoice(absent.needs[0],options,[]) === null,"An unresolved intent implicitly selected a singleton");
+  insist(decisions.bindingChoice(absent.needs[0],options,[decided("binding_submit","unavailable",true)]) === null,"A refused intent was bound");
+  let resolved = decisions.bindingChoice(absent.needs[0],options,[decided("binding_submit","demo_facts_write",true)]);
+  insist(resolved !== null && (resolved as decisions.BindingOption).function === "write","An accepted intent did not resolve its issued function");
+  let named = callContract("demo/named","write");
+  named.functions[0].parameters = [{name:"value",type:wireNumber()}];
+  let mixed = bindings.create([named,callContract("demo/facts","write")]);
+  let noArguments = decisions.bindingOptions(absent.needs[0],mixed);
+  insist(noArguments.length === 1 && noArguments[0].module === "demo/facts","A semantic candidate requires an exact parameter-name set");
+  let argumentsByName: Record<string, unknown> = {other:"request"};
+  absent.needs[0].spec.arguments = argumentsByName;
+  insist(decisions.bindingOptions(absent.needs[0],mixed).length === 0,"Matching parameter count alone offered a binding");
+  argumentsByName = {value:"request"};
+  absent.needs[0].spec.arguments = argumentsByName;
+  let exactArguments = decisions.bindingOptions(absent.needs[0],mixed);
+  insist(exactArguments.length === 1 && exactArguments[0].module === "demo/named","An exact parameter-name set did not offer the frozen function");
+  let chosen: decisions.BindingOption | null = decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","demo_other_write",true)]);
   insist(chosen !== null && (chosen as decisions.BindingOption).module === "demo/other" && (chosen as decisions.BindingOption).function === "write","The accepted binding alternative was not resolved");
-  insist(decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_other_write",false)]) === null,"A below-threshold binding still bound an operation");
-  insist(decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","unavailable",true)]) === null,"An unavailable binding still bound an operation");
+  insist(decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","demo_other_write",false)]) === null,"A below-threshold binding still bound an operation");
+  insist(decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","unavailable",true)]) === null,"An unavailable binding still bound an operation");
   let unissued: string = "";
-  try { decisions.bindingChoice(plan,ambiguous,"submit",[decided("binding_submit","demo_absent_write",true)]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unissued = error.message; }
+  try { decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","demo_absent_write",true)]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unissued = error.message; }
   insist((unissued).includes("Ineligible issued binding alternative"),"An unissued binding alternative was admitted: "+unissued);
   // A scheduled operation carries the issued instant as its deadline, at the 0.4 deadline row. A button
   // operation has no deadline to confirm.
@@ -589,11 +606,12 @@ export function selectDecisions(): null {
   insist(deadlines[0].decision === "deadline" && deadlines[0].threshold === 0.4,"Deadline copies the 0.4 row: "+String(deadlines[0].threshold));
   insist(optionIds(deadlines[0]).join(",") === "preserve,unavailable","Issued deadline alternatives: "+optionIds(deadlines[0]).join(","));
   insist(decisions.deadlineQuestions(plan).length === 0,"A button operation was asked for a deadline");
-  insist(decisions.deadlineAccepted("submit",[decided("deadline_submit","preserve",true)]),"An accepted deadline was not applied");
-  insist(!decisions.deadlineAccepted("submit",[decided("deadline_submit","preserve",false)]),"A below-threshold deadline was accepted");
-  insist(!decisions.deadlineAccepted("submit",[decided("deadline_submit","unavailable",true)]),"A refused deadline was accepted");
-  insist(decisions.deadlineAccepted("other",[]),"A need with no deadline question was gated");
-  insist((decisions.deadlineReason("submit",[decided("deadline_submit","unavailable",true)])).includes("not the requested deadline"),"The refused deadline kept no located reason");
+  insist(decisions.deadlineAccepted(scheduled.needs[0],[decided("deadline_submit","preserve",true)]),"An accepted deadline was not applied");
+  insist(!decisions.deadlineAccepted(scheduled.needs[0],[decided("deadline_submit","preserve",false)]),"A below-threshold deadline was accepted");
+  insist(!decisions.deadlineAccepted(scheduled.needs[0],[decided("deadline_submit","unavailable",true)]),"A refused deadline was accepted");
+  insist(!decisions.deadlineAccepted(scheduled.needs[0],[]),"An unanswered deadline was accepted");
+  insist(decisions.deadlineAccepted(plan.needs[0],[]),"A need with no deadline question was gated");
+  insist((decisions.deadlineReason(scheduled.needs[0],[decided("deadline_submit","unavailable",true)])).includes("not the requested deadline"),"The refused deadline kept no located reason");
   // A figure that reads another figure is a multistep calculation, at the 0.5 multistep row; a single
   // step carries no such question and is not gated.
   let chain: plans.Plan = plans.decode("{\"title\":\"Chain\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"base\",\"type\":\"figure\",\"words\":\"Double\",\"reads\":[\"value\"],\"spec\":"+figureSpec("Double","value * 2","value",3,6)+"},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Double again\",\"reads\":[\"base\"],\"spec\":"+figureSpec("Total","base * 2","base",6,12)+"}],\"questions\":[]}",[],[],"Double twice","{\"facts\":[]}");

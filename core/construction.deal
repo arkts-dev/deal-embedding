@@ -376,24 +376,14 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
     // (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
     let fabricated: string = needReason(rejected,need.id);
     if (fabricated !== "") { reasons[reasons.length] = need.id+": "+fabricated; continue; }
-    let operation: string = s.text(need.spec.operation);
-    let matches: number = 0; let module: string = "";
-    for (let contract of registry.contracts) { for (let fn of contract.functions) { if (fn.name === operation) { matches = matches+1; module = contract.module; } } }
-    // The second Select batch decides an operation the frozen contracts supply more than once, so the
-    // Bind stage binds only the function that decision accepted. An operation no contract supplies has
-    // no issued alternative at all and keeps the same located reason (select-decisions "Binding").
-    let decided: decisions.BindingOption | null = null;
-    if (matches > 1) {
-      decided = decisions.bindingChoice(plan,registry,need.id,answers);
-      if (decided !== null) { matches = 1; module = (decided as decisions.BindingOption).module; }
-    }
-    // A time-triggered operation runs at an issued scheduled instant, whose deadline the second batch
-    // confirms before the operation is bound (select-decisions "Deadline").
-    if (matches === 1 && !decisions.deadlineAccepted(need.id,answers)) { reasons[reasons.length] = need.id+": "+decisions.deadlineReason(need.id,answers); continue; }
-    if (matches !== 1) { reasons[reasons.length] = need.id+": operation "+operation+" resolves to "+String(matches)+" frozen contract function(s)"; continue; }
+    let options: decisions.BindingOption[] = decisions.bindingOptions(need,registry);
+    let decided: decisions.BindingOption | null = decisions.bindingChoice(need,options,answers);
+    if (decided === null) { reasons[reasons.length] = need.id+": "+decisions.bindingReason(need,options); continue; }
+    let selected: decisions.BindingOption = decided as decisions.BindingOption;
+    if (!decisions.deadlineAccepted(need,answers)) { reasons[reasons.length] = need.id+": "+decisions.deadlineReason(need,answers); continue; }
     let args: Record<string, unknown> = {};
     if (Object.hasOwn(need.spec,"arguments")) { let raw: Record<string, unknown> = need.spec.arguments as Record<string, unknown>; for (let key of Object.keys(raw)) { args[key] = s.identifier(raw[key]); } }
-    result[need.id] = {module:module,function:operation,arguments:args};
+    result[need.id] = {module:selected.module,function:selected.function,arguments:args};
   }
   return {bindings:result,reasons:reasons};
 }

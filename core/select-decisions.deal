@@ -23,16 +23,26 @@ function sanitize(text: string): string {
   if (result.length > 60) { result = result.substring(0,60); }
   return result;
 }
-// Every frozen contract function that carries the operation name the plan declares, in contract then
-// declaration order. The set is the issued alternative set of the binding decision; a name no contract
-// supplies yields no alternative and keeps its located reason at the Bind stage.
-export function bindingOptions(plan: plans.Plan, registry: bindings.Registry, need: string): BindingOption[] {
-  let operation: string = "";
-  for (let entry of plan.needs) { if (entry.id === need && entry.type === "action") { operation = s.text(entry.spec.operation); } }
+// Exact names remain available. When operation describes intent rather than naming a function,
+// offer only functions with the declared parameter names; no option is inferred to be a match.
+// Bind still validates each resolved source and the runtime still checks authority independently.
+export function bindingOptions(need: plans.Need, registry: bindings.Registry): BindingOption[] {
+  let operation: string = s.text(need.spec.operation);
+  let exact: boolean = false;
+  for (let contract of registry.contracts) { for (let fn of contract.functions) { if (fn.name === operation) { exact = true; } } }
+  let argumentsByName: Record<string, unknown> = {};
+  if (Object.hasOwn(need.spec,"arguments")) { argumentsByName = need.spec.arguments as Record<string, unknown>; }
+  let argumentCount: number = Object.keys(argumentsByName).length;
   let ids: string[] = []; ids[ids.length] = "unavailable";
   let result: BindingOption[] = [];
   for (let contract of registry.contracts) { for (let fn of contract.functions) {
-    if (fn.name !== operation) { continue; }
+    if (exact) { if (fn.name !== operation) { continue; } }
+    else {
+      if (fn.parameters.length !== argumentCount) { continue; }
+      let eligible: boolean = true;
+      for (let parameter of fn.parameters) { if (!Object.hasOwn(argumentsByName,parameter.name)) { eligible = false; } }
+      if (!eligible) { continue; }
+    }
     let base: string = sanitize(contract.module)+"_"+sanitize(fn.name);
     let id: string = base; let index: number = 2;
     while (s.contains(ids,id)) { id = base+"_"+String(index); index = index+1; }
@@ -41,31 +51,37 @@ export function bindingOptions(plan: plans.Plan, registry: bindings.Registry, ne
   } }
   return result;
 }
-// A binding question is issued only for an operation name the frozen contracts supply more than once: a
-// unique resolution is settled by the disclosed facts, and it is decided before any operation is bound.
+function exactBinding(need: plans.Need, options: BindingOption[]): boolean {
+  return options.length === 1 && options[0].function === s.text(need.spec.operation);
+}
 export function bindingQuestions(plan: plans.Plan, registry: bindings.Registry): selections.Question[] {
   let result: selections.Question[] = [];
   for (let need of plan.needs) { if (need.type !== "action") { continue; }
-    let options: BindingOption[] = bindingOptions(plan,registry,need.id);
-    if (options.length < 2) { continue; }
+    let options: BindingOption[] = bindingOptions(need,registry);
+    if (options.length === 0 || exactBinding(need,options)) { continue; }
     let issued: selections.Option[] = [];
-    for (let option of options) { issued[issued.length] = {id:option.id,criteria:"Bind the requested operation to the frozen capability function "+option.function+" of module "+option.module+" with its declared parameters, result and authority."}; }
+    for (let option of options) {
+      let fn = bindings.contractFunction(registry,option.module,option.function);
+      issued[issued.length] = {id:option.id,criteria:option.module+" / "+option.function+": "+fn.description};
+    }
     issued[issued.length] = {id:"unavailable",criteria:"No issued frozen function implements the requested operation; the need stays open with its located reason."};
-    result[result.length] = selections.question("binding_"+need.id,need.id,"binding","The requested operation "+s.text(need.spec.operation)+" is supplied by more than one frozen contract function. Choose the exact disclosed function whose declared parameters, result and requested authority implement this operation; never infer a provider from a label, a title or a quote, and never bind an operation without this decision.",issued);
+    result[result.length] = selections.question("binding_"+need.id,need.id,"binding","Which exact disclosed function implements this requested operation: "+s.text(need.spec.operation)+"? Need: "+need.words+". Match the original request, frozen parameter types, result and authority; similar names and compatible parameter names alone are not evidence. Choose unavailable for local-only behavior or when more than one call would be needed to implement this need.",issued);
   }
   return result;
 }
-// The Bind stage consumes the decided binding. An unanswered, below-threshold or unavailable answer
-// authorizes no call, and an unissued alternative rejects instead of binding a function the batch never
-// offered. A need whose operation the contracts supply once needs no decision and resolves to null here.
-export function bindingChoice(plan: plans.Plan, registry: bindings.Registry, need: string, answers: selections.Answer[]): BindingOption | null {
-  for (let answer of answers) { if (answer.id === "binding_"+need) {
-    if (!answer.accepted) { return null; }
-    if (answer.selected === "unavailable") { return null; }
-    for (let option of bindingOptions(plan,registry,need)) { if (option.id === answer.selected) { return option; } }
+// The same resolution is consumed by ordinary and whole writing. A semantic match, even a singleton,
+// always needs an accepted selector decision; it is never permission to invoke the provider.
+export function bindingChoice(need: plans.Need, options: BindingOption[], answers: selections.Answer[]): BindingOption | null {
+  if (exactBinding(need,options)) { return options[0]; }
+  for (let answer of answers) { if (answer.id === "binding_"+need.id) {
+    if (!answer.accepted || answer.selected === "unavailable") { return null; }
+    for (let option of options) { if (option.id === answer.selected) { return option; } }
     s.reject("Ineligible issued binding alternative: "+answer.selected);
   } }
   return null;
+}
+export function bindingReason(need: plans.Need, options: BindingOption[]): string {
+  return "operation "+s.text(need.spec.operation)+" resolves to "+String(options.length)+" frozen contract function(s) without an accepted binding";
 }
 
 // ---- Deadline: the scheduled instant a time-triggered operation runs at ------------------------
@@ -89,16 +105,18 @@ export function deadlineQuestions(plan: plans.Plan): selections.Question[] {
 }
 // The Bind stage consumes the decided deadline: an operation whose deadline the batch did not preserve
 // is not bound, and the need keeps its located reason.
-export function deadlineAccepted(need: string, answers: selections.Answer[]): boolean {
-  for (let answer of answers) { if (answer.id === "deadline_"+need) { return answer.accepted && answer.selected === "preserve"; } }
-  return true;
+export function deadlineAccepted(need: plans.Need, answers: selections.Answer[]): boolean {
+  if (!scheduled(need)) { return true; }
+  for (let answer of answers) { if (answer.id === "deadline_"+need.id) { return answer.accepted && answer.selected === "preserve"; } }
+  return false;
 }
-export function deadlineReason(need: string, answers: selections.Answer[]): string {
-  for (let answer of answers) { if (answer.id === "deadline_"+need) {
+export function deadlineReason(need: plans.Need, answers: selections.Answer[]): string {
+  if (!scheduled(need)) { return ""; }
+  for (let answer of answers) { if (answer.id === "deadline_"+need.id) {
     if (answer.selected === "unavailable") { return "The issued scheduled instant is not the requested deadline; no operation is bound"; }
     return "Deadline decision below its 0.4 threshold; no operation is bound";
   } }
-  return "";
+  return "Deadline decision unanswered; no operation is bound";
 }
 
 // ---- Multistep: a figure whose value is computed from another figure ---------------------------

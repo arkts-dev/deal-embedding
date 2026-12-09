@@ -115,7 +115,7 @@ function syntaxCheck(mode,checks,deal,dealui){
 const bundleDigest=vocabularyDigest(assets);
 // An operation name two frozen contracts supply: the second Select batch decides the exact function at
 // the ordinary-option row, and the Bind stage binds only the accepted one.
-const bindingDecisionPlan={title:'Ambiguous operation',inputs:[{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99}],constants:[],requirements:[{id:'preserve',text:'Record the edited value on request',sources:['request'],needs:['edit','accepted','refused']}],needs:[{id:'edit',type:'other',words:'Expose the edited value',reads:['value'],spec:{}},{id:'accepted',type:'action',words:'Record the edited value',reads:['value'],spec:{on:'button',operation:'read'}},{id:'refused',type:'action',words:'Record the edited value a second time',reads:['value'],spec:{on:'button',operation:'read'}}],questions:[]};
+const bindingDecisionPlan={title:'Ambiguous operation',inputs:[{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99}],constants:[],requirements:[{id:'preserve',text:'Record the edited value on request',sources:['request'],needs:['edit','accepted','refused']}],needs:[{id:'edit',type:'other',words:'Expose the edited value',reads:['value'],spec:{}},{id:'accepted',type:'action',words:'Record the edited value',reads:['value'],spec:{on:'button',operation:'Read the current value from the disclosed provider'}},{id:'refused',type:'action',words:'Record the edited value a second time',reads:['value'],spec:{on:'button',operation:'read'}}],questions:[]};
 // Two scheduled operations over an issued time source: the deadline question confirms the exact
 // instant, and the parts input alternative places the clock source the triggers are raised from.
 const deadlinePlan={title:'Scheduled record',inputs:[{id:'when',label:'When',kind:'time',measure:'minutes',value:600},{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99}],constants:[],requirements:[{id:'preserve',text:'Record the edited value at the issued time',sources:['request'],needs:['edit','accepted','refused']}],needs:[{id:'edit',type:'other',words:'Expose the edited value',reads:['value'],spec:{}},{id:'accepted',type:'action',words:'Record the value at the issued time',reads:['value'],spec:{on:'time',at:'when',operation:'read'}},{id:'refused',type:'action',words:'Record the value again at the issued time',reads:['value'],spec:{on:'time',at:'when',operation:'read'}}],questions:[]};
@@ -717,10 +717,10 @@ async function run(mode){
    const second=asks.filter(r=>r.stage==='selection-second');assert.equal(second.length,1,'one second batch: '+JSON.stringify(asks.map(r=>r.stage)));
    const issued=JSON.parse(second[0].questions);
    if(mode==='decisions-binding'){
-    // An operation name two frozen contracts supply is decided in the one second batch at the
-    // ordinary-option row, and the Bind stage binds only the accepted function.
+    // Decide the prose intent and the ambiguous exact name in the same batch. Bind must
+    // emit the accepted frozen function, not the Plan's description.
     const question=issued.filter(q=>q.id==='binding_accepted');
-    assert.equal(question.length,1,'the ambiguous operation issued no binding question: '+JSON.stringify(issued.map(q=>q.id)));
+    assert.equal(question.length,1,'the prose operation issued no binding question: '+JSON.stringify(issued.map(q=>q.id)));
     assert.equal(question[0].decision,'binding');assert.equal(question[0].threshold,0.25);
     assert.deepEqual(question[0].options.map(o=>o.id),['host_probe_read','host_alternate_read','unavailable'],'the issued binding alternatives: '+JSON.stringify(question[0].options.map(o=>o.id)));
     assert(issued.some(q=>q.id==='binding_refused'),'both ambiguous operations are decided in one batch');
@@ -2046,7 +2046,8 @@ async function run(mode){
       if(mode==='edit-recovery'&&r.ask===2){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
       if(mode==='edit-recovery'&&r.ask===3){value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'deal',search:'not present in source',replace:'x'}]}),finish:'stop',refusal:''};break;}
       assert(r.diagnostics.includes('FIXTURE_CHECK: retain exact pair and revise label'),mode+' ask '+r.ask+': '+r.diagnostics);assert.equal(revision.digest,crypto.createHash('sha256').update(JSON.stringify(revision.source)).digest('hex'));editSeen=true;
-      value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'Retained authored text 😀',replace:'Corrected authored text 😀'}]}),finish:'stop',refusal:''};
+      // Match the exact issued text prefix; the printer may encode the supplementary character.
+      value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'Retained authored text',replace:'Corrected authored text'}]}),finish:'stop',refusal:''};
      }else if(mode.startsWith('structural-')&&r.stage==='coverage'){
       // The coverage judge is the validated gap: the accepted `missing` verdict on the section that
       // implements the need is what authorizes a structural repair.

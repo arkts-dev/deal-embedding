@@ -711,14 +711,16 @@ function requestQuote(input: Input, need: string): string {
   for (let entry of (plan as plans.Plan).needs) { if (entry.id === need) { return entry.quote; } }
   return "";
 }
-// The plan's action needs resolved against the frozen contracts. The exact function behind an operation
-// is resolved here and nowhere else, so an unknown, ambiguous or unservable operation issues no binding
-// and keeps its need open with the located reason instead of inventing a callable (docs/spec-v0.8.md:261).
+// Whole writing consumes the same frozen binding decisions as ordinary construction.
+// An unresolved operation keeps its need open with a located reason instead of inventing a callable.
 function operationPlan(input: Input): OperationPlan {
   let operations: PlanOperation[] = []; let unbound: string[] = [];
   const plan = input.plan;
   if (plan === null) { return {operations:operations,unbound:unbound}; }
   let contracts: embedding.CapabilityContract[] = contractsOf(input);
+  let registry: bindings.Registry = bindings.create(contracts);
+  let answers: selection.Answer[] = [];
+  if (Object.hasOwn(input,"fallback")) { answers = (input.fallback as Fallback).second.answers; }
   for (let need of (plan as plans.Plan).needs) {
     if (need.type === "live" && Object.hasOwn(input,"fallback")) {
       let prior: Fallback = input.fallback as Fallback;
@@ -733,19 +735,10 @@ function operationPlan(input: Input): OperationPlan {
       continue;
     }
     if (need.type !== "action") { continue; }
-    let operation: string = s.text(need.spec.operation);
-    let module: string = ""; let matches: number = 0;
-    for (let contract of contracts) { for (let fn of contract.functions) { if (fn.name === operation) { matches = matches+1; module = contract.module; } } }
-    if (Object.hasOwn(input,"fallback")) {
-      let prior: Fallback = input.fallback as Fallback;
-      if (matches > 1) {
-        let choice: decisions.BindingOption | null = decisions.bindingChoice(plan as plans.Plan,bindings.create(contracts),need.id,prior.second.answers);
-        if (choice !== null) { matches = 1; module = (choice as decisions.BindingOption).module; }
-      }
-      if (s.text(need.spec.on) === "time" && !prior.second.usable) { unbound[unbound.length] = need.id+": deadline decision unanswered"; continue; }
-      if (!decisions.deadlineAccepted(need.id,prior.second.answers)) { unbound[unbound.length] = need.id+": "+decisions.deadlineReason(need.id,prior.second.answers); continue; }
-    }
-    if (matches !== 1) { unbound[unbound.length] = need.id+": operation "+operation+" resolves to "+String(matches)+" frozen contract function(s)"; continue; }
+    let options: decisions.BindingOption[] = decisions.bindingOptions(need,registry);
+    let choice: decisions.BindingOption | null = decisions.bindingChoice(need,options,answers);
+    if (choice === null) { unbound[unbound.length] = need.id+": "+decisions.bindingReason(need,options); continue; }
+    if (!decisions.deadlineAccepted(need,answers)) { unbound[unbound.length] = need.id+": "+decisions.deadlineReason(need,answers); continue; }
     let parameters: PlanArgument[] = []; let unusable: string = "";
     if (Object.hasOwn(need.spec,"arguments")) {
       let declared: Record<string, unknown> = need.spec.arguments as Record<string, unknown>;
@@ -756,7 +749,8 @@ function operationPlan(input: Input): OperationPlan {
       }
     }
     if (unusable !== "") { unbound[unbound.length] = need.id+": argument source "+unusable+" names no value this plan issues"; continue; }
-    operations[operations.length] = {need:need.id,module:module,function:operation,arguments:parameters};
+    let selected: decisions.BindingOption = choice as decisions.BindingOption;
+    operations[operations.length] = {need:need.id,module:selected.module,function:selected.function,arguments:parameters};
   }
   return {operations:operations,unbound:unbound};
 }

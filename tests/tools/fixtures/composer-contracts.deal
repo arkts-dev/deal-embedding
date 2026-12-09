@@ -1266,7 +1266,7 @@ export async function assemblyRejects(): Promise<null> {
   // A reducer whose write summary the tooling cannot complete is refused rather than trusted as a
   // slot write set.
   let unverifiedWrite: screens.Instance[] = [owner("a",3)];
-  unverifiedWrite[0].fragment.helpers = unverifiedWrite[0].fragment.helpers+" export function unbounded(): number { return unbounded(); } export function unverifiedWrite(state: AppState, action: Change): AppState { return {value: action.value + unbounded()}; }";
+  unverifiedWrite[0].fragment.helpers = unverifiedWrite[0].fragment.helpers+" export function unbounded(values: number[]): number { values[0] = values[0] + 1; return unbounded(values); } export function unverifiedWrite(state: AppState, action: Change): AppState { let values: number[] = [0]; return {value: action.value + unbounded(values)}; }";
   unverifiedWrite[0].fragment.updates[0] = {action:"Change",function:"unverifiedWrite"};
   refused = false; let unverifiedReason: string = "";
   try { await composer.assembleWith(assembly(unverifiedWrite,[],[],"screen"),assemblyComputations(),bindings.create([]),null); } catch (error) { refused = true; unverifiedReason = (error as Error).message; }
@@ -1629,6 +1629,7 @@ export async function bindingReasons(): Promise<null> {
   // accepted answer no operation is bound, and the need keeps the located deadline reason.
   let scheduledPlan: plans.Plan = plans.decode("{\"title\":\"Schedule\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"submit\",\"type\":\"action\",\"words\":\"Submit at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"write\",\"arguments\":{\"value\":\"at\"}}}],\"questions\":[]}",[],[],"Submit at 10:00","{\"facts\":[]}");
   let deadlineRegistry: bindings.Registry = bindings.create([contract()]);
+  insist(Object.keys(construction.planBindings(scheduledPlan,deadlineRegistry,[],[]).bindings).length === 0,"An unanswered deadline bound a scheduled operation");
   let keptDeadline: selections.Answer[] = [{id:"deadline_submit",selected:"preserve",probability:1,accepted:true,probabilities:[]}];
   insist(Object.hasOwn(construction.planBindings(scheduledPlan,deadlineRegistry,keptDeadline,[]).bindings,"submit"),"An accepted deadline withheld the scheduled operation");
   let refusedDeadline: selections.Answer[] = [{id:"deadline_submit",selected:"unavailable",probability:1,accepted:true,probabilities:[]}];
@@ -1688,7 +1689,8 @@ export async function bindingReasons(): Promise<null> {
   let timePlan: plans.Plan = plans.decode("{\"title\":\"Clock\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"content\",\"words\":\"Show notes\",\"reads\":[],\"spec\":{}},{\"id\":\"later\",\"type\":\"action\",\"words\":\"Reload at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}],\"questions\":[]}",[],[],"Show notes","{\"facts\":[]}");
   let timeRegistry: bindings.Registry = bindings.create([rowContract]);
   let timeBuilt: parts.Built = parts.buildWithProviders(timePlan,parts.defineWithProviders(timePlan,[]),[],timeRegistry,null,clockConfig());
-  let timeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(timePlan,"screen"),bindings:{},actions:{},connections:[]},timePlan,timeBuilt,timeRegistry,"Show notes","{\"facts\":[]}",[],[]);
+  let laterDeadline: selections.Answer[] = [{id:"deadline_later",selected:"preserve",probability:1,accepted:true,probabilities:[]}];
+  let timeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(timePlan,"screen"),bindings:{},actions:{},connections:[]},timePlan,timeBuilt,timeRegistry,"Show notes","{\"facts\":[]}",laterDeadline,[]);
   insist(timeRegistry.bindings.length === 0,"a time trigger over an unplaced parts source issued an operation");
   insist(timeBound.unbound.length === 1 && (timeBound.unbound[0]).includes("later") && (timeBound.unbound[0]).includes("no parts implementation is placed"),"a time trigger over an unplaced parts source recorded no located reason: "+s.encode(timeBound.unbound));
   // Placement evidence comes from issued bindings only: a binding the frozen contract rejects cannot
@@ -1696,7 +1698,7 @@ export async function bindingReasons(): Promise<null> {
   let forgePlan: plans.Plan = plans.decode("{\"title\":\"Forged\",\"inputs\":[{\"id\":\"at\",\"label\":\"At\",\"kind\":\"time\",\"measure\":\"minutes\",\"value\":600}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":5}],\"requirements\":[],\"needs\":[{\"id\":\"log\",\"type\":\"content\",\"words\":\"Show notes\",\"reads\":[],\"spec\":{}},{\"id\":\"save\",\"type\":\"action\",\"words\":\"Save the request\",\"reads\":[\"request\"],\"spec\":{\"on\":\"button\",\"operation\":\"write\",\"arguments\":{\"label\":\"request\"}}},{\"id\":\"later\",\"type\":\"action\",\"words\":\"Reload at the issued time\",\"reads\":[],\"spec\":{\"on\":\"time\",\"at\":\"at\",\"operation\":\"refresh\"}}],\"questions\":[]}",[],[],"Show notes","{\"facts\":[]}");
   let forgeRegistry: bindings.Registry = bindings.create([contract(),rowContract]);
   let forgeBuilt: parts.Built = parts.buildWithProviders(forgePlan,parts.defineWithProviders(forgePlan,[]),[],forgeRegistry,null,clockConfig());
-  let forgeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(forgePlan,"screen"),bindings:{},actions:{},connections:[]},forgePlan,forgeBuilt,forgeRegistry,"Show notes","{\"facts\":[]}",[],[]);
+  let forgeBound: construction.Bound = await construction.issueBindings({screen:screens.reserve(forgePlan,"screen"),bindings:{},actions:{},connections:[]},forgePlan,forgeBuilt,forgeRegistry,"Show notes","{\"facts\":[]}",laterDeadline,[]);
   insist(forgeRegistry.bindings.length === 0,"a rejected binding vouched for the placement of a time trigger: "+s.encode(forgeBound.unbound));
   let forgeTime: boolean = false; let forgeContract: boolean = false;
   for (let reason of forgeBound.unbound) { if ((reason).includes("later") && (reason).includes("no parts implementation is placed")) { forgeTime = true; } if ((reason).includes("save")) { forgeContract = true; } }
@@ -1846,7 +1848,8 @@ export async function triggerOperations(): Promise<string> {
   insist(doneSlotEvent === "countdown_end" && doneSlotSource === "focus","the decided clock end issued no checked event slot");
   insist(tapSlotEvent === "row_tap" && tapSlotSource === "spend","the decided row tap issued no checked event slot");
   insist(issuedSlots === 2,"the decided triggers issued no slots: "+String(issuedSlots));
-  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Record the value of 2","{\"facts\":[]}",[],[]);
+  settledAnswers[settledAnswers.length] = {id:"deadline_later",selected:"preserve",probability:1,accepted:true,probabilities:[]};
+  let bound: construction.Bound = await construction.issueBindings(composition,plan,built,registry,"Record the value of 2","{\"facts\":[]}",settledAnswers,[]);
   insist(bound.unbound.length === 0 && bound.placed,"the trigger plan issued no operation or placed no implementation: "+s.encode(bound.unbound));
   // A part publication whose identity equals a need id is not a plan operation, so its slot names no
   // action identity and claims no provider work.
