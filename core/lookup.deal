@@ -4,6 +4,7 @@ import * as data from "embedding/policy-data";
 import * as identity from "embedding/construction-identity";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
+import * as catalogue from "./catalogue";
 
 // Missing-need lookup (docs/spec-v0.8.md:495; generation-recovery-and-source-editing "Missing-need
 // lookup and refusal cache"). Missing needs are looked up concurrently by meaning in one batch call; a
@@ -72,7 +73,7 @@ export function content(raw: string): Record<string, unknown> { return object(ra
 // per-lookup bound and only the first contract in catalogue order fills the need. A reply that cannot
 // be used is never cached: an unissued kind, an over-bound content or a truncated reply is asked again
 // on reentry, while a found, an unavailable and a refusal scoped to this one need are remembered.
-export function decode(need: string, raw: string, issued: string[]): Outcome {
+export async function decode(need: string, raw: string, issued: string[]): Promise<Outcome> {
   try {
     let value: Record<string, unknown> = content(raw);
     s.closed(value,["need","status"],["contracts","refusal","needs","reason"]);
@@ -80,9 +81,11 @@ export function decode(need: string, raw: string, issued: string[]): Outcome {
     if (named !== need) { s.reject("Lookup result names another need: "+named); }
     let status: string = s.oneOf(value.status,["found","unavailable","refused"]);
     if (status === "refused") {
+      s.closed(value,["need","status","refusal"],["needs","reason"]);
+      if (Object.hasOwn(value,"reason")) { s.nonblank(value.reason); }
       let refusal: string = s.nonblank(value.refusal);
       let scope: string[] = [];
-      if (Object.hasOwn(value,"needs")) { for (let id of decoded.strings(value.needs)) { scope[scope.length] = s.identifier(id); } }
+      if (Object.hasOwn(value,"needs")) { for (let id of decoded.strings(value.needs)) { s.unique(scope,s.identifier(id)); } }
       // A named refusal affects the needs it names: a refusal that names only other needs says nothing
       // about this one, so it is an unusable reply that is asked again on reentry instead of becoming
       // this need's own refusal.
@@ -90,7 +93,14 @@ export function decode(need: string, raw: string, issued: string[]): Outcome {
       let scoped: boolean = scope.length === 1 && scope[0] === need;
       return {need:need,status:"refused",kind:"",content:"",reason:"Lookup refused: "+refusal+(scoped ? "" : " (unscoped refusal splits the writers)"),scoped:scoped,cacheable:scoped};
     }
-    if (status === "unavailable") { return {need:need,status:"unavailable",kind:"",content:"",reason:"no catalogue contract matches",scoped:false,cacheable:true}; }
+    if (status === "unavailable") {
+      s.closed(value,["need","status"],["reason"]);
+      let reason: string = "no catalogue contract matches";
+      if (Object.hasOwn(value,"reason")) { reason = s.nonblank(value.reason); }
+      return {need:need,status:"unavailable",kind:"",content:"",reason:reason,scoped:false,cacheable:true};
+    }
+    s.closed(value,["need","status","contracts"],["reason"]);
+    if (Object.hasOwn(value,"reason")) { s.nonblank(value.reason); }
     let contracts: Record<string, unknown>[] = s.records(value,"contracts");
     if (contracts.length === 0) { s.reject("Found lookup carries no complete contract"); }
     let seen: string[] = []; let total: number = 0; let chosen: string = ""; let contractContent: string = "";
@@ -102,9 +112,9 @@ export function decode(need: string, raw: string, issued: string[]): Outcome {
       // A complete contract is one JSON object the catalogue decoder can read. Text that is not one is
       // an unusable reply rather than a found contract, so it is never cached and a reentry asks again
       // instead of serving a parameter set the fill can never decode.
-      object(text,"Lookup contract content");
       total = total+text.length;
       if (total > 8000) { s.reject("Lookup content exceeds the 8000-character bound"); }
+      await catalogue.decode(catalogue.definitionOf(kind),object(text,"Lookup contract content"));
       // Every complete contract counts against the lookup content bound; only the first in catalogue
       // order is the one this need can be filled from.
       if (chosen === "" || indexOf(kind,issued) < indexOf(chosen,issued)) { chosen = kind; contractContent = text; }
@@ -154,7 +164,7 @@ export async function resolve(session: Session, needs: plans.Need[], issued: Iss
       } else if (finish === "length") {
         outcome = {need:need.id,status:"unavailable",kind:"",content:"",reason:"Unusable lookup result: the reply was truncated",scoped:false,cacheable:false};
       } else {
-        outcome = decode(need.id,value,kindsOf(issued,need.id));
+        outcome = await decode(need.id,value,kindsOf(issued,need.id));
       }
       if (outcome.cacheable) { remember(session,{need:need.id,digest:issued.digest,status:outcome.status,kind:outcome.kind,content:outcome.content,reason:outcome.reason}); }
       found[found.length] = outcome;

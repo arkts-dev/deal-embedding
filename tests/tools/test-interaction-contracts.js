@@ -25,7 +25,7 @@ const lookupBatches=[],catalogueBodyAsks=[];
 // non-object or unparsable reply is data the compiled policy must tolerate, never an operational
 // failure of the harness; a provider refusal answers the one need it was asked for.
 // A complete contract is one JSON object whose characters count against the lookup bound.
-const contract=(kind,characters)=>({kind,content:JSON.stringify({values:'c'.repeat(characters-13)})});
+const contract=(kind,characters)=>({kind,content:JSON.stringify(kind==='checklist'?{items:[]}:{message:'Shown'}).padEnd(characters,' ')});
 function lookupReply(need){
  const row=(content,finish,refusal)=>({need,content,finish,refusal});
  if(need==='malformed')return row('{not one json object','stop','');
@@ -43,6 +43,9 @@ function lookupReply(need){
   :need==='foreign'?{need,status:'refused',refusal:'No reusable section',needs:['somebody']}
   // A found reply whose contract text is not one complete contract.
   :need==='incomplete'?{need,status:'found',contracts:[{kind:'spotlight',content:'Highlighted message'}]}
+  :need==='invalidcontract'?{need,status:'found',contracts:[{kind:'spotlight',content:'{"nonsense":true}'},{kind:'checklist',content:'{"items":[]}'}]}
+  :need==='badstatus'?{need,status:'unavailable',refusal:17,contracts:false}
+  :need==='nomatch'?{need,status:'unavailable',reason:'No catalogue kind computes this result'}
   // The bound is the sum of the returned contracts: each fits, the lookup does not.
   :need==='split'?{need,status:'found',contracts:[contract('spotlight',5000),contract('checklist',5000)]}
   :need==='large'?{need,status:'found',contracts:[contract('spotlight',8000)]}
@@ -136,7 +139,7 @@ function lookupReply(need){
    if(transport)await transport.close();
    // Concurrent, cached and re-asked lookups: one batch per uncached set. Nineteen dispatched batches
    // before the last live batched lookup test and its re-ask, one of them the first three-need batch.
-   assert.equal(lookupBatches.length,20,'lookup batches dispatched: '+lookupBatches.length);
+   assert.equal(lookupBatches.length,22,'lookup batches dispatched: '+lookupBatches.length);
    assert.deepEqual(lookupBatches[0].needs.map(need=>need.id),['alpha','beta','gamma'],'the first lookup batch');
    assert.equal(lookupBatches.filter(batch=>batch.needs.some(need=>need.id==='delta')).length,1,'a scoped refusal was re-asked');
    assert.equal(lookupBatches.filter(batch=>batch.needs.some(need=>need.id==='epsilon')).length,2,'a bare refusal was not re-asked');

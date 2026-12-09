@@ -278,6 +278,14 @@ export async function lookupContracts(): Promise<null> {
   insist(malformed[3].status === "unavailable" && (malformed[3].reason).includes("truncated"),"Truncated reply: "+s.encode(malformed[3]));
   let unmemoized: lookup.Outcome[] = await lookup.resolve(broken,brokenNeeds,reference(targets(brokenNeeds,issued),"digest-8"));
   insist(broken.used === 8 && unmemoized.length === 4,"An unusable reply was cached: used="+String(broken.used));
+  // Status-specific fields and every returned kind contract must be valid before caching.
+  let validation: lookup.Session = lookup.session();
+  let validationNeeds: plans.Need[] = [lookupNeed("invalidcontract"),lookupNeed("badstatus"),lookupNeed("nomatch")];
+  let validated: lookup.Outcome[] = await lookup.resolve(validation,validationNeeds,reference(targets(validationNeeds,issued),"digest-validation"));
+  insist(!validated[0].cacheable && !validated[1].cacheable,"Invalid contract or status cached");
+  insist(validated[2].cacheable && validated[2].reason === "No catalogue kind computes this result","No-match reason lost");
+  let repeatedValidation: lookup.Outcome[] = await lookup.resolve(validation,validationNeeds,reference(targets(validationNeeds,issued),"digest-validation"));
+  insist(validation.used === 5 && repeatedValidation[2].reason === validated[2].reason,"Cache retained invalid reply or lost reason");
   // A provider refusal answers the one need it was asked for, so it is that need's refusal and is kept.
   let provider: lookup.Session = lookup.session();
   let providerNeed: plans.Need = lookupNeed("provider");

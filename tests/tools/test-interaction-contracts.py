@@ -20,8 +20,9 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'disclosure', 'plan', 'screen', 'inference', 'chat', 'lookup', 'hole-body', 'catalogue-bodies']:
-    shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
+for path in (EMBEDDING / 'core').glob('*.deal'):
+    if path.name != 'generation.deal':
+        shutil.copyfile(path, source / path.name)
 shutil.copyfile(ROOT / 'tests/tools/fixtures/interaction-contracts.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)
 shutil.copytree(DEAL_UI / 'ui', STAGE / 'ui')
