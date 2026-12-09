@@ -1287,5 +1287,10 @@ export async function selectionFallback(): Promise<null> {
   let reopened: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,answered,ownership,[]);
   insist(reopened.usable,"The second batch of an answered first batch was reported unusable");
   insist(reopened.answers.length === 1 && reopened.answers[0].id === "rows","A settled ownership decision was re-asked: "+s.encode(reopened.answers));
+  let written: selection.Question = selection.question("written_formula_rows","rows","written-formula","The compatible alternatives exceed 255. Write the formula or leave open.",[{id:"written",criteria:"Correct formula"},{id:"unavailable",criteria:"No formula"}]);
+  let authored: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,answered,ownership,[written]);
+  insist(authored.usable && authored.answers.length === 2 && s.text(authored.answers[1].text) === "a-b","An authored formula did not survive the complete batch");
+  let malformed: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,answered,ownership,[written]);
+  insist(!malformed.usable && malformed.answers.length === 0,"A written batch without its formula settled decisions");
   return null;
 }

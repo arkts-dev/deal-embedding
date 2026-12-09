@@ -18,11 +18,21 @@ export async function batch(stage: string, context: Context, plan: plans.Plan, q
   let cap: number = 1; if (emptyRetry) { cap = 2; }
   let operation: inference.Operation = inference.operation(await identity.issue(),cap);
   let previous: string = "";
+  let authored: boolean = false;
+  for (let question of questions) { if (question.decision === "written-formula") { authored = true; } }
+  let instructions: string = prompt(context,plan);
   while (operation.used < operation.cap) {
     // Native failures escape. Only an empty selection response permits the single retry.
     let completion: string = ""; let refusal: string = "";
-    let result = await inference.choose(operation,stage,prompt(context,plan),previous,"",2000,s.encode(questions));
-    completion = result.content; refusal = result.refusal;
+    // A batch requiring authored source uses the request's configured writer from the outset.
+    // Keep the entire batch atomic; do not retry on a different backend or synthesize missing text.
+    if (authored) {
+      let result = await inference.ask(operation,stage,instructions+"\nISSUED QUESTIONS\n"+s.encode(questions),previous,"",2000,false);
+      completion = result.content; refusal = result.refusal;
+    } else {
+      let result = await inference.choose(operation,stage,instructions,previous,"",2000,s.encode(questions));
+      completion = result.content; refusal = result.refusal;
+    }
     if (completion.trim() === "" && refusal === "") { previous = completion; }
     else {
       if (refusal !== "") { return []; }

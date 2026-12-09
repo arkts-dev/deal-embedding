@@ -41,7 +41,9 @@ const selectScript=[
  {stage:'selection-first',ids:['ownership_rows'],empty:true},
  {stage:'selection-second',ids:['ownership_rows'],picks:{ownership_rows:'authored'}},
  {stage:'selection-first',ids:['rows','ownership_rows'],picks:{rows:'unavailable',ownership_rows:'authored'}},
- {stage:'selection-second',ids:['rows'],picks:{rows:'unavailable'}}
+ {stage:'selection-second',ids:['rows'],picks:{rows:'unavailable'}},
+ {stage:'selection-second',ids:['rows','written_formula_rows'],authored:true,picks:{rows:'unavailable',written_formula_rows:'written'},text:'a-b'},
+ {stage:'selection-second',ids:['rows','written_formula_rows'],authored:true,picks:{rows:'unavailable',written_formula_rows:'written'}}
 ];
 // One reply per dispatched alignment batch, in the order the fixture runs its scenarios. The driver
 // serves the mechanism only: it never decides a round, a threshold or a kind.
@@ -142,10 +144,12 @@ const classificationScript=[
      // is where an unusable first batch's unanswered decisions must reappear.
      const script=selectScript[selectionAsks++];assert(script,'unscripted selection batch');
      assert.equal(ask.stage,script.stage);assert.equal(ask.maxTokens,2000);assert.equal(ask.thinking,false);
-     const issued=JSON.parse(ask.questions);
+     const issued=script.authored?JSON.parse(ask.input.split('\nISSUED QUESTIONS\n')[1]):JSON.parse(ask.questions);
+     if(script.authored)assert.equal(ask.questions,'','Authored formula was sent to choice-only transport');
+     else assert(!ask.input.includes('\nISSUED QUESTIONS\n'));
      assert.deepEqual(issued.map(question=>question.id),script.ids,'the '+script.stage+' batch issued '+JSON.stringify(issued.map(question=>question.id)));
      if(script.empty)reply.value={content:'',finish:'stop',refusal:''};
-     else reply.value={content:JSON.stringify({answers:issued.map(question=>{const pick=(script.picks||{})[question.id]||'unavailable';return {id:question.id,selected:pick,probabilities:question.options.map(option=>({id:option.id,p:option.id===pick?1:0}))};})}),finish:'stop',refusal:''};
+     else reply.value={content:JSON.stringify({answers:issued.map(question=>{const pick=(script.picks||{})[question.id]||'unavailable';return {id:question.id,selected:pick,probabilities:question.options.map(option=>({id:option.id,p:option.id===pick?1:0})),...(pick==='written'&&script.text?{text:script.text}:{})};})}),finish:'stop',refusal:''};
     }else if(ask.stage==='alignment'){
      const script=alignmentScript[alignments++];assert(script,'unscripted alignment batch');
      assert.equal(ask.maxTokens,2000);
