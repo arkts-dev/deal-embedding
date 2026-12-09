@@ -59,7 +59,9 @@ public final class CompileComposer {
         var config=new LinkedHashMap<String,Object>();
         config.put("languageVersion","1.6");config.put("backend","js");config.put("moduleRoots",List.of("src","ui"));config.put("externals",externals);
         Files.writeString(src.getParent().resolve("deal.json"),encode(config));
-        var result=UiSourceGenerator.generate(ui,uiSource,app,appSource,Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack))),framework,Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal"))));
+        var result=UiSourceGenerator.generate(ui,uiSource,app,appSource,Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack))),framework,Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal"))),
+                Map.of("embedding/session.d.deal",Map.of("failureOutcome",deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
+                       "embedding/probe.d.deal",Map.of("fetch",deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)));
         Files.writeString(app,UiSourceGenerator.compilerSource(appSource)+result.augmentation());
         Files.writeString(src.resolve("experience_entry.deal"),result.source());
         PayloadConsumption.verify(result.checked(),UiParser.parsePack(pack,Files.readString(pack)));

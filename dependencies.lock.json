@@ -9,7 +9,7 @@
     "deal-ui": {
       "path": "dependencies/deal-ui",
       "repository": "https://github.com/arkts-dev/deal-ui.git",
-      "commit": "d40606bb41a66defcac9eb89b3ca362726578bd1"
+      "commit": "cd1bf9ca26539cd325d3633d57f0b6a4b28c57c9"
     }
   }
 }

@@ -59,7 +59,11 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             // Check the actual staged closure, including all frozen provider declarations and
             // ordinary policy modules. UI delegates resolution/types/effects to the core compiler.
             val generated = log.stage("compiler-ui", target = "Deal UI check/lower", detail = JSONObject().put("deal", dealSource).put("dealui", uiSource).toString()) {
-                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath(), mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() }))
+                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath(), mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() }),
+                    mapOf(
+                        "embedding/session.d.deal" to mapOf("failureOutcome" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
+                        "embedding/probe.d.deal" to mapOf("fetch" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)
+                    ))
             }
             val metadata=generated.checked().metadata()
             runCatching { PayloadConsumption.verify(generated.checked(), parsedPack) }.onFailure { error ->
