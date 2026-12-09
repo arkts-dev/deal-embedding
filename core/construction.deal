@@ -25,7 +25,7 @@ import * as editing from "./editing";
 import * as inference from "./inference";
 import * as identity from "embedding/construction-identity";
 
-export class Result { candidateId: string; attempts: number; diagnostics: string; runnable: boolean; }
+export class Result { candidateId: string; attempts: number; diagnostics: string; runnable: boolean; fallback?: writing.Fallback; }
 // A catalogue body that reverted to its default or was abandoned is disclosed on its need.
 export class BodyNotice { need: string; status: string; reason: string; }
 // A need whose request quote offers no exact evidence is disclosed on that need: an absent quote leaves
@@ -439,7 +439,12 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     if (allowed) { retained[retained.length] = choice; }
   }
   second.choices = retained;
-  if (!second.usable) { return {candidateId:"",attempts:0,diagnostics:"Unusable second selection batch",runnable:false}; }
+  if (!second.usable) {
+    // No answer from the invalid batch is recovered. Previously settled choices and read authority
+    // remain evidence; a read requiring an unanswered argument still cannot be bound.
+    let diagnostic: string = "Unusable second selection batch";
+    return {candidateId:"",attempts:0,diagnostics:diagnostic,runnable:false,fallback:{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates}};
+  }
   // Every decision this request settled, from the batch that settled it: an unusable first batch moves
   // its unanswered questions into the second, so the ownership, real-data and live answers are read here
   // whichever batch recorded them and no stage judges a section by a batch that never answered for it
@@ -664,7 +669,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // A reader the composition cannot place is never emitted, so the publication sources it reserved leave
   // the registry with it: no issued metadata names a resource no assembled instance declares.
   for (let instance of pending) { let kept: bindings.Source[] = []; for (let source of registry.sources) { if (source.owner !== instance.id) { kept[kept.length] = source; } } registry.sources = kept; place(composition,instance,registry,plan); }
-  if (composition.screen.instances.length === 0) { return {candidateId:"",attempts:0,diagnostics:"No runnable ordinary implementation; "+reasons,runnable:false}; }
+  if (composition.screen.instances.length === 0) {
+    let diagnostic: string = "No runnable ordinary implementation; "+reasons;
+    return {candidateId:"",attempts:0,diagnostics:diagnostic,runnable:false,fallback:{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates}};
+  }
   // A chat projection discloses every need it omitted as missing, and a catalogue body that reverted to
   // its default or was abandoned is disclosed on its need. Both notices join the composition before
   // admission, coverage and the gap writer, so the accepted experience carries the disclosure whether

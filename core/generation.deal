@@ -19,6 +19,7 @@ import * as assets from "./generation-guidance.generated";
 import * as editing from "./editing";
 import * as revisions from "./source-revisions";
 import * as composer from "./composer";
+import * as checker from "./isolated-check";
 
 export class GenerationInput { intent: string; context: embedding.GenerationContext; capabilities: embedding.CapabilityContract[]; target: string; clockIntervalMs: number; clockToleranceMs: number; }
 // The classification, its reason and the construction outcome are retained with the request trace
@@ -64,9 +65,12 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   let lookups: lookup.Session = lookup.session();
   let context: selection.Context = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.selectionSpecification()};
   let writingInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:input.target,plan:planned,answers:result.answers,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs,omitted:omitted};
+  let ordinaryDiagnostics: string = "";
   if (planned !== null) {
     let ordinary: construction.Result = await construction.run(writingInput,context,planned as plans.Plan,bindings.create(request.capabilities),lookups,omitted);
     if (ordinary.runnable) { return {candidateId:ordinary.candidateId,attempts:ordinary.attempts,diagnostics:ordinary.diagnostics,origin:"generated",classification:trace,classificationReason:reason}; }
+    if (Object.hasOwn(ordinary,"fallback")) { writingInput.fallback = ordinary.fallback as writing.Fallback; }
+    ordinaryDiagnostics = ordinary.diagnostics+"; ";
   }
   // The only whole-writing admission: no runnable ordinary composition (or no usable plan). This route
   // writes against the plan itself rather than against a per-need ledger, so the one request-quote pass
@@ -85,7 +89,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     if (notices.length > 0) { writingInput.evidence = notices; }
   }
   let written: writing.Result = await writing.run(writingInput);
-  return {candidateId:written.candidateId,attempts:written.attempts,diagnostics:quoted+written.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
+  return {candidateId:written.candidateId,attempts:written.attempts,diagnostics:checker.repairable(written.diagnostics)?ordinaryDiagnostics+quoted+written.diagnostics:written.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
 }
 export function main(): void { return; }
 
