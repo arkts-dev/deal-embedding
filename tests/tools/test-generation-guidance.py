@@ -12,7 +12,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class GuidanceTest(unittest.TestCase):
     def test_generated_stage_contracts(self):
-        spec = (ROOT / 'docs/spec-v0.8.md').read_text()
+        spec_path = ROOT / 'docs/spec-v0.9.md'
+        spec = spec_path.read_text()
+        words = int(subprocess.check_output(['wc', '-w', str(spec_path)], text=True).split()[0])
+        self.assertLessEqual(words, 9000)
         with tempfile.TemporaryDirectory() as directory:
             stage = pathlib.Path(directory)
             subprocess.run(['javac', '-d', str(stage), str(ROOT / 'tools/GenerationGuidance.java')], check=True)
@@ -23,24 +26,24 @@ class GuidanceTest(unittest.TestCase):
                 r'export function (\w+)\(\): string \{ return ("(?:[^"\\]|\\.)*"); \}', output.read_text())}
         self.assertEqual(values['specification'], spec)
         planning = values['planningSpecification']
-        for text in ['Plan {', 'Requirement {', 'Need {', 'Input {', 'EntryField {',
-                     'Counts require integral values', 'independently optional', 'ActionBinding {',
-                     'Freeze host-configured Screen.target', 'original facts']:
+        for text in ['### Requirements and dependencies', '### Generation validation',
+                     '### Mechanism resolution and bindings', '### Target']:
             self.assertIn(text, planning)
-        self.assertNotIn('SelectionQuestion {', planning)
-        self.assertNotIn('SelectionAnswer {', planning)
+        self.assertNotIn('### Decisions', planning)
         selection = values['selectionSpecification']
-        self.assertIn('SelectionQuestion {', selection)
-        self.assertIn('SelectionAnswer {', selection)
+        self.assertIn('### Decisions', selection)
         self.assertIn('0.000001', selection)
-        self.assertNotIn('Plan {', selection)
+        self.assertNotIn('### Generation validation', selection)
+        for name in ['planningSpecification', 'selectionSpecification']:
+            self.assertNotIn('Plan {', values[name])
+            self.assertNotIn('SelectionAnswer {', values[name])
         writing = values['writingSpecification']
         for text in ['<classes>', '<fields>', '<functions>', '<view>', 'one owner',
                      'read-only', 'nonnullable', 'Constructive calculations', 'correlation',
                      'never auto-replay', 'Payload events consume', 'Card components:']:
             self.assertIn(text, writing)
         for text in ['EncodedValue tags:', '### Observation', '| Component | Props-class',
-                     '| Stage | Calls/recovery |']:
+                     '### Inference bounds']:
             self.assertNotIn(text, writing)
         # Each generated passage is copied verbatim from the authority, not a new
         # hand-maintained contract. Full pack/language retain all APIs and syntax.

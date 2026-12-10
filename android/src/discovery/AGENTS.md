@@ -1,6 +1,6 @@
 # Discovery mechanisms
 
-[spec-v0.8](../../../docs/spec-v0.8.md) is the sole embedding authority; current discovery code and guidance are subordinate.
+[spec-v0.9](../../../docs/spec-v0.9.md) is the sole embedding authority; current discovery code and guidance are subordinate.
 
 Compiled DEAL owns discovery/admission and assistance lifecycle decisions. Kotlin supplies facts, authenticated transport, hashing, inference execution and cancellation mechanisms—not alternate orchestration.
 

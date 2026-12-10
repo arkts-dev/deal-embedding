@@ -194,7 +194,7 @@ def proof_key(paths, android, aidl):
     toolchain = [kotlin / 'lib/kotlin-compiler.jar', kotlin / 'lib/compose-compiler-plugin.jar',
                  kotlin / 'lib/kotlin-stdlib.jar', android, aidl,
                  ROOT / 'build/compose/classpath.txt', ROOT / 'tools/compose/dependencies.sha256',
-                 ROOT / 'docs/spec-v0.8.md',
+                 ROOT / 'docs/spec-v0.9.md',
                  ROOT / 'build/toolchain/jsengine.jar', ROOT / 'build/toolchain/guava.jar',
                  ROOT / 'build/toolchain/failureaccess.jar']
     missing = [str(path) for path in toolchain if not Path(path).exists()]

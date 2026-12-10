@@ -1,6 +1,6 @@
 # Compiler adapters
 
-[spec-v0.8](../../../docs/spec-v0.8.md) is the sole embedding authority; existing compiler adapters, schemas and fixtures are subordinate.
+[spec-v0.9](../../../docs/spec-v0.9.md) is the sole embedding authority; existing compiler adapters, schemas and fixtures are subordinate.
 
 Use matched DEAL/Deal UI compiler, runtime resources and manifests. Library inputs exclude application helpers. Transform parsed syntax through compiler APIs, not substring replacement; composition policy belongs in compiled DEAL.
 

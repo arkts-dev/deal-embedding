@@ -1,6 +1,6 @@
 # DEAL embedding
 
-[spec-v0.8](docs/spec-v0.8.md) is the sole authority for embedding behavior and architecture. Code, API declarations, schemas, examples and other documentation are subordinate. The current implementation is not v0.8-complete.
+[spec-v0.9](docs/spec-v0.9.md) is the sole authority for embedding behavior and architecture. Code, API declarations, schemas, examples and other documentation are subordinate. The current implementation is not v0.9-complete.
 
 ## Source map
 
@@ -38,4 +38,4 @@ bash tests/run.sh
 
 Demo application sources compile separately against the packaged AAR; white-box tests and compiler integration remain framework-owned. Standalone library builds consume no demo/test source. Build output, downloaded tools and generated signing material stay ignored under `build/`; no source or build output is read from a former outer demo repository.
 
-Work on `spec/v0.8`; `baseline/pre-v08` preserves the starting commit. Commit upstream dependencies separately. Do not merge legacy port branches wholesale.
+Commit upstream dependencies separately. Do not merge legacy port branches wholesale.

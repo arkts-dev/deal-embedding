@@ -1,6 +1,6 @@
 # Compiled DEAL policy
 
-[spec-v0.8](../docs/spec-v0.8.md) is the sole embedding authority. Existing routes, schemas, host declarations, guidance and examples are subordinate; replace conflicting behavior rather than preserving legacy policy.
+[spec-v0.9](../docs/spec-v0.9.md) is the sole embedding authority. Existing routes, schemas, host declarations, guidance and examples are subordinate; replace conflicting behavior rather than preserving legacy policy.
 
 Implement controller, generation, selection, composition, recovery and observation policy in DEAL. Host calls expose typed mechanisms, not policy shortcuts. Keep request/Session state isolated and carry immutable originating correlation across asynchronous work.
 

@@ -1,8 +1,8 @@
-# DEAL embedding specification v0.8
+# DEAL embedding specification v0.9
 
 ## Scope and responsibilities
 
-DEAL embedding constructs/checks/stores/runs interactive experiences from requests/data/capability contracts. [DEAL v1.6](../dependencies/deal/docs/spec-v1.6.md) and [Deal UI](../dependencies/deal-ui/docs/deal-ui-framework-design.md) semantics apply unchanged.
+Embedding constructs, checks, stores and runs interactive experiences from requests, data and capability contracts. [DEAL v1.6](../dependencies/deal/docs/spec-v1.6.md) and [Deal UI](../dependencies/deal-ui/docs/deal-ui-framework-design.md) semantics apply unchanged.
 
 Dependencies flow **applications → embedding → Deal UI → DEAL**. Libraries build without application source, provider names or scenario fixtures.
 
@@ -10,7 +10,7 @@ Dependencies flow **applications → embedding → Deal UI → DEAL**. Libraries
 |---|---|
 | Host | Application data/providers, consent, placement, permissions. |
 | Controller | Admission, identities, permissions, cancellation, sessions, persistence, observation. |
-| Generator | Planning, questions, selection, content, writing, recovery. |
+| Generator | Requirement preservation, mechanism resolution, construction, coverage and recovery. |
 | Composer | Deterministic typed state/action/effect/view assembly. |
 | Checker | Compilation/isolated execution; source-located diagnostics. |
 | Adapter | AST/compiler/runtime/transport/IPC/clock/hashing/storage/rendering mechanisms. |
@@ -101,134 +101,49 @@ Discovery uses authorized immutable facts and the full catalogue; reject overflo
 | Title/brief | Nonblank; ≤120/4096 UTF-16 units; also bounds request title/intent. |
 | References | 1–16 unique issued fact IDs; 0–16 unique issued capability IDs. |
 
-Null abstains; invalid output or inference failure errors. Suggest unfinished outcomes, not fact displays. Preserve original facts, quantities, units, dates, deadlines, exclusions, manual choices and requested authority through runtime admission; briefs never replace facts. Capability references suggest mechanisms, not permissions or exclusive lookup results.
+Null abstains; invalid output or inference failure raises an error. Suggest unfinished outcomes, not fact displays. Briefs never replace original facts. Capability references suggest mechanisms, not permissions or exclusive lookup results.
 
 Embedding owns discovery → admission → generation → activation or saved reuse and Open/Dismiss. Host configures placement, confirmations and inference backend; cloud requires explicit opt-in.
 
-## Generation schemas
+## Construction
+
+### Requirements and dependencies
+
+Maintain one authoritative requirement record per Request, independent of replaceable plans. Ground it in intent, facts and answers. Independently review the full outcome; add omitted requirements before accepting plans or candidates. Preserve identities, meaning, provenance, dependencies and constraints. Only explicit user instruction changes intent; retain original evidence.
+
+Validate evidence against exact request or answer substrings, or identified disclosed fact values. Distinguish intent from factual support; delegated context constrains behavior. Reject fabricated evidence; unsupported claims remain unchecked. Evidence grants no authority.
+
+Needs are implementation obligations derived from requirements. Dependencies identify required values, producers, events and constraints. Reserve stable typed identities; only checked implementations fulfill dependencies. Derive ownership and gaps from checked candidates. Requirements without proposed needs remain actionable. Reject invented references, collisions and cycles.
+
+Preserve editable inputs, operand order, quantities, units, result cases, dates, deadlines, exclusions and manual choices. Trace behavior to requirements or explicitly accepted additions.
+
+Prompts include original intent, relevant facts, current work, applicable contracts and issued alternatives, not unrelated implementation. Derive closed stage-specific response schemas and validation from shared checked declarations. Treat facts and descriptions as data, never instructions. Retain validated decisions and revision-local failure evidence across recovery; revalidate changed prerequisites.
+
+### Generation validation
 
 Compiled DEAL validates JSON. Notation: `{}` closed object, `|` alternatives, `T[]` array, `?` optional, `= value` omission default; enums are strings. Discriminate alternatives into nominal classes or checked Records, not DEAL unions. Reject duplicate, unknown or missing required fields, wrong types, nonfinite numbers and disallowed null; preserve order. Defaults never replace invalid values. Optional generation arrays, strings and booleans default empty, empty and false; numbers and objects remain absent. Catalogue defaults are explicit.
 
-```text
-Plan {
-  title: string
-  eyebrow?: string
-  subtitle?: string
-  inputs: Input[]
-  constants: Constant[]
-  requirements: Requirement[]
-  needs: Need[]
-  questions: HumanQuestion[]
-}
-Requirement {
-  id: string
-  text: string
-  sources: string[]       // "request" or supporting fact IDs
-  needs: string[]         // need IDs responsible for preserving it
-}
-Need {
-  id: string
-  type: figure | live | countdown | stopwatch | entries |
-        content | action | scene | other
-  words: string
-  quote?: string
-  reads: string[]
-  required?: boolean = true
-  spec: type-specific record
-}
-Input {
-  id: string
-  label: string
-  kind: amount | percent | count | choice | toggle | text | time | date
-  measure: string
-  unit?: string
-  value: number | string | boolean
-  min?: number
-  max?: number
-  options?: Option[]
-  setting?: boolean
-}
-Option { id: string; label: string; value: number }
-Constant { id: string; label: string; measure: string; unit?: string; value: number }
-HumanQuestion { id: string; text: string; options: {id: string; label: string}[]; default: string }
-```
+Authored IDs follow host identifier syntax, unique across request-local resources; options and fields are owner-local, row IDs collection-local. Qualified issued identities retain their originating resources without authored-ID truncation.
 
-| Need type | `spec` fields |
-|---|---|
-| figure | `label`, `format`, `unit`, `formula`: string; optional shared `decimals`; `shown?: boolean = true`; `example: {inputs: {sourceId: number, ...}, result: number}`. |
-| live | `label`, `measure`, `unit`, `query`: string. |
-| countdown | `label`, `length`: string; length references a duration value. |
-| stopwatch | `label`: string. |
-| entries | `label: string; fields: EntryField[]; seeds?: EntrySeed[]`; up to four fields; seeds contain only disclosed records. |
-| action | `on`: button, countdown_end, entry_added, row_tap, time or other; `at?: string`; `operation: string` describes requested operation; `arguments?: object` maps parameter names to source-ID strings, defined below. |
-| content, scene, other | Empty record; `words` describes complete required behavior. |
+- Numeric inputs expose finite typed values through public observation, with independently optional finite ordered bounds containing the initial value. Counts and count bounds are integral. Choices require nonempty options, an in-range integral index and separate values. Text and toggle use string and boolean. Use text drafts where numeric widgets cannot express domains; never invent bounds or clamp values.
+- Measures: money, percent, count, seconds, minutes, number. Request and provider semantics determine units and conversions. Time or minute-of-day is integral 0–1439; date or day is integral local epoch-day. Durations carry explicit units.
+- Shared `decimals: number = -1` means automatic; fixed integral 0–6. Figure formats: plain, money, percent, count, seconds, minutes, time_of_day, fraction, yes_no. Preserve typed results; yes_no uses boolean, other nonnumeric computation uses checked code.
+- Entries have up to four typed fields (text, number, time, date, toggle), initial values in domain and disclosed seeds matching every field. Timestamps are disclosed finite integral Unix milliseconds, default activation time. Empty fields mean timestamp-only entries, never fabricated history. Count rows; total the first numeric field excluding time/date, otherwise unavailable.
+- Triggers identify their originating clock, entry, row or time source; button actions need none. Scheduled time requires disclosed scheduling. Labels confer no trigger or authority. Unsupported triggers remain open.
 
-```text
-EntryField {
-  id: string; label: string; kind: text | number | time | date | toggle
-  initial: string | number | boolean
-  measure: string; unit?: string
-  // optional shared decimals field
-}
-EntrySeed { values: { fieldId: typedValue, ... }; timestamp?: number }
-```
+### Mechanism resolution and bindings
 
-Validation:
+Resolve every open need by meaning against parts, reusable sections, frozen provider contracts and custom implementations, even without a usable plan. Discover applicable mechanisms before writing calls, independently of proposed names, arguments and categories. Distinguish local interactions from external operations. Reopen needs after failed implementation or placement; prefer existing resources.
 
-- Entry initial values match kinds and shared temporal domains. Seeds supply exactly declared field IDs; timestamps are disclosed finite integral Unix milliseconds, default activation time. Empty fields mean timestamp-only entries, never fabricated history. Count rows; total the first numeric field excluding time/date, otherwise unavailable.
-- HumanQuestion.default resolves to an option ID; answers are not numeric input choices.
-- Action.at names its clock/entries/list for countdown_end/entry_added/row_tap, a time source for time; button omits it. Scheduled time requires disclosed scheduling; other stays open for custom writing. Labels imply no trigger.
-- Plan IDs follow host identifier syntax, unique across inputs, constants, requirements, needs and questions. Option and entry-field IDs are owner-local; row IDs collection-local. Need.reads resolves plan or issued source IDs. Reserve outputs during decomposition, bind types and getters later. Missing implementations remain open; invented references, cycles and colliding aliases reject.
-- Preserve requirement IDs through splitting and writing; unimplemented requirements remain visibly missing despite coverage judgments.
-- Text and toggle values are string and boolean; others number. Numeric bounds are finite, ordered and contain initial values; omission means unbounded, not zero. Counts require integral values; min and max are independently optional and must be integral when supplied. Choices require nonempty options and an in-range integral index, separate from values; nonchoices omit options. Use text drafts for domains numeric widgets cannot express; never invent bounds or clamp supplied values.
-- Measures: money, percent, count, seconds, minutes, number. Request and provider semantics determine units and conversions, not numeric-evidence admission.
-- Shared temporal domains: time or minute-of-day integral 0–1439; date or day integral local epoch-day. Durations are distinct and explicitly unit-bearing.
-- Shared `decimals: number = -1` means automatic; fixed integral 0–6. Figure formats: plain, money, percent, count, seconds, minutes, time_of_day, fraction, yes_no. Comparisons yield boolean for yes_no; examples supply all numeric operands by issued ID, boolean results as 1/0. Examples never replace dependencies. Other nonnumeric computation uses custom code; runtime figures may use ready typed outputs, never fabricated seeds.
+Issue immutable binding identities for selected frozen functions with evidenced intent under [provider authority](#provider-bindings). Resolve module, function and parameters exactly. Cover every parameter once in contract order, without omission defaults. Require compatible DEAL types and known wire schemas; no implicit parsing, stringification, conversion or retagging.
 
-```text
-SelectionQuestion {
-  id: string
-  need: string
-  decision: string        // one of the decision categories below
-  instructions: string
-  options: { id: string; criteria: string }[]
-  threshold: number      // copied from the decision table, not independently chosen
-}
-SelectionAnswer {
-  id: string
-  selected: string
-  probabilities: { id: string; p: number }[]
-}
-```
+Bind issued typed sources, never expressions: validated data and inputs, constants, computed values, publications or the action's own payload. Composer resolves checked getters and readiness. Invalid or unready arguments block calls with reasons. Unsupported bindings leave needs open.
 
-One answer per issued question, every issued option once. Probabilities: [0,1], sum within 0.000001 of 1; select maximum, ties in option order. Confidence is probability, not correctness. Invalid batches are unanswered.
-
-### Action argument bindings
-
-After capability selection, issue parameter names and eligible source IDs:
-
-```text
-ActionBinding {
-  module: string
-  function: string
-  arguments: { parameterName: sourceId, ... }
-}
-```
-
-Composition.bindings owns bindings with unique plan-syntax IDs. Resolve module, function and parameters exactly against frozen contracts; check plan arguments. `sourceId` is an issued ID, never an expression or path; operation describes intent, not a callable.
-
-Composer registers each source's resolved type, optional wire schema, readiness, dependencies and getter over state and typed originating payload. Reserve custom outputs before binding; writing implements getters. Sources include parsed inputs, constants, disclosed context, recomputed figures, publications and request literals emitted as data. Originating payload or row fields are available only to actions carrying them.
-
-- Cover every parameter once, without omission defaults; emit contract order.
-- Require compatible DEAL types and known wire schemas; no implicit parsing, stringification, conversion or retagging. Apply provider snapshot and validation rules.
-- Calculations use figures; structured construction or filtering uses checked custom publications. No inline operators, traversal, calls or literals.
-- Unready or invalid arguments block calls with reasons. Inexpressible bindings keep needs open for custom writing, never drop constraints or reject the request.
-
-Selectors choose sources in argument batches; emission and binding are deterministic.
+Prefer eligible deterministic implementations over equivalent writing, including ledger for earn/redeem, reading for measurements and quick-log for one-tap logging. Replacement preserves clock readers, end actions, entry triggers and required aggregates. Catalogue kinds occur once. Scenes and custom-formula figures retain ownership and bypass catalogue replacement.
 
 ### Action descriptors
 
-Composition.actions owns immutable `intent_panel.actionIds` descriptors, keyed by ID:
+The composition owns immutable `intent_panel.actionIds` descriptors, keyed by ID:
 
 ```text
 ActionDescriptor {
@@ -243,35 +158,23 @@ ActionDescriptor {
 }
 ```
 
-- IDs are registry-unique and use plan syntax; labels nonblank and ≤32 UTF-16 units, initial ≤512. Omitted input creates no draft; empty text may invalidate calls.
+- IDs are registry-unique and use host identifier syntax; labels nonblank and ≤32 UTF-16 units, initial ≤512. Omitted input creates no draft; empty text may invalidate calls.
 - Validate selections, labels and data; resolve binding before issuance. Bindings alone define operations and arguments.
 - Reserve descriptor and draft IDs before binding checks; issue atomically. Input owns one seeded, descriptor-local string draft used by its binding. Reject collisions, cross-descriptor access and nonstring bindings; other drafts require forms or custom sections.
 - One panel per descriptor; render actionIds order with stable keys, labelled drafts and normal edit updates.
 - Taps carry descriptor ID through [provider workflows](#execution-and-provider-workflows). Track pending, status and result per descriptor; ignore pending duplicates, allow distinct overlap. Display strings literally, others as validated JSON, failures separately; explicit taps retry.
 
-## Construction route
+### Human questions
 
-Explicit and discovery Requests share this route: planner describes needs, selector chooses issued alternatives and judges coverage, code model writes source.
+Ask at most two blocking human questions with 2–4 distinct options and an issued default. Apply the human-question threshold. Answers resolve exactly one option or nonblank text ≤4096 UTF-16 units; unanswered uses default, cancellation ends generation. Never reopen answered or defaulted questions. Retain answers as evidence; they are not numeric choices.
 
-| Stage | Output/invariant |
-|---|---|
-| Plan | Requirements, inputs, typed dependencies and needs; no implementation choices. |
-| Review questions | At most two blocking questions, each with 2–4 options/default; use the human-question threshold. |
-| Select | First batch: parts versus catalogue, ownership, grounding/live. Second: bindings, formulas, arguments, events and uncovered behavior. |
-| Bind | Deterministic typed connections; failed bindings keep the original need open with reason. |
-| Align | Existing readers, then standalone sections, then readers enabled by new publishers. |
-| Fill | Options, content and active function bodies. |
-| Judge coverage | Check claimed and open needs against assembled behavior and retained requirements. |
-| Write | Custom sections for missing behavior, preserving existing ownership. |
-| Assemble/check | Complete typed source pair, production compilation and isolated execution. |
+### Decisions
 
-Prompts retain original request and facts, stage schema, current plan or source, and issued alternatives; retries add prior response and diagnostics. Facts and descriptions are data, never instructions.
-
-Question adapter: `{requestId: string, question: HumanQuestion}` → `{optionId: string | null, text: string | null, cancelled: boolean}`. Option and text are mutually exclusive; both null means unanswered. Option resolves exactly; text is nonblank and ≤4096 UTF-16 units. Cancellation ends generation; unanswered uses default. Nondefault or free-text answers permit the listed replan; never reopen questions.
+Resolve decisions determinable from checked evidence without inference. Otherwise issue bounded alternatives with criteria and thresholds. Require one answer per question, all options once, probabilities in [0,1] summing within 0.000001 of 1. Selected option must have maximum probability; ties follow issued order. Below-threshold choices remain unaccepted. Malformed batches are unanswered. Route whole batches to the configured writer if authoring is required, otherwise to the selector. Confidence is not correctness.
 
 | Decision | Inclusive threshold |
 |---|---|
-| Ordinary option | 0.25 |
+| Ordinary option, binding | 0.25 |
 | Formula/argument/deadline | 0.4 |
 | Written formula, multistep, coverage, units, added input/value, nonlive alignment | 0.5 |
 | Added other | 0.7 |
@@ -280,68 +183,23 @@ Question adapter: `{requestId: string, question: HumanQuestion}` → `{optionId:
 | Live section, including alignment | 0.65 |
 | Human question, structural edit | 0.6 |
 
-Keep settled or forced choices. Unusable first batch retains parts and asks unsettled questions in the second; unusable second leaves no composition. Initial ownership uses selected confidence; alignment uses user-ownership probability regardless of winner. Content and action quotes require exact request substrings; absent quotes remain unchecked.
+User-ownership probability at threshold blocks authored replacement regardless of winner. Forced choices require feasibility and authority checks. Accepted written-formula selections require nonblank formula text within its bound.
 
-Replacement preserves clock readers, end actions, entry triggers and required aggregates. Prefer eligible ledger, reading and quick-log sections for earn/redeem, measurements and one-tap logging respectively. Stop alignment on unanswered batch; final reader batch requires a new publisher. Require nonoptional ports; select each kind once at its alignment threshold. Scenes and custom-formula figures bypass alignment.
+### Target
 
-Retain runnable partials with missing or unchecked notices. Only no runnable ordinary result permits whole-screen writing against plan, or one complete-outcome slot without plan; subsequent failure reports not built.
+Freeze the host's screen/chat/card target. Explicit free drawing or motion permits a Surface or embedded scene; otherwise construct ordinary UI. Scenes snapshot inputs at start and settle once. Generated code cannot promote card or chat resources.
 
-Explicit free drawing or motion permits preliminary whole/part/none classification: complete Surface, scene or ordinary flow respectively; unusable defaults ordinary. Lists, calculators, charts and button games stay ordinary. Scenes snapshot inputs at start and settle once. Freeze host-configured Screen.target before planning; generated code cannot promote card or chat resources.
-
-Chat retains first five visible needs, removes orphan dependents and discloses omissions; hidden feeders consume no places. Whole custom chat is compact, headerless and ≤2 sections. Multiple fragments use labelled Tabs with retained selection.
+Chat retains the first five visible needs ordered by requested priority, then stable requirement order; hidden feeders consume no places. Remove orphan dependents and disclose omissions. Whole custom chat is compact, headerless and ≤2 sections. Multiple fragments use labelled Tabs with retained selection.
 
 ## Fragments and deterministic assembly
 
 **Fragments** contain declarations, state, initializers, handlers and a view. **Parts** implement needs; **catalogue sections** are reusable; **custom sections** model-written; **ports** publish or read values; **holes** have compiling default bodies.
 
-```text
-Screen {
-  title: string
-  target: screen | chat | card
-  layout: Layout
-  slots: Slot[]
-  instances: Instance[]
-}
-Slot {
-  id: string
-  need: string
-  reads: string[]
-  writes: string[]
-  event?: string
-  provider: boolean
-  allowedKinds: string[]
-  status: open | filled | missing | unchecked
-  instance: string | null
-  reason: string
-}
-Instance {
-  id: string
-  kind: string
-  origin: part | catalogue | custom | notice
-  parameters: object selected by kind // catalogue schemas below; other origins use issued fragment schemas
-  fragment: Fragment
-  bodies: { holeId: string, ... }
-  position?: string
-}
-```
-
-| Fragment member | Contract |
-|---|---|
-| declarations/imports | Checked DEAL declarations/resolved imports. |
-| fields | Name, resolved type, authoritative/derived role, dependencies, initial expression over frozen data/captured initialization time, owning instance. |
-| updates/effects | Nominal action type and declared function. |
-| helpers/view | Checked DEAL helpers with declared dependencies/effects, and a Deal UI view over AppState. Recomputation helpers satisfy the purity contract below. |
-| options | Definitions only: ID, allowed strings, default, criteria, prerequisites. |
-| content/lists | Definitions only: ID, type, bounds, default, personal-ownership flag. |
-| ports | Name, resolved type, publish/read direction, getter expression; readers specify optional flag/fallback. |
-| holes | ID, signature, purpose, default body, required kinds/options/capabilities, model or controller writer. |
-| covers/owns | Need IDs and state resources; neither grants permission. |
-
-Store definitions and selections once: definitions own schemas and defaults, parameters selected configuration, bodies issued hole implementations. Runtime fields seed from configuration, not competing copies.
+Fragments resolve declarations, imports, fields, nominal actions, helpers and views in checked context. Definitions own option criteria, schemas, bounds, defaults, typed ports and hole signatures/prerequisites; selected configuration and checked bodies reference these definitions. Record selections once; runtime fields seed from configuration, not competing copies. Read ports declare optionality and fallbacks. Coverage and ownership confer no permission.
 
 Each authoritative field has one owner, derived field one producer. Owners export nominal actions and pure `(AppState, OwnerAction): AppState` reducers; wrappers recompute. Foreign views bind exported actions; composites order owner reducers and reject cycles or conflicting writes. Only outer actions have effects; asynchronous consequences complete explicitly. Ports are read-only; reject declaration or default conflicts, retain inactive-hole defaults.
 
-Plan dependencies retain intent; Slot resources resolve ports and ownership, connections resolve publishers. Derive runtime dependencies and invalidation from connections and transitive checked reads, not authored lists. Reject undeclared reads, ownership conflicts and unresolved references; missing implementations remain open.
+Derive runtime dependencies and invalidation from connected resources and transitive checked reads, not authored lists. Reject undeclared reads, ownership conflicts and unresolved references.
 
 Assembly:
 
@@ -350,7 +208,7 @@ Assembly:
 - Root invokes views in screen order.
 - Deterministic UTF-8 without BOM, LF, two-space indentation; order declarations by instance, fields by declaration, imports by module and alias. Preserve UTF-16 code units using DEAL v1.6 string escapes, including control characters and lone surrogates; never reconstruct literals by executing JSON-decoding expressions.
 
-`Connection { readerInstance: string; readerPort: string; writerInstance: string; writerPort: string }` resolves exact nominal type and requested dependency. Catalogue alignment without explicit connection takes first other exact-name/type publisher in screen order. Required missing publishers fail; optional fallbacks are empty currency/query and unavailable itinerary start/deadline, never factual coverage. Reject cycles.
+Connections require exact nominal types and intended dependencies; reject ambiguity. Exclude unplaceable required readers; their needs remain open. Optional fallbacks: empty currency/query, unavailable itinerary start/deadline; none establishes factual coverage.
 
 Composer emits pure `recompute(candidate: AppState): AppState`, evaluating readiness, getters and calculations in dependency order without mutation or stale reads. Derived storage is `T | null` plus readiness and reason. Unready, invalid, expired or nonfinite display results become null with readiness false and a reason; skip dependent getters without changing internal binary64 values. Views bind prepared nonnullable fields, not helpers; readiness guards primitive placeholders, never treats them as facts.
 
@@ -360,27 +218,27 @@ Composer wiring:
 - [Restore](#execution-and-provider-workflows) → recompute → validate → mount; no later overlay.
 - Failure retains prior commit and starts no effect; failed initialization or restore mounts nothing and preserves saved data.
 
-Transitive AST, import and borrow analysis rejects borrowed mutation, clocks, randomness, providers or storage in recomputation. Fresh local computation is legal; indirect callees need checked read-only summaries. Writers supply calculations, composer invocation and preservation wiring; isolated execution checks resource failures.
+Transitive AST, import and borrow analysis rejects borrowed mutation, clocks, randomness, providers or storage in recomputation. Fresh local computation is legal; indirect callees need checked read-only summaries. Writers supply calculations; composer owns invocation and preservation wiring. Isolated execution checks resource failures.
 
-Each Slot output issues qualified `publish_<port>(state: AppState): T` and `ready_<port>(state: AppState): boolean`. Missing implementations stay open and unready with signature-correct throwing value getters. Reject duplicate or unissued publications. Writers implement asynchronous readiness; synchronous readiness follows dependencies. Label manual substitutes; original coverage stays missing.
+Publications require unique issued identities, typed value and readiness accessors. Missing implementations remain unready; unavailable getters fail. Readiness follows current results and prerequisites. Label manual substitutes; original coverage stays missing.
 
 | Composer part | Behavior |
 |---|---|
-| Inputs/constants | Typed seeds; preserve invalid text drafts with validation messages. Choices separate index/value. Rare settings fold below working controls. |
+| Inputs/constants | Typed seeds; rare settings fold below working controls. |
 | Figures | Pure expressions in dependency order after inputs/replies; formatting separate from value. |
 | Clocks | Elapsed milliseconds, duration, running; start/pause/reset; clamped remaining; once-only completion. Restart after completion clears elapsed. Monotone adapter elapsed time drives durations; wall-clock jumps invalidate age trust, not silently shorten/extend a timer. |
 | Entries | Typed drafts, stable keys, timestamps, add/remove/undo, count/total; only disclosed seeds. No-field entries add one timestamp per tap. |
 | Actions | Checked arguments, trigger, status and reply; preserve originating clock/entry ownership. |
 
-Formulas accept numeric literals, issued numeric IDs, parentheses, unary `- !`, binary `+ - * / < <= > >= === !== && ||` with DEAL precedence, and listed calls; no assignment, indexing or unknown identifiers. `choose(condition, yes, no)` is lazy with same-typed branches; booleans short-circuit. Alternatives include compatible values, unary operations, ordered binary operands and issued entry aggregates, sorted by AST size then lexical source; ≤255 including unavailable, otherwise request written formula. Written formulas allow ≤300 characters, known operands, checked arithmetic, comparisons, conditionals and floor/ceil/round/abs/sqrt/min/max/pow. Lower to checked DEAL helpers or declared generic numeric mechanisms, never inferred host calls. Round ties toward +∞, preserving −0 for [-0.5,0) and −0; abs(−0)=+0; min/max are binary, pow follows ECMAScript Math.pow binary64 semantics. Numeric example tolerance is `max(0.011, abs(result) * 0.006)`, booleans exact. Apply formula and written-formula thresholds, otherwise custom; unit conversion uses checked arithmetic.
+Formulas accept numeric literals, issued numeric IDs, parentheses, unary `- !`, binary `+ - * / < <= > >= === !== && ||` with DEAL precedence, and listed calls; no assignment, indexing or unknown identifiers. `choose(condition, yes, no)` is lazy with same-typed branches; booleans short-circuit. Issue alternatives only over declared compatible operands and aggregates; ≤255 including unavailable, otherwise permit written formula. Written formulas allow ≤300 UTF-16 units, known operands, checked arithmetic, comparisons, conditionals and floor/ceil/round/abs/sqrt/min/max/pow. Lower to checked DEAL helpers or declared generic numeric mechanisms, never inferred host calls. Round ties toward +∞, preserving −0 for [-0.5,0) and −0; abs(−0)=+0; min/max are binary, pow follows ECMAScript Math.pow binary64 semantics. Validate examples over all declared operands; independently check requested relations, sign, units and input changes. Numeric example tolerance is `max(0.011, abs(result) * 0.006)`, booleans exact. Apply formula and written-formula thresholds, otherwise custom; unit conversion uses checked arithmetic.
 
-`Layout`: `{kind: "stack"}` or `{kind: "positions", positions: [{id: string, allowedKinds: string[], minimum: number, maximum: number}]}`. Unique position IDs; integral 0 ≤ minimum ≤ maximum. Instance.position resolves declared positions, absent for stack. Preserve fragment order within stack or each declared position. Unknown references reject; incompatible capacities or kinds disclose fallback to stack; empty optional positions disappear.
+Layouts use stack or declared positions with unique IDs, allowed kinds and integral 0 ≤ minimum ≤ maximum capacities. Preserve fragment order within stack or each position. Unknown references reject; incompatible capacities or kinds disclose fallback to stack; empty optional positions disappear.
 
 ## Reusable sections
 
 ### Parameter encoding and decoding
 
-Catalogue `Instance.parameters` uses [closed decoding](#generation-schemas): section-table fields plus `title?: string = ""; subtitle?: string = ""`. Reader bindings and issued body holes are separate, never parameter expressions. Only listed defaults apply; no coercion.
+Catalogue configuration uses [closed decoding](#generation-validation): section-table fields plus `title?: string = ""; subtitle?: string = ""`. Reader bindings and issued bodies are separate, never parameter expressions. Only listed defaults apply; no coercion.
 
 Shared row schemas:
 
@@ -402,7 +260,7 @@ LiveFigure { id: string; label: string; unit?: string = ""; path: string }
 LiveSource { url: string; mode: api | search; asofPath?: string }
 ```
 
-- Row IDs are array-unique and use plan syntax. Labels, names, row titles and Idea.level are nonblank, ≤32 UTF-16 units; section title/subtitle, detail/instruction/text/message and Fact.value ≤512; units and currency ≤32; live paths and URLs ≤2048. Keep numbers separate from units.
+- Row IDs are array-unique and use host identifier syntax. Labels, names, row titles and Idea.level are nonblank, ≤32 UTF-16 units; section title/subtitle, detail/instruction/text/message and Fact.value ≤512; units and currency ≤32; live paths and URLs ≤2048. Keep numbers separate from units.
 - Arrays use table bounds or 0–12, excluding later personal records; provider and custom datasets retain disclosed bounds. People and categories are unique. Task/reward points, amounts, extras, goals, steps, preset/calendar/idea/work/rest durations and rounds are positive; chart values may be negative within scale. Counts and rounds integral; day/minute use shared domains; stops nonnegative integral minutes. Coordinates both null or present, latitude [-90,90], longitude [-180,180]. One-shot reminders require day, daily omit it; completion keys are row versus row/day respectively.
 - Empty text defaults permitted. Readers use assembly fallbacks. calendarBinding, navigationBinding, scheduleBinding and actionIds must resolve composition registries.
 - Decode fully before nominal construction. Authored errors reject; invalid model fills keep checked defaults with missing coverage or remain unfilled. Personal seeds must be disclosed.
@@ -410,13 +268,13 @@ LiveSource { url: string; mode: api | search; asofPath?: string }
 
 Transitions:
 - Copy mutable seeds; parameters stay immutable. Initialize declared drafts, selection first or -1 if empty unless overridden, timers paused at zero, empty marks and history, idle operations.
-- Invalid drafts stay visible and uncommitted. Add captures timestamp and stable local key, clears text drafts; removal preserves surviving keys, undo restores keys; clear resets records, not configuration.
+- Add captures timestamp and stable local key, clears text drafts; removal preserves surviving keys, undo restores keys; clear resets records, not configuration.
 - Daily projections retain timestamped history, use frozen host timezone and checked adapter day/minute; timezone changes invalidate projections.
 - Render labels, empty explanations and specified controls.
 
 ### Section contracts
 
-Publishes lists ports (— none); configured ports reuse fields. Readers use producer or shared types; required unless optional.
+Published ports reuse configured fields where applicable. Readers require producer or shared types unless optional.
 
 | Kind | Configuration fields; reader ports | Owned behavior | Publishes |
 |---|---|---|---|
@@ -473,41 +331,46 @@ Construct selections, allocations and comparisons from actual records under ever
 - Optimization requires requested objective and all admissible candidates or a disclosed proven bound; feasible heuristics claim no optimum. Quantities are integral, nonnegative and bounded by demand and stock. Dietary, category, package, deadline and budget constraints are checked DEAL predicates; never relax constraints or substitute objectives. Ties follow provider order unless requested otherwise. Exhaustion or missing data means unknown, not infeasible.
 - Invalidate actual reads: buffer-only edits recompute; argument or period changes invalidate replies. Relative expiry starts at request admission unless absolute expiry supplied; pause/resume or uncertain time invalidates trust.
 
-Completion needs validated constraints and all required replies; partial rows or quotes show pending/missing. Instants retain date, offset, timezone and rollover; never silently wrap minutes. Convert via disclosed calendar/timezone mechanisms or checked offsets.
+Claim runtime results only after validating their constraints and required replies; partial rows or quotes show pending/missing. Instants retain date, offset, timezone and rollover; never silently wrap minutes. Convert via disclosed calendar/timezone mechanisms or checked offsets.
 
-Fill: options → concurrent grounding/live discovery → content → active bodies. One owner per parameter: checked live data if grounded, otherwise content. Reject conflicts; decode before AST insertion. Catalogue bodies ≤600 characters; custom token budgets apply.
+Fill active, placed sections with checked options, grounded content and bodies. Each parameter has one owner: checked live data if grounded, otherwise content. Reject conflicts; decode before AST insertion. Catalogue bodies ≤600 characters; custom token budgets apply.
 
 Facts/prices/places require authorized data/search. Public probes: credential-free HTTPS JSON; reject redirects, nonpublic IPs, localhost, file/content schemes and DNS rebinding. Validate connected destination, media type, encoding and configured byte/depth bounds. Search resolves validated public JSON before issuing LiveSource. Probe ≤3 URLs; select paths from ≤6000 response characters; refetch/validate figures and optional observation timestamp. Authorized initial read or Refresh enables read-only polling: API 60s, search 300s. Failure stays unavailable; pauses until explicit retry. Probes grant no application-provider reads.
 
-## Custom writing and recovery
+## Writing, coverage and recovery
 
-Writers receive source, requirements/open needs, facts, ownership, getters, unused-input hints and disclosed capabilities.
+### Writing
 
-| Response region | Content |
+Writers receive unmet requirements, preservation obligations, checked interfaces, issued bindings and relevant source. Only composer issues `@ui-root`.
+
+Complete drafts contain four regions, each opening and closing once, no extraneous text: `<classes>` declarations, `<fields>` `name: Type = expression;` initializers over frozen data or captured time, `<functions>` behavior and getters, `<view>` one exported Deal UI view over AppState. Only view must be nonempty. Repairs use [source edits](#source-edits).
+
+### Coverage and recovery
+
+Resolve independent lookups concurrently; cache validated results by need, query and frozen-input digest. Return complete contracts in catalogue order, content and found/unavailable status; ≤8000 content characters per lookup. Public search never substitutes for required provider data. Named refusals stay scoped; split independently recoverable work after unscoped refusal. Cache only single-need refusals.
+
+Bind coverage to checked candidate revisions. Before acceptance reconcile every requirement against evidence, actual behavior, dependencies, edits and invalidation. Classify covered, missing, unchecked or misleading; absent valid judgment remains unchecked. Test independently grounded, determinable expectations; checked evidence overrides inference. Inferred coverage must meet its threshold. Distinguish workflow coverage from runtime result availability.
+
+Prefer scoped recovery; preserve independent accepted behavior. Whole replacements follow the same resolution and authority. Localize diagnostics to failing revision, region and rejected edit. Distinguish malformed replies, truncation and refusals. Revert failing bodies to checked defaults only with causal evidence. Require materially different recovery after failure, except the specified empty-response retry. Apply [repair admission](#checking).
+
+Complete requires every requirement covered. Pursue gaps within eligible recovery budgets. Accept only checked runnable candidates. Partials require actual coverage and visible reasons for every gap. Correct or remove known misleading behavior; notices cannot substitute. Otherwise report not built, except on terminal failure.
+
+### Inference bounds
+
+Bound total requests and tokens before inference. Per-work caps also apply.
+
+| Work | Maximum calls |
 |---|---|
-| `<classes>` | Support/action DEAL declarations. |
-| `<fields>` | `name: Type = expression;` composer notation, not DEAL class syntax; initializers use frozen data/captured time. |
-| `<functions>` | Helpers, updates, effects and issued publication getters. |
-| `<view>` | One exported Deal UI view over AppState; may contain multiple sections. |
-
-Regions occur/close once; only view must be nonempty. Composer AST-assembles/preserves state, alone issues `@ui-root`.
-
-Lookup missing needs concurrently by meaning; cache by need/contract digest. Return complete contracts in catalogue order, content and found/unavailable status; ≤8000 content characters per lookup. Public search never replaces provider data; invocation remains runtime-only.
-
-Compile in context; judge unrefused needs at coverage threshold. Malformed or unavailable judgments remain unchecked. Named refusal affects named need; bare multineed partial refusal splits writers. Cache only single provider-need refusals; reentry retains counters.
-
-| Stage | Calls/recovery |
-|---|---|
-| Planning | Initial, diagnostic retry, increased-reasoning third; one answered replan. |
-| Selection | Retry once on empty batch. |
-| Alignment/question review/options/coverage | One call per applicable batch/check. |
-| Content | One fill; invalid values follow the parameter-decoding/default rules. |
-| Catalogue bodies | Initial plus two repairs; failing bodies revert to defaults; outside-hole errors abandon generated bodies. |
-| Custom | Seven code asks per section-writing operation, including whole-screen/Surface, shared across drafts/edits/refusals/splits/reentry; ≤3 edits/draft; ≤1 final increased-reasoning whole ask in ordinary loop. |
-| Assembled repair | Two ordinary exact-edit asks. |
+| Planning | Three, including at most one increased-reasoning ask; one answered replan. |
+| Selection | One per distinct decision batch; one retry only for explicit empty response. |
+| Alignment/question review/options/coverage | One per applicable batch/check. |
+| Content | One fill per issued work; invalid values follow decoding/default rules. |
+| Catalogue bodies | Three per body including repairs. |
+| Custom | Seven per writing operation across drafts, edits, refusals, splits and reentry; ≤3 edits/draft; ≤1 increased-reasoning complete ask in ordinary recovery. |
+| Assembled repair | Two exact-edit asks. |
 | Whole Surface | Two complete asks, second increased reasoning. |
 | Surface refinement | Two change asks, second increased reasoning; failure retains original. |
-| Surface repairs | ≤2 per complete/change ask; consume that operation's custom-ask cap. |
+| Surface repairs | ≤2 per complete/change ask within custom cap. |
 
 | Response | Token budget |
 |---|---|
@@ -520,7 +383,9 @@ Compile in context; judge unrefused needs at coverage threshold. Malformed or un
 | Whole Surface | 14000, including increased reasoning |
 | Surface refinement | 8000, including increased reasoning |
 
-Stop at any nested cap; separate assembled and catalogue budgets never reset custom counters. Start complete; prefer edits for complete, nontruncated drafts, fresh drafts after failed edits. After whole response, escalate at edit cap or >2 preceding whole drafts. Ordinary loop ends after increased reasoning or absent response. Missing view terminator means truncation only with length/unknown stop and no refusal. Correct unread state once, duplicated clock or list ≤2 times. If repair repeats syntax diagnostics without changing offending source, stop or issue the final increased-reasoning ask. Stop repeated missed-need sets; retain runnable draft with fewest misses. Zero coverage rejects whole-screen drafts, leaves sections unchecked.
+Stop inference for exhausted work; the total cap stops all inference. Splitting, repair, fallback and reentry share originating budgets. Increased reasoning ends ordinary writing recovery. Prefer the admissible partial covering most requirements.
+
+### Runtime text generation
 
 Runtime text generation uses disclosed text-generation capability, ordinary bindings, explicit button and waiting/result/failure/retry states. Prompt ≤2000 UTF-16 units; default 80/max 300 words; identical-success reuse 3000ms; six calls per rolling minute; 30-answer cache. Consent, cancellation and owner isolation apply.
 
@@ -530,7 +395,7 @@ Use Deal UI update/effect/completion and [assembly preparation](#fragments-and-d
 
 Concrete operation/completion classes own status (idle/pending/ready/error/stale), sequence, phase, dependency revision, message, outcome (none/success/failure/unknown), optional validated result and multi-call per-step fields. Classification is separate from text.
 
-Capture arguments, sequence, phase, revision, Session lifetime and permission epoch. Unique call IDs per invocation or batch row admit one terminal reply each. Dependencies include assembly-derived reads, payload/row identity and validity. Edits increment affected revisions and invalidate downstream only; invalid drafts invalidate readiness despite retained values. Expired results may display stale, never satisfy calculations or actions.
+Capture arguments, sequence, phase, revision, Session lifetime and permission epoch. Unique call IDs per invocation or batch row admit one terminal reply each. Dependencies include assembly-derived reads, payload/row identity and validity. Edits increment affected revisions and invalidate downstream only. Preserve invalid drafts visibly and uncommitted with validation messages, separately from typed values; invalidate their dependents despite retained values. Expired results may display stale, never satisfy calculations or actions.
 
 No-op Deal UI updates still start effects; composer therefore owns admission:
 - Reset transition `accepted`; set after guards. Duplicate pending taps preserve invocation sequence, phase, revision and eligibility.
@@ -547,7 +412,7 @@ Require host-configured finite positive deadlines, time, memory and transport bo
 
 Dispatch constructs checked nominal actions from issued slots/bindings/payloads: literal strings; finite numbers matching `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`; booleans exactly true/false; null means no payload; structured pointer payloads use checked JSON. Bound row IDs differ from display indices.
 
-Persist source, original request/context, compiler/pack/contract identities, optional reproducible composition and authoritative state; exclude derived values, closures, permission tokens, admission markers and pending effects. Generate resolved-schema codecs with envelope `{schemaDigest: string, value: EncodedValue}`. Type IDs use compiler identities; digest ordered field/type/role schema plus imported declaration digests. EncodedValue tags: `["number", decimalString]`, `["negativeZero"]`, `["nan"]`, `["positiveInfinity"]`, `["negativeInfinity"]`, `["string", text]`, `["boolean", value]`, `["null"]`, `["undefined"]`, `["array", nodeId, elementTypeId, elements]`, `["record", nodeId, entries]`, `["class", nodeId, nominalId, entries]` or `["ref", nodeId]`. Entries are unique ordered `[name, EncodedValue]` pairs; omit optional absence. Use class declaration order, Record DEAL JSON own-key order. Saved-schema types preserve descriptors for empty and nested arrays under unknown Records. Finite decimals use shortest round-trip spelling; −0 has separate tag. Sequential first-traversal node IDs and refs preserve aliases and cycles. Digest-checked decode allocates nominal and typed containers, then checks and fills references. Atomically reject wrong tags, decimals, fields or identities, duplicate/dangling/incompatible IDs and unsupported leaves; wire cycles remain forbidden. Rebuild derived closures and references; incompatibility preserves saved data. Restore pending as stale, clear activation/accepted, pause clocks and revalidate expiry before recompute/mount. Stable UI identity owns timers, listeners and surfaces; identity loss releases them.
+Persist source, generation provenance (request/context, requirements, answers/evidence) when present, compiler/pack/contract identities, optional reproducible composition and authoritative state; exclude derived values, closures, permission tokens, admission markers and pending effects. Generate resolved-schema codecs with envelope `{schemaDigest: string, value: EncodedValue}`. Type IDs use compiler identities; digest ordered field/type/role schema plus imported declaration digests. EncodedValue tags: `["number", decimalString]`, `["negativeZero"]`, `["nan"]`, `["positiveInfinity"]`, `["negativeInfinity"]`, `["string", text]`, `["boolean", value]`, `["null"]`, `["undefined"]`, `["array", nodeId, elementTypeId, elements]`, `["record", nodeId, entries]`, `["class", nodeId, nominalId, entries]` or `["ref", nodeId]`. Entries are unique ordered `[name, EncodedValue]` pairs; omit optional absence. Use class declaration order, Record DEAL JSON own-key order. Saved-schema types preserve descriptors for empty and nested arrays under unknown Records. Finite decimals use shortest round-trip spelling; −0 has separate tag. Sequential first-traversal node IDs and refs preserve aliases and cycles. Digest-checked decode allocates nominal and typed containers, then checks and fills references. Atomically reject wrong tags, decimals, fields or identities, duplicate/dangling/incompatible IDs and unsupported leaves; wire cycles remain forbidden. Rebuild derived closures and references; incompatibility preserves saved data. Restore pending as stale, clear activation/accepted, pause clocks and revalidate expiry before recompute/mount. Stable UI identity owns timers, listeners and surfaces; identity loss releases them.
 
 ## UI vocabulary and Deal UI mapping
 
@@ -684,13 +549,13 @@ Card components: AppTheme, Column, Row, Layers, Motion, Text, NumberText, Spacer
 
 Atomic DEAL/Deal UI source edits: `{revision: string, digest: string, edits: [{file: "deal" or "dealui", search: string, replace: string}]}`. Controller issues opaque revision and lowercase SHA-256 of compact `JSON.stringify({deal, dealui})` UTF-8 bytes in that key order. Require both matches; searches are nonempty, exact, unique and disjoint in originals. Apply all or none; rejection preserves source, revision and diagnostics, never authorizes overwrite. Fresh or widened drafts are separate candidates. Before assembly, internal edits use region names for `file` and serialize ordered `{classes,fields,functions,view}` for hashing; syntax may be invalid. `load` preserves authored bytes and receives external changes; `source` returns accepted bytes.
 
-Live refinement prepares an effect-suppressed replacement store. On the serialized Session lane, schema-copy latest authoritative state by stable owner/field identity and exact resolved type; new fields keep initializers, explicitly removed fields disappear, incompatible retained fields reject. Apply restoration invalidation, recompute, validate and check the candidate view. Atomically replace source/store/display only on success; otherwise retain old Session/data. Successful replacement disposes the old store, invalidating its calls/completions; no external work is replayed.
+Live refinement prepares an effect-suppressed replacement store. On the serialized Session lane, schema-copy latest authoritative state by stable owner/field identity and exact resolved type; new fields keep initializers, explicitly removed fields disappear, incompatible retained fields reject. Apply restoration invalidation, recompute, validate and check coverage and view. Reject regressions outside explicit user changes. Atomically commit source, requirements, store and display on success; otherwise retain the old Session and data. Successful replacement disposes the old store, invalidating its calls/completions; no external work is replayed.
 
 ### Structural editing
 
-`Composition { screen: Screen; bindings: {bindingId: ActionBinding, ...}; actions: {descriptorId: ActionDescriptor, ...}; connections: Connection[] }` stores definitions and selections with resolved import and nominal identities, never generation-store aliases. Enable structural edits only while deterministic projection matches canonical bytes; incompatible text edits invalidate record. Runtime bindings use compiled metadata, not editable copies.
+Retain reproducible composition with resolved import and nominal identities, never generation-store aliases. Structural edits require projection matching canonical bytes; incompatible text edits invalidate composition, not requirements. Runtime bindings use compiled metadata.
 
-Selector chooses add/remove/replace/move-to-top/move-to-bottom, target and applicable new kind at structural-edit threshold.
+Structural changes add, remove, replace or move to top/bottom; apply the structural-edit threshold to inferred choices.
 
 Reject:
 - Composer-part targets or duplicate catalogue kinds.
@@ -698,13 +563,13 @@ Reject:
 - Catalogue addition when six catalogue instances exist; exclude parts, custom and notices. Initial generation has no such limit.
 - Moves in nonstack layouts.
 
-Discover sources and fill live additions → rebuild as revision-bound edit → compile/check → commit on success, otherwise retain original.
+Resolve additions using construction policy; rebuild as revision-bound edits. Apply live refinement and coverage admission.
 
 ### Checking
 
-Production-compile/load final executable; verify manifest imports/pack digests, ownership, readiness/dependency order, drivers, initialization/restoration and action reachability. Reject unreachable handlers; check drafts in issued context. Isolated startup renders trees/Surfaces; reject traps, not valid single-root UIs. Invoke handlers twice with number 1, boolean true, string "12" or pointer-down (12,12); rerender successes. Synthetic-input traps restore state; startup/render/runaway traps reject. Discard effects. Surface script: center tap, lower drag, right tap, middle drag, 240 frames at 16ms; reject missing/blank/unchanged frame scenes. Unchanged embedded scenes try ≤6 buttons, ≤120 extra frames each. Mechanical checks do not prove semantic completion.
+Production-compile/load final executable; verify manifest imports/pack digests, ownership, readiness/dependency order, drivers, initialization/restoration and action reachability. Reject unreachable handlers; check drafts in issued context. Isolated startup renders trees/Surfaces; reject traps, not valid single-root UIs. Invoke handlers twice with number 1, boolean true, string "12" or pointer-down (12,12); rerender successes. Synthetic-input traps restore state; startup/render/runaway traps reject. Discard effects. Surface script: center tap, lower drag, right tap, middle drag, 240 frames at 16ms; reject missing/blank/unchanged frame scenes. Unchanged embedded scenes try ≤6 buttons, ≤120 extra frames each. Mechanical checks do not prove semantic completion. Delivery requires all unchanged [acceptance journeys](../tests/scenarios/README.md) on a physical device with fresh inference; fixtures and partials cannot substitute.
 
-Only source diagnostics, validated coverage gaps or trusted execution feedback authorize repair. Preserve provider/transport/authentication/infrastructure/cancellation/cleanup classifications and primary/cleanup evidence. One ask is one dispatched inference request, including failures and tool continuations; response tool calls/edits and execution add none. No hidden retries.
+Recovery requires response/source diagnostics, validated coverage gaps or trusted execution feedback. Scoped authority denials leave affected needs open, never authorize the denied operation. Terminal admission and operational failures prohibit repair and older partials. Preserve provider/transport/authentication/infrastructure/cancellation/cleanup classifications and primary/cleanup evidence. One ask counts each dispatched inference request, including failures and tool continuations; response tool calls, edits and execution add none. No hidden retries.
 
 ### Observation
 
