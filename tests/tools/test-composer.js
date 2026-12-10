@@ -22,7 +22,7 @@ const groups={
  validation:[['rejects'],['disclosureReplay'],['assemblyRejects'],['effectCompletion'],['definitionConflict'],['admissionCases'],['readerConnection'],['bindingReasons'],['inputDraftView'],['customWholeTrigger'],['sceneRejects']],
  basics:[['construct','result'],['booleanFigure','boolean'],['writtenFormula'],['writtenFormulaCases'],['writtenFormulaPart','written'],['customCalculation','customCalculation'],['customGapCalculation','customGapCalculation']],
  clocks:[['clockRestoreNames'],['clockPart','clock'],['clockInputPart','clockInput'],['clockNeedSource','clockNeed'],['clockDurationUnbuilt'],['clockRejects']],
- operations:[['nonDirectReturnChain'],['planOperation','operation'],['descriptorDraft','descriptor'],['contextOperation','contextOperation'],['triggerOperations','trigger'],['stopwatchTrigger'],['assemblyCases','assembly']],
+ operations:[['nonDirectReturnChain'],['planOperation','operation'],['bindingSourceAgreement'],['customGapOperation'],['descriptorDraft','descriptor'],['contextOperation','contextOperation'],['triggerOperations','trigger'],['stopwatchTrigger'],['assemblyCases','assembly']],
  entries:[['entriesNeedPart','entries'],['entriesEmptyPart','entriesEmpty'],['rowTapPart','rowTap'],['seedDefaults','seedDefaults'],['figureRejects','figureRejects'],['entryAggregateCases','entryAggregate']],
  presentation:[['presentationCases','presentation'],['foreignAction','foreign'],['numericTextCase','numericText'],['writtenDraftCase','writtenDraft']],
 };

@@ -98,7 +98,10 @@ function declares(schema: embedding.WireType, type: string): boolean {
   if (type.endsWith("[]")) { return schema.kind === "array" && declares(schema.element as embedding.WireType,type.substring(0,type.length-2)); }
   return declarationType(schema) === type;
 }
-function compatible(actual: embedding.WireType, expected: embedding.WireType): boolean {
+// Whether one issued wire domain is inside a frozen parameter's. The one resolution path asks this to
+// decide whether an issued typed source can fill a parameter, and the Bind stage asks it again before a
+// binding is issued, so resolution and issuance never disagree about compatibility.
+export function compatible(actual: embedding.WireType, expected: embedding.WireType): boolean {
   if (actual.kind !== expected.kind) { return false; }
   if (actual.kind === "number") { return actual.minimumNumber >= expected.minimumNumber && actual.maximumNumber <= expected.maximumNumber; }
   if ((actual.kind === "string" || actual.kind === "array") && actual.maximum > expected.maximum) { return false; }

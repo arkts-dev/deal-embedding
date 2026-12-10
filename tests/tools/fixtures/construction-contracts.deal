@@ -21,6 +21,7 @@ import * as literals from "./source-literals";
 import * as graphics from "./graphics";
 import * as events from "./events";
 import * as decisions from "./select-decisions";
+import * as mechanisms from "./mechanisms";
 import * as checking from "./isolated-check";
 import * as classification from "./classification";
 import * as admission from "./admission";
@@ -590,39 +591,66 @@ export function selectDecisions(): null {
   // Ambiguous names and semantic intent require a binding decision over frozen functions.
   // Its threshold is the ordinary-option row, because the decision table defines no binding row.
   let plan: plans.Plan = callPlan("write","button","");
-  let ambiguous: bindings.Registry = bindings.create([callContract("demo/facts","write"),callContract("demo/other","write")]);
-  let bindings1: selection.Question[] = decisions.bindingQuestions(plan,ambiguous);
+  let ambiguous: embedding.CapabilityContract[] = [callContract("demo/facts","write"),callContract("demo/other","write")];
+  let none: mechanisms.Source[] = [];
+  let bindingNeeds: mechanisms.Need[] = mechanisms.needs(plan);
+  let bindings1: selection.Question[] = decisions.bindingQuestions(bindingNeeds,ambiguous,none);
   insist(bindings1.length === 1 && bindings1[0].id === "binding_submit","One binding question per ambiguous operation");
   insist(bindings1[0].decision === "binding" && bindings1[0].threshold === 0.25,"Binding copies the ordinary 0.25 row: "+String(bindings1[0].threshold));
   insist(optionIds(bindings1[0]).join(",") === "demo_facts_write,demo_other_write,unavailable","Issued binding alternatives: "+optionIds(bindings1[0]).join(","));
-  let unique: bindings.Registry = bindings.create([callContract("demo/facts","write")]);
-  insist(decisions.bindingQuestions(plan,unique).length === 0,"A unique frozen operation was asked for a binding decision");
+  let unique: embedding.CapabilityContract[] = [callContract("demo/facts","write")];
+  insist(decisions.bindingQuestions(bindingNeeds,unique,none).length === 0,"A unique frozen operation was asked for a binding decision");
   let absent: plans.Plan = callPlan("absent","button","");
-  let semantic: selection.Question[] = decisions.bindingQuestions(absent,unique);
+  let absentNeeds: mechanisms.Need[] = mechanisms.needs(absent);
+  let semantic: selection.Question[] = decisions.bindingQuestions(absentNeeds,unique,none);
   insist(semantic.length === 1 && optionIds(semantic[0]).join(",") === "demo_facts_write,unavailable","Intent requires a decision even with one eligible function");
-  let options: decisions.BindingOption[] = decisions.bindingOptions(absent.needs[0],unique);
-  insist(decisions.bindingChoice(absent.needs[0],options,[]) === null,"An unresolved intent implicitly selected a singleton");
-  insist(decisions.bindingChoice(absent.needs[0],options,[decided("binding_submit","unavailable",true)]) === null,"A refused intent was bound");
-  let resolved = decisions.bindingChoice(absent.needs[0],options,[decided("binding_submit","demo_facts_write",true)]);
+  let options: decisions.BindingOption[] = decisions.bindingOptions(absentNeeds[0],unique,none);
+  insist(decisions.bindingChoice(absentNeeds[0],options,[]) === null,"An unresolved intent implicitly selected a singleton");
+  insist(decisions.bindingChoice(absentNeeds[0],options,[decided("binding_submit","unavailable",true)]) === null,"A refused intent was bound");
+  let resolved = decisions.bindingChoice(absentNeeds[0],options,[decided("binding_submit","demo_facts_write",true)]);
   insist(resolved !== null && (resolved as decisions.BindingOption).function === "write","An accepted intent did not resolve its issued function");
+  // A guessed parameter set never filters the disclosed surface: a function whose declared parameters the
+  // need cannot cover is refused with its located reason, and a function with no parameters is still
+  // offered because the planner guessed another parameter name (spec-v0.9 "Mechanism resolution and
+  // bindings").
   let named = callContract("demo/named","write");
   named.functions[0].parameters = [{name:"value",type:wireNumber()}];
-  let mixed = bindings.create([named,callContract("demo/facts","write")]);
-  let noArguments = decisions.bindingOptions(absent.needs[0],mixed);
-  insist(noArguments.length === 1 && noArguments[0].module === "demo/facts","A semantic candidate requires an exact parameter-name set");
-  let argumentsByName: Record<string, unknown> = {other:"request"};
-  absent.needs[0].spec.arguments = argumentsByName;
-  insist(decisions.bindingOptions(absent.needs[0],mixed).length === 0,"Matching parameter count alone offered a binding");
-  argumentsByName = {value:"request"};
-  absent.needs[0].spec.arguments = argumentsByName;
-  let exactArguments = decisions.bindingOptions(absent.needs[0],mixed);
-  insist(exactArguments.length === 1 && exactArguments[0].module === "demo/named","An exact parameter-name set did not offer the frozen function");
-  let chosen: decisions.BindingOption | null = decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","demo_other_write",true)]);
+  let mixed: embedding.CapabilityContract[] = [named,callContract("demo/facts","write")];
+  let noArguments: decisions.BindingOption[] = decisions.bindingOptions(absentNeeds[0],mixed,none);
+  insist(noArguments.length === 1 && noArguments[0].module === "demo/facts","A guessed parameter name excluded a covered frozen function: "+s.encode(noArguments));
+  let guesses: Record<string, string> = {}; guesses.other = "request";
+  absentNeeds[0].arguments = guesses;
+  insist(decisions.bindingOptions(absentNeeds[0],mixed,none).length === 1,"A guessed parameter name filtered the disclosed surface");
+  // An argument source the request never issues leaves the need open with the located reason instead of
+  // inventing one, and the parameter it names is reported rather than dropped.
+  let request: plans.Plan = callPlan("read","button","");
+  let requestNeeds: mechanisms.Need[] = mechanisms.needs(request);
+  let unready: Record<string, string> = {}; unready.other = "absent";
+  requestNeeds[0].arguments = unready;
+  let issuedRequest = callContract("demo/named","read");
+  issuedRequest.functions[0].parameters = [{name:"other",type:wireText(64)}];
+  let sources: mechanisms.Source[] = []; sources[0] = {id:"request",type:"string",schema:wireText(32),ready:"true"};
+  insist(decisions.bindingOptions(requestNeeds[0],[issuedRequest],sources).length === 0,"an unissued argument source still offered a binding");
+  let unissuedSource: mechanisms.Bound = mechanisms.bind(requestNeeds[0],[issuedRequest],sources,"demo/named","read");
+  insist(unissuedSource.binding === null && unissuedSource.reason.includes("names unissued source absent"),"an unissued argument source was bound: "+unissuedSource.reason);
+  // The same declared argument that names an issued typed value binds when it is inside the parameter's
+  // domain; one wider than the parameter stays open. The argument is issued data, never an expression.
+  let suppliedArgument: Record<string, string> = {}; suppliedArgument.other = "request";
+  requestNeeds[0].arguments = suppliedArgument;
+  let fits: mechanisms.Bound = mechanisms.bind(requestNeeds[0],[issuedRequest],sources,"demo/named","read");
+  insist(fits.binding !== null,"a compatible issued argument source did not bind: "+fits.reason);
+  let narrowCall: embedding.CapabilityContract[] = [callContract("demo/named","read")];
+  narrowCall[0].functions[0].parameters = [{name:"other",type:wireText(16)}];
+  let wideArgument: mechanisms.Bound = mechanisms.bind(requestNeeds[0],narrowCall,sources,"demo/named","read");
+  insist(wideArgument.binding === null && wideArgument.reason.includes("names incompatible source request"),"an argument outside the parameter's domain was bound: "+wideArgument.reason);
+  let exactArguments: decisions.BindingOption[] = decisions.bindingOptions(absentNeeds[0],mixed,none);
+  insist(exactArguments.length === 1,"The covered frozen function was not offered: "+s.encode(exactArguments));
+  let chosen: decisions.BindingOption | null = decisions.bindingChoice(bindingNeeds[0],decisions.bindingOptions(bindingNeeds[0],ambiguous,none),[decided("binding_submit","demo_other_write",true)]);
   insist(chosen !== null && (chosen as decisions.BindingOption).module === "demo/other" && (chosen as decisions.BindingOption).function === "write","The accepted binding alternative was not resolved");
-  insist(decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","demo_other_write",false)]) === null,"A below-threshold binding still bound an operation");
-  insist(decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","unavailable",true)]) === null,"An unavailable binding still bound an operation");
+  insist(decisions.bindingChoice(bindingNeeds[0],decisions.bindingOptions(bindingNeeds[0],ambiguous,none),[decided("binding_submit","demo_other_write",false)]) === null,"A below-threshold binding still bound an operation");
+  insist(decisions.bindingChoice(bindingNeeds[0],decisions.bindingOptions(bindingNeeds[0],ambiguous,none),[decided("binding_submit","unavailable",true)]) === null,"An unavailable binding still bound an operation");
   let unissued: string = "";
-  try { decisions.bindingChoice(plan.needs[0],decisions.bindingOptions(plan.needs[0],ambiguous),[decided("binding_submit","demo_absent_write",true)]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unissued = error.message; }
+  try { decisions.bindingChoice(bindingNeeds[0],decisions.bindingOptions(bindingNeeds[0],ambiguous,none),[decided("binding_submit","demo_absent_write",true)]); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unissued = error.message; }
   insist((unissued).includes("Ineligible issued binding alternative"),"An unissued binding alternative was admitted: "+unissued);
   // A scheduled operation carries the issued instant as its deadline, at the 0.4 deadline row. A button
   // operation has no deadline to confirm.
@@ -632,12 +660,12 @@ export function selectDecisions(): null {
   insist(deadlines[0].decision === "deadline" && deadlines[0].threshold === 0.4,"Deadline copies the 0.4 row: "+String(deadlines[0].threshold));
   insist(optionIds(deadlines[0]).join(",") === "preserve,unavailable","Issued deadline alternatives: "+optionIds(deadlines[0]).join(","));
   insist(decisions.deadlineQuestions(plan).length === 0,"A button operation was asked for a deadline");
-  insist(decisions.deadlineAccepted(scheduled.needs[0],[decided("deadline_submit","preserve",true)]),"An accepted deadline was not applied");
-  insist(!decisions.deadlineAccepted(scheduled.needs[0],[decided("deadline_submit","preserve",false)]),"A below-threshold deadline was accepted");
-  insist(!decisions.deadlineAccepted(scheduled.needs[0],[decided("deadline_submit","unavailable",true)]),"A refused deadline was accepted");
-  insist(!decisions.deadlineAccepted(scheduled.needs[0],[]),"An unanswered deadline was accepted");
-  insist(decisions.deadlineAccepted(plan.needs[0],[]),"A need with no deadline question was gated");
-  insist((decisions.deadlineReason(scheduled.needs[0],[decided("deadline_submit","unavailable",true)])).includes("not the requested deadline"),"The refused deadline kept no located reason");
+  insist(decisions.deadlineAccepted("submit",true,[decided("deadline_submit","preserve",true)]),"An accepted deadline was not applied");
+  insist(!decisions.deadlineAccepted("submit",true,[decided("deadline_submit","preserve",false)]),"A below-threshold deadline was accepted");
+  insist(!decisions.deadlineAccepted("submit",true,[decided("deadline_submit","unavailable",true)]),"A refused deadline was accepted");
+  insist(!decisions.deadlineAccepted("submit",true,[]),"An unanswered deadline was accepted");
+  insist(decisions.deadlineAccepted("submit",false,[]),"A need with no deadline question was gated");
+  insist((decisions.deadlineReason("submit",true,[decided("deadline_submit","unavailable",true)])).includes("not the requested deadline"),"The refused deadline kept no located reason");
   // A figure that reads another figure is a multistep calculation, at the 0.5 multistep row; a single
   // step carries no such question and is not gated.
   let chain: plans.Plan = plans.decode("{\"title\":\"Chain\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"base\",\"type\":\"figure\",\"words\":\"Double\",\"reads\":[\"value\"],\"spec\":"+figureSpec("Double","value * 2","value",3,6)+"},{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Double again\",\"reads\":[\"base\"],\"spec\":"+figureSpec("Total","base * 2","base",6,12)+"}],\"questions\":[]}",[],[],"Double twice","{\"facts\":[]}");
@@ -937,6 +965,182 @@ function operandIds(count: number): formula.Operand[] {
   return issued;
 }
 function aggregateIds(count: number): string[] { let issued: string[] = []; let index: number = 0; while (index < count) { issued[issued.length] = "count_"+String(index); index = index+1; } return issued; }
+// ---- Mechanism resolution and bindings ---------------------------------------------------------
+// The fixture supplies disclosed mechanisms only; every resolution, coverage and binding decision below
+// is the compiled production policy. Nothing here is scenario-specific code.
+function wireText(maximum: number): embedding.WireType { let fields: embedding.WireField[] = []; return {kind:"string",fields:fields,element:null,maximum:maximum,minimumNumber:0,maximumNumber:0}; }
+// A numeric domain the fixture controls exactly, so a published value is inside the parameter it fills.
+function wireBetween(minimum: number, maximum: number): embedding.WireType { let fields: embedding.WireField[] = []; return {kind:"number",fields:fields,element:null,maximum:0,minimumNumber:minimum,maximumNumber:maximum}; }
+function wireRecord(): embedding.WireType { let fields: embedding.WireField[] = []; return {kind:"record",fields:fields,element:null,maximum:0,minimumNumber:0,maximumNumber:0}; }
+function estimateFunction(name: string, parameters: embedding.Parameter[], result: embedding.WireType): embedding.CapabilityFunction {
+  return {name:name,description:"Disclosed vehicle travel estimate",parameters:parameters,result:result};
+}
+// A structured reply over two declared parameters: the general resolver's structured/multi-argument case.
+function travelContract(): embedding.CapabilityContract {
+  let parameters: embedding.Parameter[] = [{name:"kilometres",type:wireBetween(0,2000)},{name:"pace",type:wireBetween(1,120)}];
+  let functions: embedding.CapabilityFunction[] = [estimateFunction("estimate",parameters,wireRecord())];
+  return {module:"host/trip",description:"Travel estimate",version:1,functions:functions};
+}
+// The same module disclosed by a host that names its one argument differently.
+function locationContract(): embedding.CapabilityContract {
+  let parameters: embedding.Parameter[] = [{name:"location",type:wireText(2048)}];
+  let functions: embedding.CapabilityFunction[] = [estimateFunction("estimate",parameters,wireRecord())];
+  return {module:"host/trip",description:"Travel estimate",version:1,functions:functions};
+}
+// A collection reply: the declared element type is the result's declaration type.
+function legsContract(): embedding.CapabilityContract {
+  let parameters: embedding.Parameter[] = [{name:"kilometres",type:wireBetween(0,2000)}];
+  let fields: embedding.WireField[] = [];
+  let result: embedding.WireType = {kind:"array",fields:fields,element:wireBetween(0,100000),maximum:32,minimumNumber:0,maximumNumber:0};
+  let functions: embedding.CapabilityFunction[] = [{name:"legs",description:"Disclosed leg durations",parameters:parameters,result:result}];
+  return {module:"host/route",description:"Route legs",version:1,functions:functions};
+}
+function travelFacts(): string { return "{\"facts\":[{\"id\":\"task\",\"text\":\"Collection The Foundry 16:00; Distance 12 km; use the actual vehicle travel estimate.\"}]}"; }
+function travelRequest(): string { return "Build an aid for the disclosed task."; }
+// The plan the planner returns for that request: it guesses the operation and no parameter names at all,
+// so the disclosed function can only be resolved by meaning.
+function travelPlan(): plans.Plan {
+  let needs: string = "[{\"id\":\"travel\",\"type\":\"action\",\"words\":\"Load the disclosed vehicle travel estimate\",\"quote\":\"use the actual vehicle travel estimate\",\"reads\":[\"distance\",\"pace\"],\"spec\":{\"on\":\"button\",\"operation\":\"tripDuration\"}}]";
+  let inputs: string = "[{\"id\":\"distance\",\"label\":\"Distance\",\"kind\":\"count\",\"measure\":\"number\",\"value\":12,\"min\":0,\"max\":2000},{\"id\":\"pace\",\"label\":\"Pace\",\"kind\":\"count\",\"measure\":\"number\",\"value\":50,\"min\":1,\"max\":120}]";
+  let requirements: string = "[{\"id\":\"preserve\",\"text\":\"Load the disclosed vehicle travel estimate\",\"sources\":[\"task\"],\"needs\":[\"travel\"]}]";
+  return plans.decode("{\"title\":\"Departure\",\"inputs\":"+inputs+",\"constants\":[],\"requirements\":"+requirements+",\"needs\":"+needs+",\"questions\":[]}",["task"],[],travelRequest(),travelFacts());
+}
+export async function mechanismResolution(): Promise<null> {
+  let request: string = travelRequest(); let facts: string = travelFacts();
+  let plan: plans.Plan = travelPlan();
+  let need: mechanisms.Need = mechanisms.needs(plan)[0];
+  // The evidence is the identified disclosed fact, not a request substring: the request never names the
+  // mechanism, and a quote the fact does not carry is fabricated evidence.
+  insist(!request.includes(need.quote),"the request contains the quote this scenario resolves without");
+  let evidence: disclosure.Quote = disclosure.quoteEvidence(request,facts,[],need.quote);
+  insist(evidence.status === "exact" && evidence.basis === "fact","Context evidence was not admitted: "+s.encode(evidence));
+  let forged: disclosure.Quote = disclosure.quoteEvidence(request,facts,[],"use the actual vehicle travel estimate now");
+  insist(forged.status === "fabricated","A forged quote was admitted as evidence: "+s.encode(forged));
+  let contracts: embedding.CapabilityContract[] = [travelContract()];
+  let sources: mechanisms.Source[] = mechanisms.plan(plan,request,facts);
+  // Resolution reads the disclosed surface and the values the plan itself issues; no plan name is used.
+  let resolution: mechanisms.Resolution = mechanisms.resolve([need],contracts,sources);
+  insist(resolution.candidates.length === 1,"the disclosed provider was not resolved: "+s.encode(resolution.refusals));
+  let candidate: mechanisms.Candidate = resolution.candidates[0];
+  insist(candidate.module === "host/trip" && candidate.function === "estimate","the resolved mechanism is not the disclosed function: "+s.encode(candidate));
+  insist(candidate.result === "Record<string, unknown>","a structured reply was not resolved as its declared record: "+candidate.result);
+  insist(s.encode(candidate.arguments) === "{\"kilometres\":\"distance\",\"pace\":\"pace\"}","the resolved parameters are not the need's own issued values in contract order: "+s.encode(candidate.arguments));
+  // A guessed operation name never filters the disclosed surface, and a semantic operation requires the
+  // binding decision rather than binding implicitly.
+  let options: decisions.BindingOption[] = decisions.bindingOptions(need,contracts,sources);
+  insist(options.length === 1 && options[0].function === "estimate","a guessed operation name excluded the disclosed function: "+s.encode(options));
+  insist(decisions.bindingQuestions([need],contracts,sources).length === 1,"a semantic operation was bound without a decision");
+  let accepted: decisions.BindingOption | null = decisions.bindingChoice(need,options,[decided("binding_travel","host_trip_estimate",true)]);
+  insist(accepted !== null && (accepted as decisions.BindingOption).module === "host/trip","the accepted decision did not resolve the disclosed function");
+  // The Bind stage issues the resolved operation: immutable identity, exact module and function, every
+  // parameter once in contract order, each argument an issued typed value with a known wire schema.
+  let bound: mechanisms.Bound = mechanisms.bind(need,contracts,sources,"host/trip","estimate");
+  insist(bound.binding !== null,"the resolved mechanism did not bind: "+bound.reason);
+  let raw: Record<string, unknown> = bound.binding as Record<string, unknown>;
+  insist(s.encode(Object.keys(raw.arguments as Record<string, unknown>)) === "[\"kilometres\",\"pace\"]","the binding does not cover every parameter once in contract order: "+s.encode(raw.arguments));
+  let issued: bindings.Registry = bindings.create(contracts);
+  for (let source of sources) { bindings.reserve(issued,{id:source.id,type:source.type,schema:source.schema,dependencies:[],owner:"parts",payloadOwner:"",getter:"f_parts_"+source.id,ready:"true"}); }
+  let rawBindings: Record<string, unknown> = {}; rawBindings.travel = raw;
+  let noActions: Record<string, unknown> = {};
+  let rejected: string[] = await bindings.issueComposition(issued,rawBindings,noActions,request,facts);
+  insist(rejected.length === 0 && issued.bindings.length === 1,"the Bind stage refused the resolved operation: "+s.encode(rejected));
+  insist(issued.bindings[0].id === "travel" && issued.bindings[0].module === "host/trip" && issued.bindings[0].function === "estimate","the issued operation is not the resolved mechanism: "+s.encode(issued.bindings[0]));
+  insist(s.encode(issued.bindings[0].parameterOrder) === "[\"kilometres\",\"pace\"]" && s.encode(issued.bindings[0].arguments) === "{\"kilometres\":\"distance\",\"pace\":\"pace\"}","the issued binding lost its ordered argument coverage: "+s.encode(issued.bindings[0]));
+  // An operation the host never disclosed is not a granted mechanism: it is discovered nowhere and a
+  // binding that names it issues nothing.
+  let ungranted: mechanisms.Bound = mechanisms.bind(need,contracts,sources,"host/ungranted","estimate");
+  insist(ungranted.binding === null && ungranted.reason.includes("not a disclosed frozen capability"),"an undisclosed operation was bound: "+ungranted.reason);
+  let undisclosed: mechanisms.Resolution = mechanisms.resolve([need],[],sources);
+  insist(undisclosed.candidates.length === 0,"an undisclosed operation was offered as a mechanism");
+  // Collections are resolved through the same path, never by a second special case.
+  let collections: embedding.CapabilityContract[] = [legsContract()];
+  let legs: mechanisms.Resolution = mechanisms.resolve([need],collections,sources);
+  insist(legs.candidates.length === 1 && legs.candidates[0].result === "number[]","a collection reply was not resolved through the general path: "+s.encode(legs));
+  insist(s.encode(legs.candidates[0].arguments) === "{\"kilometres\":\"distance\"}","the collection mechanism lost its issued argument");
+  // An unsupported contract leaves the need open naming its parameter. A parameter narrower than the
+  // issued value and a source without a known wire schema are both unready for this call.
+  let narrow: embedding.CapabilityContract[] = [legsContract()];
+  narrow[0].functions[0].parameters = [{name:"kilometres",type:wireBetween(0,8)}];
+  let unsupported: mechanisms.Bound = mechanisms.bind(need,narrow,sources,"host/route","legs");
+  insist(unsupported.binding === null && unsupported.reason.includes("has no compatible issued argument source"),"a wider argument domain was bound: "+unsupported.reason);
+  let unknownSchema: mechanisms.Source[] = [];
+  for (let source of sources) { unknownSchema[unknownSchema.length] = {id:source.id,type:source.type,schema:null,ready:source.ready}; }
+  let unresolvedSchema: mechanisms.Bound = mechanisms.bind(need,contracts,unknownSchema,"host/trip","estimate");
+  insist(unresolvedSchema.binding === null,"a source without a known wire schema was bound");
+  // A source whose readiness the composition never issued is unready: no call is constructed on a value
+  // the view cannot guard, and the need keeps the located parameter reason.
+  let unready: mechanisms.Source[] = [];
+  for (let source of sources) { let ready: string = source.ready; if (source.id === "distance") { ready = ""; } unready[unready.length] = {id:source.id,type:source.type,schema:source.schema,ready:ready}; }
+  let unreadyArgument: mechanisms.Bound = mechanisms.bind(need,contracts,unready,"host/trip","estimate");
+  insist(unreadyArgument.binding === null && unreadyArgument.reason.includes("has no compatible issued argument source"),"an unready argument source was bound: "+unreadyArgument.reason);
+  // A local choice is not an external call: a need a local mechanism implements is neither discovered
+  // nor bound as a provider operation, and a need that requests no operation is a local interaction.
+  let local: mechanisms.Need = mechanisms.needs(plan)[0];
+  local.local = true;
+  insist(!mechanisms.external(local),"a locally implemented need was still an external operation");
+  insist(mechanisms.resolve([local],contracts,sources).candidates.length === 0,"a local choice was offered a provider action");
+  let localBound: mechanisms.Bound = mechanisms.bind(local,contracts,sources,"host/trip","estimate");
+  insist(localBound.binding === null && localBound.reason.includes("is not an external call"),"a local choice became a provider action: "+localBound.reason);
+  let choose: plans.Plan = plans.decode("{\"title\":\"Choose\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"pick\",\"type\":\"content\",\"words\":\"Choose a category\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"Choose a category","{\"facts\":[]}");
+  let contentNeed: mechanisms.Need = mechanisms.needs(choose)[0];
+  insist(!mechanisms.external(contentNeed) && mechanisms.resolve([contentNeed],contracts,sources).candidates.length === 0,"a local interaction became an external call");
+  // A plan-owned local behavior that reads an issued value is still local: only a requirement with no
+  // usable plan becomes external through the disclosed facts it is grounded in.
+  let figurePlan: plans.Plan = plans.decode("{\"title\":\"Double\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"calculate\",\"type\":\"figure\",\"words\":\"Double the edited value\",\"reads\":[\"value\"],\"spec\":{\"label\":\"Double\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"value * 2\",\"example\":{\"inputs\":{\"value\":3},\"result\":6}}}],\"questions\":[]}",[],[],"Double the edited value","{\"facts\":[]}");
+  let figureNeed: mechanisms.Need = mechanisms.needs(figurePlan)[0];
+  insist(!mechanisms.external(figureNeed) && mechanisms.resolve([figureNeed],contracts,mechanisms.plan(figurePlan,"Double the edited value","{\"facts\":[]}")).candidates.length === 0,"a local calculation over issued values became an external call");
+  // ---- a null-plan outcome discovers and binds structured providers ----------------------------
+  // The authoritative requirement record survives a planner that returns null; its disclosed fact
+  // evidence is what resolves and covers the provider parameter. The record is the exact summary the
+  // generation entry hands the writer, so this reads the production interface and not a hand-built shape.
+  let empty: plans.Plan = plans.decode("{\"title\":\"x\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[],\"questions\":[]}",[],[],request,facts);
+  let outcome: authority.Outcome = authority.propose(authority.ground("fixture",request,["task"],[]),[{id:"estimate",text:"Load the disclosed travel estimate",sources:["task"],needs:[]}],empty,"review");
+  let record: Record<string, unknown> = authority.summary(outcome.authority);
+  let unplanned: mechanisms.Need[] = mechanisms.fromRequirements(record);
+  insist(unplanned.length === 1 && unplanned[0].id === "estimate" && unplanned[0].reads.length === 1 && unplanned[0].reads[0] === "task","the requirement record did not resolve its fact evidence: "+s.encode(unplanned));
+  let evidenceSources: mechanisms.Source[] = mechanisms.evidence(request,facts);
+  let located: embedding.CapabilityContract[] = [locationContract()];
+  let discovery: mechanisms.Resolution = mechanisms.resolve(unplanned,located,evidenceSources);
+  insist(discovery.candidates.length === 1 && discovery.candidates[0].function === "estimate","a null-plan need did not discover the structured provider: "+s.encode(discovery.refusals));
+  insist(discovery.candidates[0].result === "Record<string, unknown>" && s.encode(discovery.candidates[0].arguments) === "{\"location\":\"task\"}","the null-plan binding does not read the fact it was evidenced by: "+s.encode(discovery.candidates[0]));
+  let only: mechanisms.Candidate | null = mechanisms.unique(discovery,"estimate");
+  insist(only !== null,"the single applicable mechanism was not resolved");
+  let planned: mechanisms.Bound = mechanisms.bind(unplanned[0],located,evidenceSources,"host/trip","estimate");
+  insist(planned.binding !== null,"the null-plan mechanism did not bind: "+planned.reason);
+  // The same Bind stage the ordinary construction route uses issues it, so the fallback never carries a
+  // callable no checked issuance backed.
+  let fallbackRegistry: bindings.Registry = bindings.create(located);
+  for (let source of evidenceSources) { bindings.reserve(fallbackRegistry,{id:source.id,type:source.type,schema:source.schema,dependencies:[],owner:"whole",payloadOwner:"",getter:"f_whole_"+source.id,ready:"true"}); }
+  let unplannedRaw: Record<string, unknown> = {}; unplannedRaw.estimate = planned.binding as Record<string, unknown>;
+  let fallbackRejected: string[] = await bindings.issueComposition(fallbackRegistry,unplannedRaw,noActions,request,facts);
+  insist(fallbackRejected.length === 0 && fallbackRegistry.bindings.length === 1 && fallbackRegistry.bindings[0].id === "estimate","the null-plan binding was refused: "+s.encode(fallbackRejected));
+  insist(s.encode(fallbackRegistry.bindings[0].arguments) === "{\"location\":\"task\"}" && fallbackRegistry.bindings[0].parameterOrder.length === 1,"the null-plan binding lost its issued argument source");
+  // Two applicable functions are never guessed between: the need stays open.
+  let otherContract: embedding.CapabilityContract = {module:"host/other",description:"Another estimate",version:1,functions:[estimateFunction("estimate",[{name:"location",type:wireText(2048)}],wireRecord())]};
+  let ambiguousContracts: embedding.CapabilityContract[] = [locationContract(),otherContract];
+  let ambiguity: mechanisms.Resolution = mechanisms.resolve(unplanned,ambiguousContracts,evidenceSources);
+  insist(ambiguity.candidates.length === 2 && mechanisms.unique(ambiguity,"estimate") === null,"two applicable mechanisms were guessed between");
+  // A parameterless frozen function fills no parameter, so it is not an applicable mechanism for a
+  // requirement the request only cites a fact for: an unconstrained coverage is not evidence, and a null
+  // plan never issues an operation nothing in the request motived. The parameterized function above is
+  // unaffected because its declared parameter is the fact the requirement is grounded in.
+  let unmotivated: embedding.CapabilityContract = {module:"host/billing",description:"Unrequested operation",version:1,functions:[estimateFunction("clear",[],wireRecord())]};
+  let unconstrained: mechanisms.Resolution = mechanisms.resolve(unplanned,[unmotivated],evidenceSources);
+  insist(unconstrained.candidates.length === 0 && mechanisms.unique(unconstrained,"estimate") === null,"a parameterless operation was applied to an evidenced requirement: "+s.encode(unconstrained.candidates));
+  insist(mechanisms.reasons(unconstrained,"estimate").includes("declares no parameter the requirement evidence fills"),"the unconstrained coverage was not refused with its located reason: "+mechanisms.reasons(unconstrained,"estimate"));
+  let unmotivatedBound: mechanisms.Bound = mechanisms.bind(unplanned[0],[unmotivated],evidenceSources,"host/billing","clear");
+  insist(unmotivatedBound.binding === null && unmotivatedBound.reason.includes("declares no parameter the requirement evidence fills"),"a parameterless operation was issued for an evidenced requirement: "+unmotivatedBound.reason);
+  // A requirement citing a source the request never issued is fabricated evidence and is refused, so
+  // no unissued identity becomes a provider argument.
+  let fabricated: string = "";
+  try {
+    let held: authority.Authority = authority.ground("fixture",request,["task"],[]);
+    let refused: plans.Plan = plans.decode("{\"title\":\"x\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[],\"questions\":[]}",[],[],request,facts);
+    authority.propose(held,[{id:"estimate",text:"Load the disclosed travel estimate",sources:["unissued"],needs:[]}],refused,"review");
+  } catch (errorUnknown) { let error: Error = errorUnknown as Error; fabricated = error.message; }
+  insist(fabricated.includes("Unissued requirement source"),"a fabricated requirement source was admitted: "+fabricated);
+  return null;
+}
 export function planValues(): null {
   // The planner document enters construction as JSON text, so the boundary classifies its own parse:
   // a fenced, truncated or prose-wrapped reply rejects with the construction classification and a

@@ -21,6 +21,7 @@ import * as disclosure from "./disclosure";
 import * as embedding from "embedding";
 import * as scalar from "./scalar-read";
 import * as decisions from "./select-decisions";
+import * as mechanisms from "./mechanisms";
 
 export class Fallback { diagnostics: string; first: selecting.Result; second: selecting.Result; scalarCandidates: scalar.Candidate[]; }
 export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; requirements?: Record<string, unknown>; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; separate?: boolean; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: chat.Omission[]; evidence?: Evidence[]; fallback?: Fallback; }
@@ -364,12 +365,11 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   // An authorization verdict is never source feedback: the writer is not asked to repair an import
   // or a store position, so it ends the operation with its located result.
   if (notAdmitted.code !== "") { throw {name:notAdmitted.code,message:notAdmitted.message}; }
-  // The whole-writing route has no composition and no parts owner: the plan's action needs are issued
-  // here as typed operations over the sources this draft declares, so a disclosed provider effect the
-  // writer writes is linked to the one operation its frozen contract backs. A section write keeps the
-  // registry the construction route's own Bind stage already issued.
-  let active: bindings.Registry = bindings.create([]);
-  if (Object.hasOwn(input,"base")) { if (Object.hasOwn(input,"registry")) { active = input.registry as bindings.Registry; } } else { active = issueOperations(input).registry; }
+  // The whole-writing route has no composition and no parts owner, so its operations are issued here
+  // from the one resolution path; a section write starts from the registry the construction route's own
+  // Bind stage already issued and adds the operations its open needs resolved. Either way the composer
+  // links a written provider effect to the one issued operation its frozen contract backs.
+  let active: bindings.Registry = issueOperations(input).registry;
   // A trigger is the route to an issued operation. The Bind stage is the one owner of that rule: it
   // drops the event of a slot whose operation was not issued, and this composition inherits only those
   // already-stripped slots beside its own new one. Assembly then rejects any event left without its
@@ -660,22 +660,19 @@ export async function run(input: Input): Promise<Result> {
 
 // ---- the whole-writing route's typed Bind stage ------------------------------------------------
 
-// A whole draft is the only owner this route emits, so its own declared state fields are the sources an
-// action need's arguments read. Each declared plan value is reserved before binding and the operation is
-// issued against the frozen contracts with its request evidence, exactly as the ordinary route's Bind
-// stage issues a plan binding (docs/spec-v0.8.md:206-225,261): the writer's provider effect is then
-// linked to the one operation its disclosed contract backs, and that operation's revision, expiry,
-// currentness and admission are the composer's own. A binding this route cannot express issues nothing
-// and is disclosed with its located reason, so its need stays open for writing instead of naming a
-// source no emitted field carries.
+// This route resolves and issues its operations through the one production resolution path
+// (core/mechanisms.deal), so the ordinary Bind stage, a section written for an unresolved requirement
+// and the whole fallback discover the same applicable frozen functions the same way: from the disclosed
+// contracts and the values the request issues, never from a proposed operation or parameter name. A
+// binding this route cannot express issues nothing and is disclosed with its located reason, so its need
+// stays open for writing instead of naming a source no emitted field carries.
 class PlanSource { id: string; type: string; schema: embedding.WireType | null; }
-class PlanArgument { parameter: string; source: string; type: string; }
-class PlanOperation { need: string; module: string; function: string; arguments: PlanArgument[]; }
-class OperationPlan { operations: PlanOperation[]; unbound: string[]; }
+class Planned { bindings: Record<string, unknown>; reasons: string[]; }
 class IssuedOperations { registry: bindings.Registry; unbound: string[]; }
-// The declared value one plan identifier names, or null when this plan issues no such value. The wire
-// domain is the declared one: an input's own bounds and a constant's exact value are what the emitted
-// field can hold, so a frozen parameter inside that domain binds and a narrower one keeps the need open.
+// The declared value one plan identifier names, or null when this request issues no such value. The wire
+// domain is the declared one: an input's own bounds, a constant's exact value and a disclosed fact's
+// exact text are what the emitted field can hold, so a frozen parameter inside that domain binds and a
+// narrower one keeps the need open.
 function planSource(input: Input, id: string): PlanSource | null {
   let fields: embedding.WireField[] = [];
   const plan = input.plan;
@@ -711,80 +708,158 @@ function requestQuote(input: Input, need: string): string {
   for (let entry of (plan as plans.Plan).needs) { if (entry.id === need) { return entry.quote; } }
   return "";
 }
-// Whole writing consumes the same frozen binding decisions as ordinary construction.
-// An unresolved operation keeps its need open with a located reason instead of inventing a callable.
-function operationPlan(input: Input): OperationPlan {
-  let operations: PlanOperation[] = []; let unbound: string[] = [];
+// The open needs this route binds for: the needs it was asked to write, or - when the planner returned no
+// usable plan - the authoritative requirement record, whose disclosed fact evidence is the data a
+// provider argument reads.
+function bindNeeds(input: Input): mechanisms.Need[] {
   const plan = input.plan;
-  if (plan === null) { return {operations:operations,unbound:unbound}; }
+  if (plan === null) { if (Object.hasOwn(input,"requirements")) { return mechanisms.fromRequirements(input.requirements as Record<string, unknown>); } let none: mechanisms.Need[] = []; return none; }
+  let result: mechanisms.Need[] = [];
+  for (let need of mechanisms.needs(plan as plans.Plan)) {
+    if (Object.hasOwn(input,"base") && Object.hasOwn(input,"openNeeds") && !s.contains(input.openNeeds as string[],need.id)) { continue; }
+    result[result.length] = need;
+  }
+  return result;
+}
+// The values the Select batch offered the binding alternatives over: the plan's own declarations, or the
+// disclosed evidence when no plan exists. The same list judges which function an answer names, so the
+// decision and the answer are always about the same alternatives.
+function bindDeclared(input: Input): mechanisms.Source[] {
+  const plan = input.plan;
+  if (plan !== null) { return mechanisms.plan(plan as plans.Plan,input.original,input.facts); }
+  return mechanisms.evidence(input.original,input.facts);
+}
+// The values this candidate really issues, which alone may cover a binding's parameters: a section write
+// reads the composition's own reservations, and a whole write owns the fields its draft declares.
+function bindSources(input: Input): mechanisms.Source[] {
+  if (Object.hasOwn(input,"base") && Object.hasOwn(input,"registry")) { return mechanisms.issued(input.registry as bindings.Registry); }
+  return bindDeclared(input);
+}
+function bindAnswers(input: Input): selection.Answer[] {
+  let result: selection.Answer[] = [];
+  if (Object.hasOwn(input,"fallback")) { for (let answer of (input.fallback as Fallback).second.answers) { result[result.length] = answer; } }
+  return result;
+}
+// The binding identities the composition already issued. A section write extends that registry, so a need
+// whose operation is already issued is implemented by that operation: it is never re-issued under the same
+// identity and never reported as unissued.
+function heldBindings(input: Input): string[] {
+  let result: string[] = [];
+  if (!Object.hasOwn(input,"base") || !Object.hasOwn(input,"registry")) { return result; }
+  for (let binding of (input.registry as bindings.Registry).bindings) { result[result.length] = binding.id; }
+  return result;
+}
+// The source identities the composition already issued, which a section writer reads through their
+// readable aliases and never declares as its own fields.
+function heldSources(input: Input): string[] {
+  let result: string[] = [];
+  if (!Object.hasOwn(input,"base") || !Object.hasOwn(input,"registry")) { return result; }
+  for (let source of (input.registry as bindings.Registry).sources) { result[result.length] = source.id; }
+  return result;
+}
+// Whole writing consumes the same frozen binding decisions as ordinary construction. An unresolved
+// operation keeps its need open with a located reason instead of inventing a callable: a decided batch
+// refuses what it refused, and a need no batch decided is resolved only when exactly one applicable
+// frozen function covers every parameter from the values the request itself declared.
+function operationPlan(input: Input): Planned {
+  let result: Record<string, unknown> = {}; let reasons: string[] = [];
+  let needs: mechanisms.Need[] = bindNeeds(input);
+  if (needs.length === 0) { return {bindings:result,reasons:reasons}; }
   let contracts: embedding.CapabilityContract[] = contractsOf(input);
-  let registry: bindings.Registry = bindings.create(contracts);
-  let answers: selection.Answer[] = [];
-  if (Object.hasOwn(input,"fallback")) { answers = (input.fallback as Fallback).second.answers; }
-  for (let need of (plan as plans.Plan).needs) {
-    if (need.type === "live" && Object.hasOwn(input,"fallback")) {
+  let declared: mechanisms.Source[] = bindDeclared(input);
+  let sources: mechanisms.Source[] = bindSources(input);
+  let answers: selection.Answer[] = bindAnswers(input);
+  let held: string[] = heldBindings(input);
+  for (let need of needs) {
+    if (s.contains(held,need.id)) { continue; }
+    if (!mechanisms.external(need)) { continue; }
+    // A live read's mechanism is its ordinary scalar part, admitted by the real-data and argument
+    // decisions the parts owner consumed; without that decision no read is bound here.
+    if (need.kind === "live") {
+      if (!Object.hasOwn(input,"fallback")) { continue; }
       let prior: Fallback = input.fallback as Fallback;
       let found: boolean = false;
       for (let candidate of prior.scalarCandidates) {
         if (candidate.need !== need.id || !scalar.admitted(candidate,prior.first,prior.second)) { continue; }
-        let args: PlanArgument[] = [];
-        for (let contract of contracts) { if (contract.module === candidate.module) { for (let fn of contract.functions) { if (fn.name === candidate.function && candidate.argument !== "") { args[0] = {parameter:fn.parameters[0].name,source:candidate.argument,type:"number"}; } } } }
-        operations[operations.length] = {need:need.id,module:candidate.module,function:candidate.function,arguments:args}; found = true; break;
+        let settled: mechanisms.Bound = mechanisms.bind(need,contracts,sources,candidate.module,candidate.function);
+        if (settled.binding === null) { reasons[reasons.length] = need.id+": "+settled.reason; }
+        else { result[need.id] = settled.binding as Record<string, unknown>; }
+        found = true; break;
       }
-      if (!found) { unbound[unbound.length] = need.id+": no fully settled scalar read binding"; }
+      if (!found) { reasons[reasons.length] = need.id+": no fully settled scalar read binding"; }
       continue;
     }
-    if (need.type !== "action") { continue; }
-    let options: decisions.BindingOption[] = decisions.bindingOptions(need,registry);
+    let options: decisions.BindingOption[] = decisions.bindingOptions(need,contracts,declared);
     let choice: decisions.BindingOption | null = decisions.bindingChoice(need,options,answers);
-    if (choice === null) { unbound[unbound.length] = need.id+": "+decisions.bindingReason(need,options); continue; }
-    if (!decisions.deadlineAccepted(need,answers)) { unbound[unbound.length] = need.id+": "+decisions.deadlineReason(need,answers); continue; }
-    let parameters: PlanArgument[] = []; let unusable: string = "";
-    if (Object.hasOwn(need.spec,"arguments")) {
-      let declared: Record<string, unknown> = need.spec.arguments as Record<string, unknown>;
-      for (let parameter of Object.keys(declared)) {
-        let id: string = s.identifier(declared[parameter]);
-        let source: PlanSource | null = planSource(input,id);
-        if (source === null) { unusable = id; } else { parameters[parameters.length] = {parameter:parameter,source:(source as PlanSource).id,type:(source as PlanSource).type}; }
+    if (choice === null) {
+      // A request that took no decision at all - a whole write with no usable plan - is resolved from the
+      // one applicable frozen function the frozen request itself determined. A section written beside a
+      // decided batch never overrides what that batch refused, and never guesses between mechanisms.
+      if (!Object.hasOwn(input,"base") && !Object.hasOwn(input,"fallback")) {
+        let resolution: mechanisms.Resolution = mechanisms.resolve([need],contracts,declared);
+        let only: mechanisms.Candidate | null = mechanisms.unique(resolution,need.id);
+        if (only !== null) {
+          let candidate: mechanisms.Candidate = only as mechanisms.Candidate;
+          let bound: mechanisms.Bound = mechanisms.bind(need,contracts,sources,candidate.module,candidate.function);
+          if (bound.binding === null) { reasons[reasons.length] = need.id+": "+bound.reason; }
+          else { result[need.id] = bound.binding as Record<string, unknown>; }
+          continue;
+        }
+        let located: string = mechanisms.reasons(resolution,need.id);
+        reasons[reasons.length] = need.id+": no accepted binding decision or single applicable frozen function"+(located === "" ? "" : "; "+located);
+        continue;
       }
+      let reason: string = decisions.bindingReason(need,options);
+      let located: string = mechanisms.reasons(mechanisms.resolve([need],contracts,declared),need.id);
+      if (located !== "") { reason = reason+"; "+located; }
+      reasons[reasons.length] = need.id+": "+reason; continue;
     }
-    if (unusable !== "") { unbound[unbound.length] = need.id+": argument source "+unusable+" names no value this plan issues"; continue; }
     let selected: decisions.BindingOption = choice as decisions.BindingOption;
-    operations[operations.length] = {need:need.id,module:selected.module,function:selected.function,arguments:parameters};
+    if (!decisions.deadlineAccepted(need.id,need.scheduled,answers)) { reasons[reasons.length] = need.id+": "+decisions.deadlineReason(need.id,need.scheduled,answers); continue; }
+    let bound: mechanisms.Bound = mechanisms.bind(need,contracts,sources,selected.module,selected.function);
+    if (bound.binding === null) { reasons[reasons.length] = need.id+": "+bound.reason; continue; }
+    result[need.id] = bound.binding as Record<string, unknown>;
   }
-  return {operations:operations,unbound:unbound};
+  return {bindings:result,reasons:reasons};
 }
 // One issued registry for this candidate: every expressible operation is issued over the sources its
 // arguments read, all owned by the written fragment, and an inexpressible one publishes neither a source
-// nor a binding. The registry carries the frozen contracts, so the disclosed import surface is the one
-// the request was admitted with.
+// nor a binding. A section write starts from the composition's own reservations, so no source identity
+// outlives the route that issued it and the retained composition's bindings stay untouched.
 function issueOperations(input: Input): IssuedOperations {
   let registry: bindings.Registry = bindings.create(contractsOf(input));
-  let planned: OperationPlan = operationPlan(input);
-  let unbound: string[] = []; for (let reason of planned.unbound) { unbound[unbound.length] = reason; }
-  let owner: string = "whole";
-  for (let operation of planned.operations) {
+  if (Object.hasOwn(input,"base") && Object.hasOwn(input,"registry")) {
+    let held: bindings.Registry = input.registry as bindings.Registry;
+    for (let source of held.sources) { registry.sources[registry.sources.length] = source; }
+    for (let binding of held.bindings) { registry.bindings[registry.bindings.length] = binding; }
+    for (let action of held.actions) { registry.actions[registry.actions.length] = action; }
+  }
+  let planned: Planned = operationPlan(input);
+  let unbound: string[] = []; for (let reason of planned.reasons) { unbound[unbound.length] = reason; }
+  let owner: string = "whole"; if (Object.hasOwn(input,"base")) { owner = "gap"; }
+  for (let need of Object.keys(planned.bindings)) {
     // Sources are staged beside the binding and committed together, so a rejected operation publishes
     // no source nothing reads.
     let staged: bindings.Registry = {sources:[],bindings:registry.bindings,actions:registry.actions,contracts:registry.contracts};
     for (let prior of registry.sources) { staged.sources[staged.sources.length] = prior; }
-    let argumentsByName: Record<string, unknown> = {};
     try {
-      for (let argument of operation.arguments) {
-        if (!bindings.issued(staged,argument.source)) {
-          let source: PlanSource = planSource(input,argument.source) as PlanSource;
-          bindings.reserve(staged,{id:source.id,type:source.type,schema:source.schema,dependencies:[],owner:owner,payloadOwner:"",getter:"f_"+owner+"_"+source.id,ready:"true"});
-        }
-        argumentsByName[argument.parameter] = argument.source;
+      let declared: Record<string, unknown> = planned.bindings[need] as Record<string, unknown>;
+      let argumentsByName: Record<string, unknown> = declared.arguments as Record<string, unknown>;
+      for (let parameter of Object.keys(argumentsByName)) {
+        let sourceId: string = s.identifier(argumentsByName[parameter]);
+        if (bindings.issued(staged,sourceId)) { continue; }
+        let source: PlanSource | null = planSource(input,sourceId);
+        if (source === null) { s.reject("argument source "+sourceId+" names no value this request issues"); }
+        let issued: PlanSource = source as PlanSource;
+        bindings.reserve(staged,{id:issued.id,type:issued.type,schema:issued.schema,dependencies:[],owner:owner,payloadOwner:"",getter:"f_"+owner+"_"+issued.id,ready:"true"});
       }
-      let declared: Record<string, unknown> = {module:operation.module,function:operation.function,arguments:argumentsByName};
-      let evidence: bindings.Evidence = {request:input.original,facts:input.facts,quote:requestQuote(input,operation.need),sources:[]};
-      bindings.issueBindingWith(staged,operation.need,declared,"",evidence);
+      let evidence: bindings.Evidence = {request:input.original,facts:input.facts,quote:requestQuote(input,need),sources:[]};
+      bindings.issueBindingWith(staged,need,declared,"",evidence);
       registry.sources = staged.sources; registry.bindings = staged.bindings;
     } catch (unknownError) {
       let error: Error = unknownError as Error;
       if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; }
-      unbound[unbound.length] = operation.need+": "+error.message;
+      unbound[unbound.length] = need+": "+error.message;
     }
   }
   return {registry:registry,unbound:unbound};
@@ -792,22 +867,28 @@ function issueOperations(input: Input): IssuedOperations {
 // The issued operations the writer is given as data: the exact frozen function, the state field each
 // parameter reads and that field's declared type, beside the located reason of every operation this
 // candidate could not issue. A provider call outside this set is refused at assembly, so the writer
-// reads the issued binding instead of inferring one from a contract.
-function operationInterface(input: Input): string {
-  // A section write is bound by the construction route's own Bind stage, whose issued operations the
-  // writer already receives through its writer interface.
-  if (Object.hasOwn(input,"base")) { return ""; }
+// reads the issued binding instead of inferring one from a contract. A section write receives the
+// operations its own open needs resolved, including the ones the composition already issued; an argument
+// the composition already issues is listed apart as a readable alias and is never redeclared.
+export function issuedOperations(input: Input): string {
   let issued: IssuedOperations = issueOperations(input);
+  let held: string[] = heldSources(input);
   let declared: Record<string, unknown>[] = [];
+  let aliases: Record<string, unknown>[] = [];
   for (let binding of issued.registry.bindings) {
+    if (Object.hasOwn(input,"base") && Object.hasOwn(input,"openNeeds") && !s.contains(input.openNeeds as string[],binding.id)) { continue; }
     let parameters: Record<string, unknown>[] = [];
     for (let parameter of binding.parameterOrder) {
       let source: bindings.Source = bindings.source(issued.registry,binding.arguments[parameter] as string);
       parameters[parameters.length] = {parameter:parameter,stateField:source.id,type:source.type};
+      if (s.contains(held,source.id)) { aliases[aliases.length] = {need:binding.id,parameter:parameter,stateField:source.id,type:source.type}; }
     }
     declared[declared.length] = {need:binding.id,module:binding.module,operation:binding.function,arguments:parameters};
   }
   if (declared.length === 0 && issued.unbound.length === 0) { return ""; }
-  return "\nISSUED OPERATION BINDINGS (typed; one provider effect dispatches exactly one of these, and declares each argument as the named authoritative state field with that exact type)\n"+s.encode(declared)+"\nUNISSUED OPERATIONS (no operation is admitted for these; call no contract function for them)\n"+s.encode(issued.unbound)+"\n";
+  let text: string = "\nISSUED OPERATION BINDINGS (typed; one provider effect dispatches exactly one of these, and declares each argument as the named authoritative state field with that exact type)\n"+s.encode(declared)+"\nUNISSUED OPERATIONS (no operation is admitted for these; call no contract function for them)\n"+s.encode(issued.unbound)+"\n";
+  if (aliases.length > 0) { text = text+"\nISSUED READABLE ARGUMENTS (this composition already issues these values; read them through the alias and never redeclare them)\n"+s.encode(aliases)+"\n"; }
+  return text;
 }
+function operationInterface(input: Input): string { return issuedOperations(input); }
 export function main(): void { return; }

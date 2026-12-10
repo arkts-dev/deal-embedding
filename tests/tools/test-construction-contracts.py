@@ -20,7 +20,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
+for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'mechanisms', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/construction-contracts.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)
@@ -48,4 +48,21 @@ run(['node', str(ROOT / 'tests/tools/test-construction-contracts.js'), str(STAGE
 construction = (ROOT / 'core/construction.deal').read_text()
 assert '!disclosure.admitsNeedQuote(context.original,context.facts,input.answers,prompt.quote)' in construction, \
     'the user-owned replacement rule does not read the answered need evidence'
+# One production resolution path: ordinary construction, an unresolved requirement and a null-plan outcome
+# all discover and bind through core/mechanisms.deal, so no route restates the resolution, coverage or
+# argument rules for itself. Removing a call site fails this item instead of passing on the module alone.
+writer = (ROOT / 'core/custom-writing.deal').read_text()
+decisions = (ROOT / 'core/select-decisions.deal').read_text()
+assert 'mechanisms.needs(plan)' in construction and 'mechanisms.plan(plan,original,facts)' in construction, \
+    'ordinary construction does not resolve its needs and issued values through the one resolution path'
+assert 'mechanisms.issued(registry)' in construction and 'mechanisms.bind(need,registry.contracts,emitted,selected.module,selected.function)' in construction, \
+    'ordinary construction does not bind through the one resolution path over the sources it issues'
+assert 'mechanisms.fromRequirements(input.requirements as Record<string, unknown>)' in writer, \
+    'a null-plan outcome does not resolve the authoritative requirement record'
+assert 'mechanisms.bind(need,contracts,sources' in writer and 'mechanisms.resolve([need],contracts,declared)' in writer and 'mechanisms.unique(resolution,need.id)' in writer, \
+    'the whole/custom fallback does not bind through the one resolution path'
+assert 'decisions.bindingOptions(need,registry.contracts,declared)' in construction and 'decisions.bindingOptions(need,contracts,declared)' in writer, \
+    'a binding decision is not taken over the plan-declared source set'
+assert 'export function bindingOptions(need: mechanisms.Need' in decisions and 'mechanisms.external(need)' in decisions, \
+    'the binding decision does not read the one resolution path or distinguish local interactions'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)

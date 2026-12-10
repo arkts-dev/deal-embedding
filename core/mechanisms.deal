@@ -1,0 +1,292 @@
+import * as embedding from "embedding";
+import * as plans from "./plan";
+import * as screens from "./screen";
+import * as bindings from "./bindings";
+import * as disclosure from "./disclosure";
+import * as s from "./construction-schema";
+
+// The one production resolution path of this embedding (spec-v0.9 "Mechanism resolution and bindings"):
+// resolve every open need by meaning against the frozen provider contracts, whether the ordinary
+// construction route, an unresolved requirement or the whole/custom fallback asks, and whether a usable
+// plan exists or not. It never restates a second resolution rule: ordinary construction, the section
+// writer and the whole writer bind through these functions.
+//
+// Resolution is by meaning, not by the plan's guesses: a frozen function is not excluded because the
+// planner named another operation, another parameter set or another result kind, and parameters are
+// covered by the issued typed values the need itself declared, never by the invented names of a
+// proposed argument map. A need that names no operation and is owned by a local interaction is never
+// turned into an external call.
+
+// One open need the resolution path considers. Identity, requested behavior, exact evidence and the
+// issued values it reads travel with it, so a requirement no usable plan proposed is resolved by the
+// same path as one the plan did.
+export class Need {
+  id: string; words: string; quote: string; reads: string[]; sources: string[]; operation: string;
+  arguments: Record<string, string>; kind: string; scheduled: boolean; local: boolean;
+}
+// One issued typed value a provider argument may read. `schema` is the resolved wire schema the Bind
+// stage checked and `ready` is the readiness accessor the composer guards the call with; a source whose
+// schema is unknown or whose readiness is unissued never fills a parameter.
+export class Source { id: string; type: string; schema: embedding.WireType | null; ready: string; }
+// One applicable frozen provider function: exactly one issued typed source per declared parameter, in
+// contract order, and the declared DEAL type of its result.
+export class Candidate { need: string; module: string; function: string; description: string; result: string; arguments: Record<string, string>; }
+// A discovered frozen function this need cannot bind, with the located reason and nothing issued.
+export class Refusal { need: string; module: string; function: string; reason: string; }
+export class Resolution { candidates: Candidate[]; refusals: Refusal[]; }
+// The issued binding record one need resolved to, or the located reason it stayed open.
+export class Bound { binding: Record<string, unknown> | null; reason: string; }
+// The parameter coverage one frozen function has over issued typed values.
+export class Coverage { arguments: Record<string, string>; reason: string; }
+
+function text(value: unknown): string { if (typeof value === "string") { return value as string; } return ""; }
+function declared(raw: unknown): Record<string, string> {
+  let result: Record<string, string> = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) { return result; }
+  let record: Record<string, unknown> = raw as Record<string, unknown>;
+  for (let key of Object.keys(record)) { let id: string = text(record[key]); if (id !== "") { result[key] = id; } }
+  return result;
+}
+function supplied(id: string, values: readonly string[]): boolean {
+  for (let value of values) { if (value === id) { return true; } }
+  return false;
+}
+// The frozen request and every disclosed fact DEAL can name, as issued string data. A request with no
+// usable plan still resolves its requirements against these values.
+export function evidence(request: string, facts: string): Source[] {
+  let result: Source[] = [];
+  let fields: embedding.WireField[] = [];
+  result[result.length] = {id:"request",type:"string",schema:{kind:"string",fields:fields,element:null,maximum:request.length,minimumNumber:0,maximumNumber:0},ready:"true"};
+  for (let fact of disclosure.context(facts)) {
+    if (!s.identifierText(fact.id)) { continue; }
+    let none: embedding.WireField[] = [];
+    result[result.length] = {id:fact.id,type:"string",schema:{kind:"string",fields:none,element:null,maximum:fact.text.length,minimumNumber:0,maximumNumber:0},ready:"true"};
+  }
+  return result;
+}
+// The issued typed values of one plan's own declarations, before any source is reserved: the plan's
+// inputs, constants, publications, the frozen request and every disclosed fact DEAL can name, with the
+// same declared type and wire domain the parts owner reserves them with. Resolution reads this list, so
+// the binding a need is offered and the source the Bind stage issues are the same value.
+export function plan(plan: plans.Plan, request: string, facts: string): Source[] {
+  let result: Source[] = [];
+  for (let input of plan.inputs) {
+    let type: string = "number";
+    if (input.kind === "text") { type = "string"; }
+    if (input.kind === "toggle") { type = "boolean"; }
+    result[result.length] = {id:input.id,type:type,schema:bindings.inputDomain(input),ready:"true"};
+  }
+  for (let constant of plan.constants) {
+    let fields: embedding.WireField[] = [];
+    result[result.length] = {id:constant.id,type:"number",schema:{kind:"number",fields:fields,element:null,maximum:0,minimumNumber:constant.value,maximumNumber:constant.value},ready:"true"};
+  }
+  for (let need of plan.needs) {
+    let published: string = screens.publishedType(need);
+    if (published === "") { continue; }
+    result[result.length] = {id:need.id,type:published,schema:bindings.domain(published),ready:"true"};
+  }
+  let stringFields: embedding.WireField[] = [];
+  result[result.length] = {id:"request",type:"string",schema:{kind:"string",fields:stringFields,element:null,maximum:request.length,minimumNumber:0,maximumNumber:0},ready:"true"};
+  for (let fact of disclosure.context(facts)) {
+    if (!s.identifierText(fact.id)) { continue; }
+    let fields: embedding.WireField[] = [];
+    result[result.length] = {id:fact.id,type:"string",schema:{kind:"string",fields:fields,element:null,maximum:fact.text.length,minimumNumber:0,maximumNumber:0},ready:"true"};
+  }
+  return result;
+}
+// The needs one plan proposes, in plan order. A plan need requests an operation when it is an action
+// need with a declared operation or a live need with a declared read query; every other kind is a local
+// interaction the plan itself implements, so no provider call is ever issued for it.
+export function needs(plan: plans.Plan): Need[] {
+  let result: Need[] = [];
+  for (let need of plan.needs) {
+    let operation: string = "";
+    if (need.type === "action") { operation = s.optionalText(need.spec,"operation"); }
+    if (need.type === "live") { operation = s.optionalText(need.spec,"query"); }
+    let scheduled: boolean = false;
+    if (need.type === "action" && s.optionalText(need.spec,"on") === "time") { scheduled = true; }
+    let sources: string[] = [];
+    result[result.length] = {id:need.id,words:need.words,quote:need.quote,reads:need.reads,sources:sources,operation:operation,arguments:declared(need.spec.arguments),kind:need.type,scheduled:scheduled,local:false};
+  }
+  return result;
+}
+// The needs the authoritative requirement record carries, for a request whose planner returned no usable
+// plan. Each requirement is grounded in the frozen request, identified disclosed facts or resolved
+// answers; the disclosed fact identities it cites are the data values a provider argument may read, so
+// a requirement evidenced by a fact is resolvable without any request substring naming the mechanism.
+export function fromRequirements(record: Record<string, unknown>): Need[] {
+  let result: Need[] = [];
+  if (!Object.hasOwn(record,"requirements")) { return result; }
+  let raw: unknown = record.requirements;
+  if (!Array.isArray(raw)) { return result; }
+  const rows: readonly unknown[] = raw as readonly unknown[];
+  for (let row of rows) {
+    if (typeof row !== "object" || row === null || Array.isArray(row)) { continue; }
+    let entry: Record<string, unknown> = row as Record<string, unknown>;
+    let id: string = text(entry.id);
+    if (id === "") { continue; }
+    let sources: string[] = []; let facts: string[] = [];
+    if (Object.hasOwn(entry,"sources")) {
+      let listed: unknown = entry.sources;
+      if (Array.isArray(listed)) {
+        for (let value of listed as readonly unknown[]) {
+          let name: string = text(value);
+          if (name === "" || supplied(name,sources)) { continue; }
+          sources[sources.length] = name;
+          // A source identity that is not the frozen request and not an answered question is one
+          // identified disclosed fact: its text is the data value the requirement was grounded in.
+          if (name !== "request" && !name.startsWith("answer:")) { facts[facts.length] = name; }
+        }
+      }
+    }
+    let none: Record<string, string> = {};
+    result[result.length] = {id:id,words:text(entry.text),quote:"",reads:facts,sources:sources,operation:"",arguments:none,kind:"requirement",scheduled:false,local:false};
+  }
+  return result;
+}
+// A need is an external operation when it requests one, or when a requirement with no usable plan is
+// grounded in identified disclosed data a provider could read. A local interaction - a section, a part,
+// a figure, a written behavior - is never offered a provider call.
+export function external(need: Need): boolean {
+  if (need.local) { return false; }
+  if (need.operation !== "") { return true; }
+  return need.kind === "requirement" && need.reads.length > 0;
+}
+// The issued typed values of one candidate's Bind stage, in reservation order.
+export function issued(registry: bindings.Registry): Source[] {
+  let result: Source[] = [];
+  for (let source of registry.sources) { result[result.length] = {id:source.id,type:source.type,schema:source.schema,ready:source.ready}; }
+  return result;
+}
+function find(sources: readonly Source[], id: string): Source | null {
+  for (let source of sources) { if (source.id === id) { return source; } }
+  return null;
+}
+// Whether one issued source can fill one declared parameter: the DEAL declaration types are the same
+// and the source's known wire schema is inside the parameter's. An unknown schema or a narrower source
+// domain never fills a parameter, so no implicit parsing, stringification or conversion is emitted.
+function fills(source: Source, parameter: embedding.Parameter): boolean {
+  if (source.schema === null) { return false; }
+  // An unready source never fills a parameter: the call it would construct cannot be admitted, so the
+  // need keeps its located reason instead of a callable on an unavailable value.
+  if (source.ready === "") { return false; }
+  if (source.type !== bindings.declaredType(parameter.type)) { return false; }
+  return bindings.compatible(source.schema as embedding.WireType,parameter.type);
+}
+// Whether one frozen function is an applicable mechanism for this need at all. A requirement resolved
+// without a usable plan is applicable only when the function declares at least one parameter its
+// identified evidence fills: a parameterless operation has no evidenced intent behind it, so it is never
+// issued for a requirement the request merely cites a fact for. The same guard is asked when a binding is
+// issued, so resolution and issuance never disagree about what an unconstrained coverage proves.
+function applicability(need: Need, operation: embedding.CapabilityFunction): string {
+  if (need.kind === "requirement" && operation.parameters.length === 0) { return "function "+operation.name+" declares no parameter the requirement evidence fills"; }
+  return "";
+}
+// Every parameter of one frozen function covered exactly once, in contract order. A declared argument
+// source the plan guessed is used when it is an issued compatible value; otherwise the values the need
+// itself declared are used in their own order. Nothing is invented: a parameter no declared value fills
+// keeps the need open with the parameter it names.
+function cover(need: Need, operation: embedding.CapabilityFunction, sources: readonly Source[]): Coverage {
+  let result: Record<string, string> = {}; let used: string[] = [];
+  for (let parameter of operation.parameters) {
+    if (Object.hasOwn(need.arguments,parameter.name)) {
+      let guessed: string | undefined = need.arguments[parameter.name];
+      if (guessed === undefined) { return {arguments:{},reason:"argument "+parameter.name+" names no issued source"}; }
+      let declaredId: string = guessed;
+      let chosen: Source | null = find(sources,declaredId);
+      if (chosen === null) { return {arguments:{},reason:"argument "+parameter.name+" names unissued source "+declaredId}; }
+      let issuedSource: Source = chosen as Source;
+      if (!fills(issuedSource,parameter)) { return {arguments:{},reason:"argument "+parameter.name+" names incompatible source "+declaredId}; }
+      result[parameter.name] = declaredId; used[used.length] = declaredId;
+      continue;
+    }
+    let preferred: Source | null = null;
+    for (let read of need.reads) { if (preferred === null && !supplied(read,used)) { let found: Source | null = find(sources,read); if (found !== null && fills(found as Source,parameter)) { preferred = found; } } }
+    if (preferred === null) {
+      for (let candidate of need.sources) { if (preferred === null && !supplied(candidate,used)) { let found: Source | null = find(sources,candidate); if (found !== null && fills(found as Source,parameter)) { preferred = found; } } }
+    }
+    if (preferred === null) {
+      // The reason names the values the need declared, so an argument the composition does not issue is
+      // located on the value the request asked for and not only on the parameter it would fill.
+      let missing: string[] = [];
+      for (let read of need.reads) { if (!supplied(read,used) && !supplied(read,missing)) { missing[missing.length] = read; } }
+      for (let declaredSource of need.sources) { if (!supplied(declaredSource,used) && !supplied(declaredSource,missing)) { missing[missing.length] = declaredSource; } }
+      let among: string = "";
+      for (let id of missing) { if (among !== "") { among = among+", "; } among = among+id; }
+      return {arguments:{},reason:"parameter "+parameter.name+" has no compatible issued argument source"+(among === "" ? "" : " among "+among)};
+    }
+    let selected: Source = preferred as Source;
+    result[parameter.name] = selected.id; used[used.length] = selected.id;
+  }
+  return {arguments:result,reason:""};
+}
+// Every meaningful applicable frozen function for one need, discovered before any call is written: all
+// functions of the frozen contracts are considered, whatever operation, parameter names or result kind
+// the plan guessed, and a function whose contract this need cannot cover is refused with its reason
+// instead of being dropped silently (spec-v0.9 "Mechanism resolution and bindings").
+export function resolve(needs: readonly Need[], contracts: readonly embedding.CapabilityContract[], sources: readonly Source[]): Resolution {
+  let candidates: Candidate[] = []; let refusals: Refusal[] = [];
+  for (let need of needs) {
+    if (!external(need)) { continue; }
+    for (let contract of contracts) { for (let operation of contract.functions) {
+      let applicable: string = applicability(need,operation);
+      if (applicable !== "") { refusals[refusals.length] = {need:need.id,module:contract.module,function:operation.name,reason:applicable}; continue; }
+      let covered: Coverage = cover(need,operation,sources);
+      if (covered.reason !== "") { refusals[refusals.length] = {need:need.id,module:contract.module,function:operation.name,reason:covered.reason}; continue; }
+      candidates[candidates.length] = {need:need.id,module:contract.module,function:operation.name,description:contract.description+" / "+operation.description,result:bindings.declaredType(operation.result),arguments:covered.arguments};
+    } }
+  }
+  return {candidates:candidates,refusals:refusals};
+}
+export function reasons(resolution: Resolution, need: string): string {
+  let located: string[] = [];
+  for (let refusal of resolution.refusals) { if (refusal.need !== need) { continue; } let reason: string = refusal.module+"/"+refusal.function+": "+refusal.reason; if (!supplied(reason,located)) { located[located.length] = reason; } }
+  let result: string = "";
+  for (let reason of located) { if (result !== "") { result = result+"; "; } result = result+reason; }
+  return result;
+}
+// The candidates whose exact frozen name the need declares: a bare function name one contract supplies,
+// or the exact module/function. A declared name selects among the discovered mechanisms and never
+// filters them before discovery, and a name the request invented matches nothing.
+export function named(need: Need, candidates: readonly Candidate[]): Candidate[] {
+  let result: Candidate[] = [];
+  if (need.operation === "") { return result; }
+  for (let candidate of candidates) {
+    if (candidate.need !== need.id) { continue; }
+    if (need.operation === candidate.function || need.operation === candidate.module+"/"+candidate.function) { result[result.length] = candidate; }
+  }
+  return result;
+}
+// The one applicable frozen function of a need, or null when the request offered none or more than one.
+// A single applicable function is resolved without a decision because the frozen request determines the
+// one mechanism that implements the need; several are never guessed between.
+export function unique(resolution: Resolution, need: string): Candidate | null {
+  let found: Candidate | null = null; let count: number = 0;
+  for (let candidate of resolution.candidates) { if (candidate.need === need) { count = count+1; found = candidate; } }
+  if (count !== 1) { return null; }
+  return found;
+}
+// Issue one binding for a selected frozen function: exact module and function, every parameter covered
+// once in contract order by an issued typed source. An undisclosed operation, a local need and an
+// uncoverable parameter issue nothing and keep the need open with the located reason. Authority is
+// checked independently at the call boundary; this stage grants none.
+export function bind(need: Need, contracts: readonly embedding.CapabilityContract[], sources: readonly Source[], module: string, name: string): Bound {
+  if (need.local) { return {binding:null,reason:"local interaction "+need.id+" is not an external call"}; }
+  let found: embedding.CapabilityFunction | null = null;
+  for (let contract of contracts) { if (contract.module !== module) { continue; } for (let operation of contract.functions) { if (operation.name === name) { found = operation; } } }
+  if (found === null) { return {binding:null,reason:"operation "+module+"/"+name+" is not a disclosed frozen capability"}; }
+  let operation: embedding.CapabilityFunction = found as embedding.CapabilityFunction;
+  let applicable: string = applicability(need,operation);
+  if (applicable !== "") { return {binding:null,reason:applicable}; }
+  let covered: Coverage = cover(need,operation,sources);
+  if (covered.reason !== "") { return {binding:null,reason:covered.reason}; }
+  let ordered: Record<string, unknown> = {};
+  for (let parameter of operation.parameters) {
+    let coveredBy: string | undefined = covered.arguments[parameter.name];
+    if (coveredBy === undefined) { return {binding:null,reason:"parameter "+parameter.name+" has no covered issued source"}; }
+    ordered[parameter.name] = coveredBy;
+  }
+  let record: Record<string, unknown> = {module:module,function:name,arguments:ordered};
+  return {binding:record,reason:""};
+}
+export function main(): void { return; }
