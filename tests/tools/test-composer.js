@@ -19,12 +19,12 @@ walk(base);const declarations={};for(const source of Object.values(sources))for(
 const context=vm.createContext({sources,protocolDeclarations:declarations});
 for(const name of ['sandbox.js','protocol-host.js'])vm.runInContext(fs.readFileSync(path.resolve('android/assets/embedding/bindings',name),'utf8'),context);
 const groups={
- validation:[['rejects'],['disclosureReplay'],['assemblyRejects'],['effectCompletion'],['definitionConflict'],['admissionCases'],['readerConnection'],['bindingReasons'],['customWholeTrigger'],['sceneRejects']],
+ validation:[['rejects'],['disclosureReplay'],['assemblyRejects'],['effectCompletion'],['definitionConflict'],['admissionCases'],['readerConnection'],['bindingReasons'],['inputDraftView'],['customWholeTrigger'],['sceneRejects']],
  basics:[['construct','result'],['booleanFigure','boolean'],['writtenFormula'],['writtenFormulaCases'],['writtenFormulaPart','written'],['customCalculation','customCalculation'],['customGapCalculation','customGapCalculation']],
  clocks:[['clockRestoreNames'],['clockPart','clock'],['clockInputPart','clockInput'],['clockNeedSource','clockNeed'],['clockDurationUnbuilt'],['clockRejects']],
  operations:[['nonDirectReturnChain'],['planOperation','operation'],['descriptorDraft','descriptor'],['contextOperation','contextOperation'],['triggerOperations','trigger'],['stopwatchTrigger'],['assemblyCases','assembly']],
  entries:[['entriesNeedPart','entries'],['entriesEmptyPart','entriesEmpty'],['rowTapPart','rowTap'],['seedDefaults','seedDefaults'],['figureRejects','figureRejects'],['entryAggregateCases','entryAggregate']],
- presentation:[['presentationCases','presentation'],['foreignAction','foreign'],['numericTextCase','numericText']],
+ presentation:[['presentationCases','presentation'],['foreignAction','foreign'],['numericTextCase','numericText'],['writtenDraftCase','writtenDraft']],
 };
 const group=process.argv[5]||'all';assert(group==='all'||groups[group],'unknown composer group');
 // One group settles only after every syntax call it issues has returned, and the number of calls is the
@@ -33,7 +33,7 @@ const group=process.argv[5]||'all';assert(group==='all'||groups[group],'unknown 
 // beside the harness, so a group stops with its completed-call count under host contention instead of
 // claiming a rule failed.
 context.calls=group==='all'?Object.values(groups).flat():groups[group];
-vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));const {entry}=dealLoad(factories,'checks.js');let finished=false,failure=null;for(const name of ['result','boolean','clock','clockInput','assembly','entries','entriesEmpty','clockNeed','written','operation','contextOperation','trigger','descriptor','rowTap','presentation','seedDefaults','figureRejects','entryAggregate','foreign','numericText','customWholeTrigger','customCalculation','customGapCalculation'])globalThis[name]=null;
+vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));const {entry}=dealLoad(factories,'checks.js');let finished=false,failure=null;for(const name of ['result','boolean','clock','clockInput','assembly','entries','entriesEmpty','clockNeed','written','operation','contextOperation','trigger','descriptor','rowTap','presentation','seedDefaults','figureRejects','entryAggregate','foreign','numericText','writtenDraft','customWholeTrigger','customCalculation','customGapCalculation'])globalThis[name]=null;
 (async()=>{for(const [name,target] of calls){const value=await entry[name].$f();if(target)globalThis[target]=value;}})().then(()=>finished=true).catch(error=>{failure={code:error.code,message:error.message};finished=true;});`,context);
 (async()=>{const deadline=Date.now()+settleSeconds*1000;while(Date.now()<deadline){
  await new Promise(resolve=>setImmediate(resolve));
@@ -126,6 +126,12 @@ assert(entriesEmpty.source.deal.includes('export class f_parts_Entry_mark {')&&e
   fs.mkdirSync(path.join(stage,'numeric-text'),{recursive:true});
   fs.writeFileSync(path.join(stage,'numeric-text','experience.deal'),numericText.source.deal);fs.writeFileSync(path.join(stage,'numeric-text','experience.dealui'),numericText.source.dealui);fs.writeFileSync(path.join(stage,'numeric-text','metadata.json'),JSON.stringify(numericText.metadata));
   assert(numericText.source.deal.includes('decimalText('),'the numeric text pair carries no shared formatter');
+  // A written text draft is its own compiled pair, driven at runtime through the emitted root the
+  // production compiler admitted, so a committed typed value that leaves the public tree fails instead of
+  // passing on the conversion helper alone.
+  const writtenDraft=JSON.parse(vm.runInContext('writtenDraft',context));
+  fs.mkdirSync(path.join(stage,'written-draft'),{recursive:true});
+  fs.writeFileSync(path.join(stage,'written-draft','experience.deal'),writtenDraft.source.deal);fs.writeFileSync(path.join(stage,'written-draft','experience.dealui'),writtenDraft.source.dealui);fs.writeFileSync(path.join(stage,'written-draft','metadata.json'),JSON.stringify(writtenDraft.metadata));
   }
   if(group==='all'||group==='entries') { const entries=JSON.parse(vm.runInContext('entries',context));
   assert(entries.source.deal.includes('fieldReason_spend_amount')&&entries.source.deal.includes('rowValue_spend'),'the entries part emitted no located draft reason or issued row identity');

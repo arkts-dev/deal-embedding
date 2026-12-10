@@ -9,7 +9,7 @@ parser.add_argument('--group',choices=GROUPS,help='one assertion group; all grou
 parser.add_argument('--prepare-only',action='store_true',help='prepare compiler artifacts only, no assertion or snapshot claim')
 parser.add_argument('--contracts-only',action='store_true',help='compile and run construction/assembly assertions; do not compile emitted pairs')
 parser.add_argument('--all-pairs',action='store_true',help='also compile smoke-only pairs without runtime/admission assertions')
-parser.add_argument('--pair',choices=['numeric','chat','card','absent','boolean','written','custom-calculation','custom-gap-calculation','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','clock-need'],help='run one emitted-pair lane from a validated contracts-only snapshot')
+parser.add_argument('--pair',choices=['numeric','chat','card','absent','boolean','written','custom-calculation','custom-gap-calculation','assembly','operation','context-operation','entries','entries-empty','entries-aggregate','row-tap','presentation','numeric-text','written-draft','foreign','descriptor','trigger','clock','clock-input','clock-need'],help='run one emitted-pair lane from a validated contracts-only snapshot')
 args=parser.parse_args()
 if args.pair and (args.contracts_only or args.prepare_only or args.group or args.all_pairs): parser.error('--pair is exclusive with preparation/group/all-pairs options')
 if args.all_pairs and (args.contracts_only or args.prepare_only or args.group): parser.error('--all-pairs requires the complete contracts run')
@@ -156,16 +156,16 @@ def compile_pair(name,target='screen'):
         ['java','-Ddeal.home='+str(deal),'-cp',str(classes)+':'+cp,'CompileComposer',str(root),str(directory),target,str(directory/'metadata.json'),'true'],timeout=PAIR_COMPILE_SECONDS)
     manifest=json.loads((output/'admission.json').read_text())
     assert manifest['target']==target
-    admission={'numeric','assembly','context-operation','entries-aggregate','row-tap','presentation','foreign','descriptor','trigger','clock'}
+    admission={'numeric','assembly','context-operation','entries-aggregate','row-tap','presentation','foreign','descriptor','trigger','clock','written-draft'}
     if name in admission:
         node('test-admission.js',stage/'js',output/'admission.json',*(['trigger'] if name=='trigger' else []))
-    runtime={'numeric':'tests/tools/test-composed-runtime.js','custom-calculation':'tests/tools/test-written-calculation.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','presentation':'test-presentation-paint.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js','clock-need':'test-clock-need.js'}
+    runtime={'numeric':'tests/tools/test-composed-runtime.js','custom-calculation':'tests/tools/test-written-calculation.js','assembly':'tests/tools/test-assembly.js','context-operation':'test-issued-data.js','entries':'test-entries-part.js','entries-aggregate':'test-entry-aggregate.js','row-tap':'test-row-tap.js','numeric-text':'test-numeric-text.js','written-draft':'tests/tools/test-written-draft.js','presentation':'test-presentation-paint.js','foreign':'test-foreign-binding.js','clock':'test-clock-part.js','clock-input':'test-clock-input.js','clock-need':'test-clock-need.js'}
     if name in runtime: node(runtime[name],output)
     if name=='trigger': node('tests/tools/test-draft-revision.js',output); node('tests/tools/test-trigger-driver.js',output)
 # Default pairs execute admission/runtime assertions or exercise a distinct target/rejection boundary.
 # boolean, written, operation and entries-empty only smoke-compile; their source/assembly contracts
 # still execute above. Keep them available explicitly, rather than recompiling them in every gate.
-lanes=['absent','chat','card','custom-calculation','custom-gap-calculation','assembly','context-operation','entries','entries-aggregate','row-tap','presentation','numeric-text','foreign','descriptor','trigger','clock','clock-input','clock-need','numeric']
+lanes=['absent','chat','card','custom-calculation','custom-gap-calculation','assembly','context-operation','entries','entries-aggregate','row-tap','presentation','numeric-text','written-draft','foreign','descriptor','trigger','clock','clock-input','clock-need','numeric']
 if args.all_pairs: lanes += ['boolean','written','operation','entries-empty']
 def lane_target(name):
     return 'chat' if name in ('chat','assembly') else 'card' if name=='card' else 'screen'

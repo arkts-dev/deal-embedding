@@ -327,7 +327,11 @@ elif name=='timeout':
             (root / 'tools/protocol-build.py').write_text('import pathlib,sys;p=pathlib.Path(sys.argv[2])/"aar/assets/protocol-application";p.mkdir(parents=True,exist_ok=True);(p/"main.js").write_text("protocol")')
             files = ['android/AndroidManifest.xml', 'android/src/Sample.kt', 'android/aidl/a.aidl', 'android/assets/embedding/a.js', 'core/host/a.d.deal', 'core/generation.deal', 'core/embedding-policy.deal', 'core/discovery.deal', 'core/assistance.deal', 'core/logging.deal', 'core/assistance-policy.deal', 'core/controller.deal', 'api/embedding.d.deal', 'api/graphics.d.deal', 'api/day.d.deal', 'ui/theme.json', 'ui/prop-constraints.json', 'ui/platform.dealui-pack', 'ui/assistance/suggestion.dealui', 'docs/spec-v0.9.md', 'dep/deal/runtime.js', 'dep/docs/spec-v1.6.md', 'ui-dep/ui/a.deal', 'ui-dep/runtime-js/session.js', 'ui-dep/runtime-js/checkpoint.js', 'tools/ui-vocabulary.json', 'tools/vocabulary-inventory.py', 'tools/controller-mechanisms.d.deal', 'tools/application-consumer.deal', 'tools/protocol-consumer.deal', 'android.jar', 'runtime.jar', 'jdk/release', 'kotlin/lib/kotlin-compiler.jar', 'kotlin/lib/kotlin-stdlib.jar', 'kotlin/lib/compose-compiler-plugin.jar']
             files += ['tools/'+name+'.java' for name in ('CapabilityApi','AssistanceUi','GenerationGuidance','GenerationBindings','FragmentSyntax','FragmentRegions','FragmentQualifier','FragmentAnalysis','FragmentMechanisms','PayloadConsumption')]
-            files += ['ui-dep/src/main/java/deal/ui/'+name+'.java' for name in ('UiModel','UiTypes','UiNominals','UiParser','UiDiagnostic','UiDiagnosticJson','UiRepairDiagnostics','UiCompilerWorkspace','CanonicalCompiler','UiChecker','UiCheckedSource','UiSemanticContext','UiSourceFiles','UiDealGenerator','UiViewBindings','UiSourceGenerator','DealUiDealSource','UiCheckpointCompiler')]
+            # The library's dependency sources are the production declaration's own list, so this stand-in
+            # root cannot drift from the pinned Deal UI layout the build script reads.
+            declared=importlib.util.spec_from_file_location('library_inputs',ROOT/'tools/library-inputs.py')
+            declaration=importlib.util.module_from_spec(declared);declared.loader.exec_module(declaration)
+            files += ['ui-dep/src/main/java/deal/ui/'+name+'.java' for name in declaration.UI_SOURCES]
             for file in files:
                 (root / file).write_text(file)
             fake = '''#!/usr/bin/env python3

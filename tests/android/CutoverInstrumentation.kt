@@ -691,6 +691,24 @@ internal object ViewTree {
         if(candidates.size>1)located(location,"ambiguous $what for ${markers.joinToString("|")}: ${candidates.map{ownMarkers(it.node)}}")
         return candidates.first()
     }
+    /**
+     * The committed typed value one numeric input publishes beside its editable draft.
+     *
+     * A numeric input whose domain no shipped numeric widget can express is edited through a checked
+     * text draft, whose buffer is a string: the value the draft commits is observable only through the
+     * typed numeric presentation the binding issues for it (`docs/spec-v0.9.md` "Generation validation":
+     * numeric inputs expose finite typed values through public observation). The node is identified by its
+     * own label, which starts with the input's issued label, so a difference or aggregate that merely
+     * mentions the amount in its prefix is never mistaken for the value itself.
+     */
+    fun typedInput(location:String,tree:JSONObject,label:String,what:String):Double {
+        val found=nodes(tree).filter{node->component(node) in NUMERIC&&prop(node,"label")?.takeIf{it.optString("kind")=="string"}?.optString("stringValue")?.lowercase()?.startsWith(label.lowercase())==true}
+        if(found.isEmpty())located(location,"$what is not published as a typed number beside its editable draft")
+        val values=found.mapNotNull{node->NUMERIC_PROP[component(node)]?.let{prop->number(node,prop)}}
+        if(values.distinct().size>1)located(location,"$what is ambiguous: typed candidates ${values.distinct()} for $label")
+        if(values.isEmpty())located(location,"$what carries no typed number for $label")
+        return values.first()
+    }
     /** A typed number whose value is one of the accepted spellings of the same quantity. */
     fun matching(location:String,tree:JSONObject,sets:List<List<String>>,components:Set<String>,accepted:List<Double>,reason:String):Double {
         for(set in sets) {
@@ -1289,15 +1307,18 @@ private fun budgetJourney(s:Scenario,initial:UiSnapshot) {
     s.expectCalls("budget.reads",0);s.passed("the budget journey performed no external provider read or module call")
     val typed=ViewTree.numbersSnapshot(recovered.tree)
     val difference=ViewTree.unique("budget.difference",recovered.tree,listOf("difference"),ViewTree.NUMERIC,"typed difference").second
-    val committed=ViewTree.unique("budget.draft.committed",recovered.tree,listOf("committed"),ViewTree.EDITABLE,"typed committed draft").second
-    val approved=ViewTree.unique("budget.draft.approved",recovered.tree,listOf("approved"),ViewTree.EDITABLE,"typed approved draft").second
+    // The committed and approved amounts are edited through checked text drafts, so their committed typed
+    // values are the typed numeric presentation the input binding publishes beside each draft. A draft
+    // buffer is never a typed value, and an invalid draft publishes none.
+    val committed=ViewTree.typedInput("budget.input.committed",recovered.tree,"committed","the committed amount's committed typed value")
+    val approved=ViewTree.typedInput("budget.input.approved",recovered.tree,"approved","the approved amount's committed typed value")
     if(difference!=1750.0||committed!=19750.0||approved!=18000.0)s.failed("budget.drafts","typed values published as difference=$difference committed=$committed approved=$approved")
     val restored=s.reopen("budget.reopen")
     val reopened=ViewTree.numbersSnapshot(restored.tree)
     if(reopened!=typed)s.failed("budget.reopen","cold reopen changed typed values: ${ViewTree.difference(typed,reopened)}")
     val reopenedDifference=ViewTree.unique("budget.reopen.difference",restored.tree,listOf("difference"),ViewTree.NUMERIC,"typed difference").second
-    val reopenedCommitted=ViewTree.unique("budget.reopen.committed",restored.tree,listOf("committed"),ViewTree.EDITABLE,"typed committed draft").second
-    val reopenedApproved=ViewTree.unique("budget.reopen.approved",restored.tree,listOf("approved"),ViewTree.EDITABLE,"typed approved draft").second
+    val reopenedCommitted=ViewTree.typedInput("budget.reopen.committed",restored.tree,"committed","the restored committed amount's committed typed value")
+    val reopenedApproved=ViewTree.typedInput("budget.reopen.approved",restored.tree,"approved","the restored approved amount's committed typed value")
     if(reopenedDifference!=1750.0||reopenedCommitted!=19750.0||reopenedApproved!=18000.0)s.failed("budget.reopen","cold reopen published difference=$reopenedDifference committed=$reopenedCommitted approved=$reopenedApproved")
     BudgetAssertions.result(restored.tree,1750,"Over")
     s.passed("cold reopen restored the typed difference 1750 and both typed drafts with no provider call between close and reopen")

@@ -576,7 +576,19 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
     }
     else if (valueType === "string") { view = view+"ui.TextField(label: "+literals.quote(input.label)+", value: state."+input.id+", onChange: action app.Change_"+input.id+" {value: payload})"; }
     else if (valueType === "boolean") { view = view+"ui.Toggle(label: "+literals.quote(input.label)+", checked: state."+input.id+", onChange: action app.Change_"+input.id+" {value: payload})"; }
-    else { view = view+"ui.TextField(label: "+literals.quote(inputLabel)+", value: state."+fieldName+", onChange: action app.Change_"+input.id+" {value: payload}) When(state."+input.id+"_reason !== \"\") {ui.Text(text: state."+input.id+"_reason, style: \"danger\")}"; }
+    else {
+      // The shipped numeric widgets cannot express an unbounded or fractional domain without inventing
+      // bounds, so a numeric input is edited through its checked text draft and never through a clamped
+      // control. The committed typed value is published beside that draft as a typed number, so public
+      // observation reads the value itself rather than the buffer, and an invalid draft keeps the buffer
+      // visible while the typed value withdraws behind its located reason so no dependent read stays ready
+      // (docs/spec-v0.9.md "Generation validation" numeric inputs, "Execution and provider workflows"
+      // invalid drafts, "Fragments and deterministic assembly" readiness guards).
+      let committed: string = "When(state."+input.id+"_ready) {ui.NumberStat(label: "+literals.quote(input.label)+", value: state."+input.id+"_display";
+      if (input.unit !== "") { committed = committed+", suffix: "+literals.quote(" "+input.unit); }
+      committed = committed+")}";
+      view = view+"ui.TextField(label: "+literals.quote(inputLabel)+", value: state."+fieldName+", onChange: action app.Change_"+input.id+" {value: payload}) "+committed+" When(state."+input.id+"_reason !== \"\") {ui.Text(text: state."+input.id+"_reason, style: \"danger\")}";
+    }
   }
   if (reads !== null) {
     let built: scalar.Built = reads as scalar.Built;

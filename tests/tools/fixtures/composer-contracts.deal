@@ -2156,6 +2156,41 @@ export async function foreignAction(): Promise<string> {
   return s.encode(result);
 }
 
+// The issued numeric input binding: a numeric input is edited through its checked text draft, because no
+// shipped numeric widget can express an unbounded or fractional domain without inventing bounds, and the
+// committed typed value is published beside that draft as a typed number so public observation reads the
+// value itself under its readiness, with its located reason when the draft is invalid (spec v0.9
+// "Generation validation": numeric inputs expose finite typed values through public observation and
+// optional bounds are never invented; "Execution and provider workflows": invalid drafts stay visible and
+// uncommitted with validation messages, separately from typed values). The runtime item over the emitted
+// `trigger` pair drives these controls; this case proves the emitted binding and the draft domains.
+export function inputDraftView(): string {
+  let request: string = "compare the approved 18000 EUR cents with the committed 19750 EUR cents; the rate 1.25 and 3 units stay editable";
+  let planJson: string = "{\"title\":\"Budget\",\"inputs\":[{\"id\":\"committed\",\"label\":\"Committed\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR cents\",\"value\":19750},{\"id\":\"rate\",\"label\":\"Rate\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":1.25},{\"id\":\"units\",\"label\":\"Units\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":0,\"max\":12}],\"constants\":[],\"requirements\":[],\"needs\":[],\"questions\":[]}";
+  let plan: plans.Plan = plans.decode(planJson,[],[],request,"");
+  let definitions: parts.Definitions = parts.defineWithProviders(plan,[]);
+  insist(definitions.unavailable.length === 0,"a numeric input was reported unavailable: "+s.encode(definitions.unavailable));
+  let registry: bindings.Registry = bindings.create([]);
+  let built: parts.Built = parts.buildWithProviders(plan,definitions,[],registry,null,clockConfig());
+  let view: string = built.instance.fragment.view;
+  // Every numeric input publishes its committed typed value under its own readiness with the issued label
+  // and unit, and keeps the draft buffer and its located reason beside it.
+  insist((view).includes("ui.TextField(label: \"Committed (EUR cents)\", value: state.committed_draft, onChange: action app.Change_committed {value: payload})"),"a numeric input lost its editable text draft: "+view);
+  insist((view).includes("When(state.committed_ready) {ui.NumberStat(label: \"Committed\", value: state.committed_display, suffix: \" EUR cents\")}"),"a minor-unit input published no committed typed value: "+view);
+  insist((view).includes("When(state.committed_reason !== \"\") {ui.Text(text: state.committed_reason, style: \"danger\")}"),"a numeric input published no located draft reason: "+view);
+  insist((view).includes("When(state.rate_ready) {ui.NumberStat(label: \"Rate\", value: state.rate_display)}"),"an unbounded fractional input published no committed typed value: "+view);
+  insist((view).includes("When(state.units_ready) {ui.NumberStat(label: \"Units\", value: state.units_display)}"),"an integral count input published no committed typed value: "+view);
+  // An unbounded fractional input declares no invented bound and checks no clamping: its draft domain is
+  // the checked decimal grammar alone, while a count draft also requires an integral value and a money
+  // draft keeps its exact minor-unit domain.
+  let domain: string = ""; for (let computation of built.computations) { if (computation.field === "rate") { domain = computation.ready; } }
+  insist(domain === "decimalDraft(state.rate_draft)","an unbounded fractional input invented a domain bound: "+domain);
+  let countDomain: string = ""; for (let computation of built.computations) { if (computation.field === "units") { countDomain = computation.ready; } }
+  insist((countDomain).includes("Math.floor(parseDraft(state.units_draft)) === parseDraft(state.units_draft)") && (countDomain).includes("parseDraft(state.units_draft) >= 0") && (countDomain).includes("parseDraft(state.units_draft) <= 12"),"an integral count draft lost its integrality or its declared bounds: "+countDomain);
+  let moneyDomain: string = ""; for (let computation of built.computations) { if (computation.field === "committed") { moneyDomain = computation.ready; } }
+  insist((moneyDomain).includes("Math.abs(parseDraft(state.committed_draft)) <= 9007199254740991"),"a money draft lost its exact minor-unit domain: "+moneyDomain);
+  return s.encode(built.instance.fragment.view);
+}
 // The issued numeric presentation rule at the entry-field site. A prepared row text and the NumberText
 // total over the same stored value apply the one rule, so one amount is never displayed as two
 // different numbers: fixed decimals round the shortest round-tripping decimal half away from zero and
@@ -2185,6 +2220,32 @@ export async function numericTextCase(): Promise<string> {
   insist((result.source.deal).includes("f_parts_numberText(record.values.minute)"),"a time row does not project its stored value through the plain formatter");
   insist((result.source.deal).includes("\"A \\\"quoted\\\" time\\nsecond line: \""),"a field label was not escaped into the emitted row projection");
   return s.encode(result);
+}
+// A written numeric input whose editor is a text draft: the writer declares the draft as an
+// authoritative string and its parsed value as a calculation over that draft, so the composer owns the
+// value's readiness, its prepared display and its persisted projection. A draft with no value parses to
+// a nonfinite number, which the composer withdraws with its issued reason, so the committed typed value
+// is never displayed as a fact and every dependent calculation is unready. The emitted pair is the one
+// the written-draft runtime lane drives, restores and replaces.
+export async function writtenDraftCase(): Promise<string> {
+  let input: writing.Input = {original:"Reconcile the committed amount against an approved amount typed into a text draft",facts:"{\"facts\":[]}",contracts:"",specification:"",language:"",pack:"",target:"screen",plan:null,answers:[],providers:[],clockIntervalMs:1000,clockToleranceMs:2000};
+  let regions: string = "<classes>export class Change {value: string;}</classes><fields>approved_draft: string = \"18000\"; approved: number = draftValue(state.approved_draft); committed: number = 19750; difference: number = state.approved_ready ? state.committed - state.approved_display : 0;</fields><functions>export function draftShape(text: string): boolean { let digits: number = 0; let dot: boolean = false; let index: number = 0; for (let ch of text) { if ((ch === \"+\" || ch === \"-\") && index === 0) { } else if (ch === \".\" && !dot) { dot = true; } else if (ch >= \"0\" && ch <= \"9\") { digits = digits+1; } else { return false; } index = index+1; } return digits > 0; } export function draftValue(text: string): number { if (!draftShape(text)) { return Math.sqrt(-1); } let negative: boolean = false; let whole: number = 0; let fraction: number = 0; let scale: number = 1; let dot: boolean = false; for (let ch of text) { if (ch === \"-\") { negative = true; } else if (ch === \".\") { dot = true; } else if (ch !== \"+\") { let digit: number = 0; for (let n of [0,1,2,3,4,5,6,7,8,9]) { if (String(n) === ch) { digit = n; } } if (dot) { fraction = fraction*10+digit; scale = scale*10; } else { whole = whole*10+digit; } } } let value: number = whole+fraction/scale; if (negative) { return -value; } return value; } export function change(state: AppState, action: Change): AppState { return {approved_draft: action.value}; }</functions><view>import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View {ui.Column(){ui.TextField(label: \"Approved (EUR cents)\", value: state.approved_draft, onChange: action app.Change {value: payload}) When(state.approved_ready) {ui.NumberStat(label: \"Approved\", value: state.approved_display, suffix: \" EUR cents\")} When(!state.approved_ready) {ui.Text(text: state.approved_reason, style: \"danger\")} ui.NumberStat(label: \"Committed\", value: state.committed, suffix: \" EUR cents\") When(state.difference_ready) {ui.NumberStat(label: \"Difference\", value: state.difference_display, suffix: \" EUR cents\")} When(!state.difference_ready) {ui.Text(text: state.difference_reason, style: \"muted\")}}}</view>";
+  let assembled: writing.Assembled = await writing.assemble(regions,input);
+  let metadata: Record<string, unknown> = JSON.parse(assembled.metadata);
+  let owners: Record<string, unknown>[] = decoded.records(metadata.owners);
+  // The draft is the written input and the parsed value is the writer's calculation, so the persisted
+  // record is the visible draft and the seeded amount alone.
+  insist(ownedRole(owners,"f_whole_approved_draft") === "authoritative","a written text draft did not stay authoritative: "+s.encode(metadata.owners));
+  insist(ownedRole(owners,"f_whole_approved") === "derived","a value parsed from a written draft was assembled authoritative: "+s.encode(metadata.owners));
+  insist(ownedRole(owners,"f_whole_difference") === "derived","a written calculation over a draft was assembled authoritative: "+s.encode(metadata.owners));
+  insist(ownedBy(owners,"f_whole_approved_ready") === "composer","the parsed draft value's readiness was owned by the written instance: "+s.encode(metadata.owners));
+  insist((assembled.deal).includes("state.f_whole_approved = value;"),"the written draft value emitted no recomputation");
+  // The composer withdraws a nonfinite written result with the field's reason instead of publishing it,
+  // which is the mechanism an invalid draft relies on.
+  insist((assembled.deal).includes("Number.isFinite(value)"),"the written draft value is not gated on a finite result");
+  insist((assembled.deal).includes("result[\"f_whole_approved_draft\"] = state.f_whole_approved_draft;"),"the persisted projection lost the visible draft: "+assembled.deal);
+  insist(!(assembled.deal).includes("result[\"f_whole_approved\"]"),"a value parsed from a draft entered the persisted projection");
+  return s.encode({source:{deal:assembled.deal,dealui:assembled.dealui},metadata:metadata});
 }
 // A stopwatch counts up and never completes, so `countdown_end` is raised only by a countdown. The events
 // question and plan decode read one plan-level predicate, and the bind stage keeps a need whose trigger

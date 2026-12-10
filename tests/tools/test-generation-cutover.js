@@ -1889,7 +1889,10 @@ async function run(mode){
       assert.equal(r.maxTokens,['classified-part','classified-part-gap'].includes(mode)?7000:6000,mode+' custom-section tokens '+r.ask+' '+r.diagnostics);assert(r.input.includes('Write only a custom section'));value={content:['classified-part','classified-part-gap'].includes(mode)?sceneRegions:mode==='store-reducer'?storeRegions:mode==='assembly-imports'?importRegions:['partial','units-rejected','catalogue-undisclosed','catalogue-refused','catalogue-owned-fabricated','owned-alignment'].includes(mode)||mode.startsWith('events')||mode.startsWith('alignment')?'':regions,finish:'stop',refusal:''};}
      else if(r.stage==='assembled-edit') {
       if(mode==='assembled-recovery'&&r.ask===1){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
-      const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nRepair only ')[0]);assert.equal(r.maxTokens,2000);value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'label: "Value"',replace:'label: "Repaired value"'}]}),finish:'stop',refusal:''};}
+      const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nRepair only ')[0]);assert.equal(r.maxTokens,2000);
+      // A numeric input publishes its committed typed value beside its editable draft under the same issued
+      // label, so the edit names the draft control it renames instead of a label that now occurs twice.
+      value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'dealui',search:'TextField(label: "Value"',replace:'TextField(label: "Repaired value"'}]}),finish:'stop',refusal:''};}
      else if(r.stage==='custom-whole'){assert.equal(r.maxTokens,8000,r.diagnostics);
       if(mode==='misleading-partial'){
        value={content:regions.replace('Retained authored text 😀','Confirmed double: 29'),finish:'stop',refusal:''};break;

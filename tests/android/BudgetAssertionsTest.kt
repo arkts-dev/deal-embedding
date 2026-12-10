@@ -78,4 +78,23 @@ internal fun checkBudgetAssertions() {
     rejects("a difference that is only a spec label") { BudgetAssertions.result(column(listOf(
         node("ui.NumberText",listOf(text("prefix","Difference"),text("suffix"," EUR cents")))
     )),1750,"Over") }
+    // A numeric input whose editor is a text draft publishes its committed typed value beside that draft,
+    // and the observer reads that value instead of the buffer. A difference that only mentions the amount
+    // in its prefix, or a missing typed presentation, never substitutes for the committed value.
+    val edited=column(listOf(
+        node("ui.TextField",listOf(text("label","Committed (EUR cents)"),text("value","19750"))),
+        node("ui.NumberStat",listOf(text("label","Committed"),number("value",19750.0),text("suffix"," EUR cents"))),
+        node("ui.NumberText",listOf(text("prefix","Difference (committed - approved): "),number("value",1750.0)))
+    ))
+    check(ViewTree.typedInput("input.committed",edited,"committed","the committed amount") == 19750.0) { "the committed typed value beside its draft was not read" }
+    rejects("a text draft buffer as the committed value") { ViewTree.typedInput("input.committed",column(listOf(
+        node("ui.TextField",listOf(text("label","Committed (EUR cents)"),text("value","19750")))
+    )),"committed","the committed amount") }
+    rejects("a difference that mentions the amount") { ViewTree.typedInput("input.committed",column(listOf(
+        node("ui.NumberText",listOf(text("prefix","Difference (committed - approved): "),number("value",1750.0)))
+    )),"committed","the committed amount") }
+    rejects("an ambiguous committed value") { ViewTree.typedInput("input.committed",column(listOf(
+        node("ui.NumberStat",listOf(text("label","Committed"),number("value",19750.0))),
+        node("ui.NumberStat",listOf(text("label","Committed before"),number("value",18000.0)))
+    )),"committed","the committed amount") }
 }
