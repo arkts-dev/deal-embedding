@@ -5,6 +5,7 @@ import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as plans from "./plan";
 import * as planning from "./planning";
+import * as authority from "./requirements";
 import * as classification from "./classification";
 import * as chat from "./chat";
 import * as lookup from "./lookup";
@@ -64,7 +65,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   if (projection !== null) { planned = (projection as chat.Projection).plan; omitted = (projection as chat.Projection).omitted; }
   let lookups: lookup.Session = lookup.session();
   let context: selection.Context = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.selectionSpecification()};
-  let writingInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:input.target,plan:planned,answers:result.answers,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs,omitted:omitted};
+  let writingInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:input.target,plan:planned,answers:result.answers,requirements:authority.summary(result.requirements),providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs,omitted:omitted};
   let ordinaryDiagnostics: string = "";
   if (planned !== null) {
     let ordinary: construction.Result = await construction.run(writingInput,context,planned as plans.Plan,bindings.create(request.capabilities),lookups,omitted);
@@ -81,7 +82,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   // reported covered (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
   let quoted: string = "";
   if (planned !== null) {
-    let evidence: construction.QuotePass = construction.quotes(planned as plans.Plan,request.intent);
+    let evidence: construction.QuotePass = construction.quotes(planned as plans.Plan,request.intent,disclosed,result.answers);
     let notices: writing.Evidence[] = [];
     for (let entry of evidence.rejected) { quoted = quoted+entry.need+": missing — "+entry.reason+"; "; notices[notices.length] = {need:entry.need,status:"missing",reason:entry.reason}; }
     for (let entry of evidence.unchecked) { quoted = quoted+entry.need+": unchecked — "+entry.reason+"; "; notices[notices.length] = {need:entry.need,status:"unchecked",reason:entry.reason}; }

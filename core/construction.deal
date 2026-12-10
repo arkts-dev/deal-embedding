@@ -46,18 +46,18 @@ function carriesNotice(composition: screens.Composition, id: string): boolean {
   for (let instance of composition.screen.instances) { if (instance.id === id) { return true; } }
   return false;
 }
-// Every content and action need's quote is request evidence (docs/spec-v0.8.md:283;
-// plan-schemas-values-and-parts "Request evidence"): a nonempty quote the frozen request never contains
-// is fabricated evidence, so the need it evidences is rejected with the located reason, and an absent
-// quote evidences nothing either way, so the need stays unchecked rather than covered. One pass over the
-// plan's own needs applies it, whatever implementation the need would take and whoever owns its content:
-// a quote is evidence for the request, never authority.
+// Every content and action need's quote is request, answer or identified disclosed fact evidence (spec-v0.9
+// "Requirements and dependencies": validate evidence against exact request or answer substrings, or
+// identified disclosed fact values): a nonempty quote none of them contains is fabricated evidence, so the
+// need it evidences is rejected with the located reason, and an absent quote evidences nothing either way,
+// so the need stays unchecked rather than covered. One pass over the plan's own needs applies it, whatever
+// implementation the need would take and whoever owns its content: a quote is evidence, never authority.
 export class QuotePass { rejected: Unchecked[]; unchecked: Unchecked[]; }
-export function quotes(plan: plans.Plan, original: string): QuotePass {
+export function quotes(plan: plans.Plan, original: string, facts: string, answers: readonly Record<string, unknown>[]): QuotePass {
   let result: QuotePass = {rejected:[],unchecked:[]};
   for (let need of plan.needs) {
     if (need.type !== "content" && need.type !== "action") { continue; }
-    let evidence: disclosure.Quote = disclosure.quoteEvidence(original,need.quote);
+    let evidence: disclosure.Quote = disclosure.quoteEvidence(original,facts,answers,need.quote);
     if (evidence.status === "fabricated") { result.rejected[result.rejected.length] = {need:need.id,reason:evidence.reason}; }
     else if (evidence.status === "absent") { markUnchecked(result.unchecked,need.id,evidence.reason); }
   }
@@ -391,7 +391,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // Request-quote evidence for every content and action need, decided once before any stage implements
   // one: the rejected needs issue no binding, section, part or written source, and the needs with no
   // quote stay unchecked rather than covered (docs/spec-v0.8.md:283).
-  let quotePass: QuotePass = quotes(plan,context.original);
+  let quotePass: QuotePass = quotes(plan,context.original,context.facts,input.answers);
   let scalarCandidates: scalar.Candidate[] = scalar.candidates(plan,registry.contracts);
   // Runtime text generation binds a disclosed text-generation capability as an ordinary issued part;
   // its alternatives are offered beside the catalogue kinds for the same content/other needs.
@@ -883,7 +883,7 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
   // alignment: a section that may not reproduce the requested content is not a repair of it.
   let userOwned: boolean = selections.userOwned(answers,need);
   if (!selections.ownershipChecked(answers,need)) { return null; }
-  if (userOwned) { for (let prompt of plan.needs) { if (prompt.id === need && !disclosure.admitsQuote(context.original,prompt.quote)) { return null; } } }
+  if (userOwned) { for (let prompt of plan.needs) { if (prompt.id === need && !disclosure.admitsNeedQuote(context.original,context.facts,input.answers,prompt.quote)) { return null; } } }
   if (catalogue.disclosed(filled,context.original,context.facts,userOwned) !== "") { return null; }
   let replacement: screens.Instance = await catalogue.instantiate(filled,registry);
   let repaired: bindings.Registry = withoutOwner(registry,target.id);

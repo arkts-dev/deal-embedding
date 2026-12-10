@@ -20,7 +20,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
+for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/construction-contracts.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)
@@ -42,4 +42,10 @@ compile_fixture(ROOT, STAGE, DEAL, [ROOT / 'tools' / (name + '.java') for name i
 # The assertion lane itself is bounded, never cached: 31 s measured on this toolchain, so the declared
 # bound keeps headroom for a slower machine without changing any assertion.
 run(['node', str(ROOT / 'tests/tools/test-construction-contracts.js'), str(STAGE / 'js')], check=True, timeout=lane_bounds.CONTRACT_NODE, env={**os.environ, 'DEAL_CONTRACT_CLASSPATH': cp})
+# The user-owned replacement rule is a call site, not a second predicate: it must read the answered need
+# evidence the fill pass reads, so a quote only a resolved answer supplies is evidence on that route too.
+# The seed rule above cannot serve it: seeds are admitted while a plan is decoded, before any answer exists.
+construction = (ROOT / 'core/construction.deal').read_text()
+assert '!disclosure.admitsNeedQuote(context.original,context.facts,input.answers,prompt.quote)' in construction, \
+    'the user-owned replacement rule does not read the answered need evidence'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)

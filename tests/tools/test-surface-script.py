@@ -20,7 +20,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'disclosure', 'plan', 'screen', 'graphics', 'admission', 'isolated-check']:
+for name in ['decoded', 'construction-schema', 'stage-schema', 'disclosure', 'plan', 'screen', 'graphics', 'admission', 'isolated-check']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/surface-script.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)

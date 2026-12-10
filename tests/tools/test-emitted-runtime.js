@@ -201,7 +201,10 @@ const {providerContract,factsContract,declaration}=require('./fixtures/provider-
   const styled=texts(tree).filter(entry=>entry.style!=='');
   assert.deepEqual(styled.filter(entry=>entry.style!=='muted'),[{text:'Highlighted message',style:'heading'}],'only the spotlight message carries its heading style');
   const muted=styled.filter(entry=>entry.style==='muted').map(entry=>entry.text).sort();
-  assert.deepEqual(muted,['Requirement preserve: missing or unchecked original behavior','details: unchecked — Content or action need has no exact request quote','facts: unchecked — Content or action need has no exact request quote','watch: unchecked — Content or action need has no exact request quote'],'each need with an absent request quote is disclosed unchecked with its located reason, and the requirement its unchecked needs leave uncovered is disclosed too: '+JSON.stringify(muted));
+  // Every need with an absent quote is disclosed unchecked with its located reason, and the requirement
+  // that links only those needs is disclosed in turn: an uncovered requirement is a gap in completeness,
+  // so the composition states it beside the need notices it aggregates (spec-v0.9 "Coverage and recovery").
+  assert.deepEqual(muted,['Requirement preserve: missing or unchecked original behavior','details: unchecked — Content or action need has no exact quote evidence','facts: unchecked — Content or action need has no exact quote evidence','watch: unchecked — Content or action need has no exact quote evidence'],'each need with an absent request quote is disclosed unchecked with its located reason, and the requirement its unchecked needs leave uncovered is disclosed too: '+JSON.stringify(muted));
   const accents=[];nodes(tree,'Column',node=>{const style=props(node).style;if(style!==undefined&&style.stringValue==='accent')accents.push(node);});
   assert.equal(accents.length,1,'the spotlight is the one accented container');
   assert.deepEqual(accents[0].children.map(child=>props(child).text.stringValue),['Highlighted message'],'the accent tone holds the highlighted message');

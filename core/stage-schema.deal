@@ -1,0 +1,105 @@
+import * as s from "./construction-schema";
+
+// One checked declaration of a closed stage response record: its name, its fields and which fields an
+// omission default may supply. The declaration is the single source of both the stage prompt schema and
+// the closedness validation, so no stage response layout is assumed from the specification and no
+// hand-written summary competes with the decoder that validates it. The value decoders stay where they
+// are: a declaration describes presence, the decoder checks the declared kinds.
+export class Field { name: string; type: string; optional: boolean; }
+export class Shape { name: string; fields: Field[]; }
+// A declaration is closed unless it says otherwise: a field is required unless it carries an omission
+// default in its own decoder.
+function field(name: string, type: string): Field { return {name:name,type:type,optional:false}; }
+function optional(name: string, type: string): Field { return {name:name,type:type,optional:true}; }
+function shape(name: string, fields: Field[]): Shape { return {name:name,fields:fields}; }
+// The exact prompt text of one declaration: the closed record, its field order and the optional markers.
+export function render(declaration: Shape): string {
+  let parts: string[] = [];
+  for (let entry of declaration.fields) {
+    let marker: string = "";
+    if (entry.optional) { marker = "?"; }
+    parts[parts.length] = entry.name+marker+": "+entry.type;
+  }
+  if (parts.length === 0) { return declaration.name+" { }"; }
+  return declaration.name+" { "+parts.join("; ")+" }";
+}
+// Every declaration of one stage response, in the order the prompt presents them.
+export function rendered(declarations: Shape[]): string {
+  let lines: string[] = [];
+  for (let declaration of declarations) { lines[lines.length] = render(declaration); }
+  return lines.join("\n");
+}
+function requiredNames(declaration: Shape): string[] {
+  let names: string[] = [];
+  for (let entry of declaration.fields) { if (!entry.optional) { names[names.length] = entry.name; } }
+  return names;
+}
+function optionalNames(declaration: Shape): string[] {
+  let names: string[] = [];
+  for (let entry of declaration.fields) { if (entry.optional) { names[names.length] = entry.name; } }
+  return names;
+}
+// The document-level closed check: a required field the document omits and a field the declaration does
+// not carry are both named with the field the reader can correct.
+export function closed(value: Record<string, unknown>, declaration: Shape): void {
+  s.closed(value,requiredNames(declaration),optionalNames(declaration));
+}
+// The same check at a nested record, located by the identity that carries it.
+export function at(value: Record<string, unknown>, declaration: Shape, owner: string): void {
+  for (let name of requiredNames(declaration)) { if (!Object.hasOwn(value,name)) { s.reject(owner+": Missing field: "+name); } }
+  for (let key of Object.keys(value)) { if (!s.contains(requiredNames(declaration),key) && !s.contains(optionalNames(declaration),key)) { s.reject(owner+": Unknown field: "+key); } }
+}
+
+// ---- the plan stage response ----------------------------------------------------------------
+// The plan is the planner's proposed decomposition. Its layout is this compiled declaration, not a
+// layout the specification defines: the specification states the embedding obligations, and the stage
+// response that carries a decomposition is declared here.
+export function planDocument(): Shape {
+  return shape("Plan",[field("title","string"),optional("eyebrow","string"),optional("subtitle","string"),field("inputs","Input[]"),field("constants","Constant[]"),field("requirements","Requirement[]"),field("needs","Need[]"),field("questions","Question[]")]);
+}
+export function inputResponse(): Shape {
+  return shape("Input",[field("id","string"),field("label","string"),field("kind","amount|percent|count|choice|toggle|text|time|date"),field("measure","money|percent|count|seconds|minutes|number"),field("value","declared by kind"),optional("unit","string"),optional("min","number"),optional("max","number"),optional("options","ChoiceOption[]"),optional("setting","boolean")]);
+}
+export function choiceOption(): Shape { return shape("ChoiceOption",[field("id","string"),field("label","string"),field("value","number")]); }
+export function constantResponse(): Shape { return shape("Constant",[field("id","string"),field("label","string"),field("measure","money|percent|count|seconds|minutes|number"),field("value","number"),optional("unit","string")]); }
+export function needResponse(): Shape {
+  return shape("Need",[field("id","string"),field("type","figure|live|countdown|stopwatch|entries|content|action|scene|other"),field("words","string"),field("reads","string[]"),field("spec","closed spec of the declared type"),optional("quote","string"),optional("required","boolean")]);
+}
+export function requirementResponse(): Shape { return shape("Requirement",[field("id","string"),field("text","string"),field("sources","string[]"),field("needs","string[]")]); }
+export function questionResponse(): Shape { return shape("Question",[field("id","string"),field("text","string"),field("default","string"),optional("options","QuestionOption[]")]); }
+export function questionOption(): Shape { return shape("QuestionOption",[field("id","string"),field("label","string")]); }
+export function figureSpec(): Shape { return shape("FigureSpec",[field("label","string"),field("format","plain|money|percent|count|seconds|minutes|time_of_day|fraction|yes_no"),field("unit","string"),field("formula","string"),field("example","FigureExample"),optional("decimals","integral -1..6"),optional("shown","boolean")]); }
+export function figureExample(): Shape { return shape("FigureExample",[field("inputs","Record<string, number>"),field("result","number")]); }
+export function liveSpec(): Shape { return shape("LiveSpec",[field("label","string"),field("measure","money|percent|count|seconds|minutes|number"),field("unit","string"),field("query","string")]); }
+export function countdownSpec(): Shape { return shape("CountdownSpec",[field("label","string"),field("length","string")]); }
+export function stopwatchSpec(): Shape { return shape("StopwatchSpec",[field("label","string")]); }
+export function actionSpec(): Shape { return shape("ActionSpec",[field("on","button|countdown_end|entry_added|row_tap|time|other"),field("operation","string"),optional("at","string"),optional("arguments","Record<string, string>")]); }
+export function entriesSpec(): Shape { return shape("EntriesSpec",[field("label","string"),field("fields","EntryField[]"),optional("seeds","EntrySeed[]")]); }
+export function entryField(): Shape { return shape("EntryField",[field("id","string"),field("label","string"),field("kind","text|number|time|date|toggle"),field("initial","declared by kind"),field("measure","money|percent|count|seconds|minutes|number"),optional("unit","string"),optional("decimals","integral -1..6")]); }
+export function entrySeed(): Shape { return shape("EntrySeed",[field("values","Record<string, declared field value>"),optional("timestamp","integral Unix milliseconds")]); }
+export function otherSpec(): Shape { return shape("OtherSpec",[]); }
+// The plan stage response the prompt presents, in declaration order.
+export function planStage(): string {
+  return rendered([planDocument(),inputResponse(),choiceOption(),constantResponse(),needResponse(),figureSpec(),figureExample(),liveSpec(),countdownSpec(),stopwatchSpec(),actionSpec(),entriesSpec(),entryField(),entrySeed(),otherSpec(),requirementResponse(),questionResponse(),questionOption()]);
+}
+
+// ---- the requirement-review stage response --------------------------------------------------
+// The independent outcome review returns the authoritative requirement set of the full requested
+// outcome, so its declaration is the same Requirement declaration the plan proposes.
+export function requirementReview(): Shape { return shape("RequirementReview",[field("requirements","Requirement[]")]); }
+export function requirementReviewStage(): string { return rendered([requirementReview(),requirementResponse()]); }
+
+// ---- the construction-classification stage response -----------------------------------------
+// The route decision is a closed record of its own: the prompt and the decoder both read this declaration,
+// so the two never describe different replies.
+export function classificationResponse(): Shape { return shape("Classification",[field("classification","whole|part|none"),field("reason","string")]); }
+export function classificationStage(): string { return rendered([classificationResponse()]); }
+
+// ---- the selection stage response -----------------------------------------------------------
+// A selection reply is one answer per issued question; the issued questions themselves travel beside it
+// as data, so the declaration carries only the answer shape.
+export function selectionAnswer(): Shape { return shape("SelectionReply",[field("answers","SelectionAnswer[]")]); }
+export function selectionAnswerEntry(): Shape { return shape("SelectionAnswer",[field("id","string"),field("selected","string"),field("probabilities","Probability[]"),optional("text","string")]); }
+export function probability(): Shape { return shape("Probability",[field("id","string"),field("p","number")]); }
+export function selectionStage(): string { return rendered([selectionAnswer(),selectionAnswerEntry(),probability()]); }
+export function main(): void { return; }

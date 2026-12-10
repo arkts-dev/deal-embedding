@@ -1,0 +1,392 @@
+import * as plans from "./plan";
+import * as s from "./construction-schema";
+
+// The authoritative requirement record of one Request, independent of every replaceable plan.
+// (spec-v0.9 "Requirements and dependencies": maintain one authoritative requirement record per Request,
+// grounded in intent, facts and answers, preserving identities, meaning, provenance, dependencies and
+// constraints.) A plan is a proposed decomposition: it may be empty, malformed, replaced by an answered
+// replan or omitted by the planner, and none of those outcomes may drop a requirement, redefine one under
+// its old identity or forget the evidence it was grounded in.
+export class Constraint { kind: string; subject: string; detail: string; }
+export class Entry { id: string; text: string; sources: string[]; needs: string[]; constraints: Constraint[]; }
+export class Authority { requestId: string; intent: string; factIds: string[]; answers: Record<string, unknown>[]; entries: Entry[]; }
+// The outcome of reconciling one decomposition with the record: the identities the decomposition added,
+// and the identities whose meaning or preserved constraints drifted under an unchanged identity.
+export class Outcome { authority: Authority; additions: string[]; changed: string[]; }
+// One located drift of an authoritative requirement against the decomposition that was proposed for it.
+export class Drift { id: string; reason: string; }
+
+// The record every Request starts with: the original intent, the issued fact identities and the retained
+// answers. It exists before any plan does, so a request whose planner returns nothing still carries the
+// authoritative outcome it was asked for instead of losing it with the plan that never existed.
+export function ground(requestId: string, intent: string, factIds: readonly string[], answers: readonly Record<string, unknown>[]): Authority {
+  let authority: Authority = {requestId:s.nonblank(requestId),intent:s.nonblank(intent),factIds:[],answers:[],entries:[]};
+  for (let id of factIds) { if (!s.contains(authority.factIds,id)) { authority.factIds[authority.factIds.length] = id; } }
+  for (let answer of answers) { authority.answers[authority.answers.length] = answer; }
+  return authority;
+}
+function answered(authority: Authority, id: string): boolean {
+  for (let answer of authority.answers) { let issued: unknown = answer.id; if (typeof issued === "string" && issued === id) { return true; } }
+  return false;
+}
+// The resolved answers are retained as evidence on the record itself. A question identity keeps one
+// answer, so a retained answer is replaced by the answer this request resolved for the same question.
+export function retain(authority: Authority, answers: readonly Record<string, unknown>[]): void {
+  for (let answer of answers) {
+    let id: string = s.identifier(answer.id);
+    let position: number = 0; let replaced: boolean = false;
+    while (position < authority.answers.length) {
+      let issued: unknown = authority.answers[position].id;
+      if (typeof issued === "string" && issued === id) { authority.answers[position] = answer; replaced = true; }
+      position = position+1;
+    }
+    if (!replaced) { authority.answers[authority.answers.length] = answer; }
+  }
+}
+// Provenance names the evidence a requirement is grounded in: the frozen request, one identified disclosed
+// fact, or one answered question. A source the request never issued is a fabricated reference and is
+// refused with the requirement that carries it, never admitted as evidence. A source is evidence only: it
+// grants no permission and authorizes no provider work.
+function provenance(authority: Authority, values: readonly string[], owner: string): string[] {
+  let result: string[] = [];
+  for (let value of values) {
+    let issued: boolean = value === "request" || s.contains(authority.factIds,value);
+    if (!issued && value.startsWith("answer:")) { issued = answered(authority,value.substring(7)); }
+    if (!issued) { s.reject(owner+": Unissued requirement source "+value); }
+    if (!s.contains(result,value)) { result[result.length] = value; }
+  }
+  return result;
+}
+function plannedNeed(plan: plans.Plan, id: string): boolean {
+  for (let need of plan.needs) { if (need.id === id) { return true; } }
+  return false;
+}
+function dependencies(plan: plans.Plan, values: readonly string[], owner: string): string[] {
+  let result: string[] = [];
+  for (let value of values) {
+    let id: string = s.identifier(value);
+    if (!plannedNeed(plan,id)) { s.reject("requirement "+owner+": Unissued requirement need "+id); }
+    if (!s.contains(result,id)) { result[result.length] = id; }
+  }
+  return result;
+}
+// The declared facts of one spec record, without the prose that describes it: a replacement decomposition
+// may rephrase a label or a need's wording, but the formula, format, unit, bounds, result cases, duration,
+// options, seeds and trigger it carries are the requested behavior and are preserved exactly.
+function facts(spec: Record<string, unknown>): Record<string, unknown> {
+  let result: Record<string, unknown> = {};
+  for (let key of Object.keys(spec)) { if (key !== "label") { result[key] = spec[key]; } }
+  return result;
+}
+function inputFacts(input: plans.Input): Record<string, unknown> {
+  return {kind:input.kind,measure:input.measure,unit:input.unit,value:input.value,min:input.min,max:input.max,options:input.options,setting:input.setting};
+}
+function constantFacts(constant: plans.Constant): Record<string, unknown> {
+  return {measure:constant.measure,unit:constant.unit,value:constant.value};
+}
+// Every preserved fact of one requirement's proposed needs: the need's declared behavior and each issued
+// value it reads. The detail is the exact validated value, so a replacement decomposition that keeps the
+// identity but changes a quantity, unit, bound, option set, operand order, formula, result case, choice or
+// duration is observable as drift instead of silently replacing the requirement. Exclusions are prose and
+// belong to the requirement's immutable text, which no replacement may redefine.
+export function preserved(plan: plans.Plan, needs: readonly string[]): Constraint[] {
+  let result: Constraint[] = [];
+  for (let id of needs) {
+    for (let need of plan.needs) {
+      if (need.id !== id) { continue; }
+      result[result.length] = {kind:"need",subject:need.id,detail:s.encode({type:need.type,spec:facts(need.spec)})};
+      for (let read of need.reads) {
+        for (let input of plan.inputs) { if (input.id === read) { result[result.length] = {kind:"input",subject:input.id,detail:s.encode(inputFacts(input))}; } }
+        for (let constant of plan.constants) { if (constant.id === read) { result[result.length] = {kind:"constant",subject:constant.id,detail:s.encode(constantFacts(constant))}; } }
+      }
+    }
+  }
+  return result;
+}
+// The exact validated value a preserved fact has in this decomposition, or empty when the decomposition
+// no longer plans it at all.
+function current(plan: plans.Plan, constraint: Constraint): string {
+  if (constraint.kind === "need") { for (let need of plan.needs) { if (need.id === constraint.subject) { return s.encode({type:need.type,spec:facts(need.spec)}); } } return ""; }
+  if (constraint.kind === "input") { for (let input of plan.inputs) { if (input.id === constraint.subject) { return s.encode(inputFacts(input)); } } return ""; }
+  if (constraint.kind === "constant") { for (let constant of plan.constants) { if (constant.id === constraint.subject) { return s.encode(constantFacts(constant)); } } return ""; }
+  return "";
+}
+// The scalar spellings one validated fact carries: numbers, text, booleans and each element or field of an
+// array or record. A change is judged on the values themselves, so a rewritten encoding of the same fact is
+// not drift and a changed quantity, unit, formula, format, bound, option or length is.
+function leaves(value: unknown): string[] {
+  let result: string[] = [];
+  if (Array.isArray(value)) {
+    const rows: readonly unknown[] = value as readonly unknown[];
+    for (let row of rows) { for (let leaf of leaves(row)) { result[result.length] = leaf; } }
+    return result;
+  }
+  if (typeof value === "object" && value !== null) {
+    let record: Record<string, unknown> = value as Record<string, unknown>;
+    for (let key of Object.keys(record)) { for (let leaf of leaves(record[key])) { result[result.length] = leaf; } }
+    return result;
+  }
+  if (typeof value === "number") { result[0] = String(value as number); return result; }
+  if (typeof value === "boolean") { result[0] = "false"; if (value as boolean) { result[0] = "true"; } return result; }
+  if (typeof value === "string") { result[0] = value as string; return result; }
+  return result;
+}
+function numeric(spelling: string): boolean {
+  if (spelling === "true" || spelling === "false") { return true; }
+  let first: string = spelling.substring(0,1);
+  return s.contains(["0","1","2","3","4","5","6","7","8","9","-","+"],first);
+}
+function digit(value: string): boolean { return value !== "" && "0123456789".includes(value); }
+// A numeric or boolean spelling is evidence only as its own token: a digit run inside a longer number (a year
+// beside a quantity) is not the value the answer supplied. A decimal point belongs to the number only between
+// digits, so the period that ends a sentence completes the value instead of extending it. Text is a span.
+function mentions(data: string, spelling: string): boolean {
+  if (spelling === "") { return false; }
+  if (!numeric(spelling)) { return data.includes(spelling); }
+  let index: number = 0;
+  while (index+spelling.length <= data.length) {
+    if (data.substring(index,index+spelling.length) === spelling) {
+      let before: string = ""; let after: string = "";
+      let beforePoint: string = ""; let afterPoint: string = "";
+      if (index > 0) { before = data.substring(index-1,index); }
+      if (index > 1) { beforePoint = data.substring(index-2,index-1); }
+      if (index+spelling.length < data.length) { after = data.substring(index+spelling.length,index+spelling.length+1); }
+      if (index+spelling.length+1 < data.length) { afterPoint = data.substring(index+spelling.length+1,index+spelling.length+2); }
+      let joined: boolean = digit(before) || digit(after);
+      if (!joined && before === "." && digit(beforePoint)) { joined = true; }
+      if (!joined && after === "." && digit(afterPoint)) { joined = true; }
+      if (!joined) { return true; }
+    }
+    index = index+1;
+  }
+  return false;
+}
+// Every spelling the retained answers carry: the text the host recorded and, for a manual choice, the declared
+// label of the option it selected. An option's registry identity names a row, not the value the choice states,
+// so a resolved option answer supplies what its label says. They are the only evidence that may authorize a
+// change to a preserved fact, because an answer is the one explicit user instruction that can change intent.
+function answerEvidence(answers: readonly Record<string, unknown>[]): string {
+  let parts: string[] = [];
+  for (let answer of answers) {
+    let text: unknown = answer.text;
+    if (typeof text === "string") { parts[parts.length] = text as string; }
+    let label: unknown = answer.optionLabel;
+    if (typeof label === "string") { parts[parts.length] = label as string; }
+    let option: unknown = answer.optionId;
+    if (typeof option === "string") { parts[parts.length] = option as string; }
+  }
+  return parts.join("\n");
+}
+function kindOf(value: unknown): string {
+  if (Array.isArray(value)) { return "array"; }
+  if (typeof value === "object" && value !== null) { return "record"; }
+  return "scalar";
+}
+// Every value the new fact introduces is a value an answer has to name; a value the old fact already carried
+// is not new evidence.
+function introduced(data: string, before: unknown, after: unknown): boolean {
+  let held: string[] = leaves(before);
+  for (let value of leaves(after)) { if (!s.contains(held,value) && !mentions(data,value)) { return false; } }
+  return true;
+}
+// An element of a preserved list is never dropped by a replacement plan: a removed option, field or seed is a
+// refusal of evidence rather than an instruction, and only the values that stay may be changed. A list without
+// issued element identities has nothing but its values, so that is what is compared.
+function retained(data: string, before: readonly unknown[], after: readonly unknown[]): boolean {
+  let fresh: string[] = leaves(after);
+  for (let value of leaves(before as unknown)) { if (!s.contains(fresh,value)) { return false; } }
+  return introduced(data,before,after);
+}
+// The issued identity one list row declares, when it declares one.
+function elementId(value: unknown): string {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) { return ""; }
+  let record: Record<string, unknown> = value as Record<string, unknown>;
+  if (!Object.hasOwn(record,"id")) { return ""; }
+  let issued: unknown = record.id;
+  if (typeof issued === "string") { return issued as string; }
+  return "";
+}
+function identified(rows: readonly unknown[]): boolean {
+  for (let row of rows) { if (elementId(row) === "") { return false; } }
+  return true;
+}
+// A preserved list of identified rows is compared by that identity and by position: the same selection index
+// yields a different quantity when two rows trade their values, and a reordered list selects a different row
+// for the same index, so neither is an unchanged fact. Each row is then compared field by field, which keeps
+// the rule that a changed element value needs answer evidence for that value.
+function suppliedRows(data: string, before: readonly unknown[], after: readonly unknown[]): boolean {
+  if (before.length !== after.length) { return false; }
+  let position: number = 0;
+  while (position < before.length) {
+    let issued: string = elementId(before[position]);
+    if (issued === "" || issued !== elementId(after[position])) { return false; }
+    if (!suppliedValue(data,before[position],after[position])) { return false; }
+    position = position+1;
+  }
+  return true;
+}
+// A figure's worked example is a derivation from the preserved facts, not a requested fact: a replacement plan
+// that follows a supplied value re-derives its operands and its result, so demanding answer evidence for those
+// derived leaves would refuse the very change the answers instructed. The requested behaviour it demonstrates
+// (formula, format, unit, decimals, bounds) is still compared exactly.
+function derived(key: string): boolean { return key === "example"; }
+function suppliedRecord(data: string, before: Record<string, unknown>, after: Record<string, unknown>): boolean {
+  for (let key of Object.keys(before)) {
+    if (derived(key)) { continue; }
+    if (!Object.hasOwn(after,key)) { return false; }
+    if (!suppliedValue(data,before[key],after[key])) { return false; }
+  }
+  for (let key of Object.keys(after)) { if (derived(key)) { continue; } if (!Object.hasOwn(before,key) && !introduced(data,null,after[key])) { return false; } }
+  return true;
+}
+// One value of a preserved fact: an unchanged value is not a change, a replaced scalar has to be a value an
+// answer names, a record is compared field by field, an array of identified rows is compared row by row, and a
+// list without identities keeps every value it already had.
+function suppliedValue(data: string, before: unknown, after: unknown): boolean {
+  if (s.encode(before) === s.encode(after)) { return true; }
+  let held: string = kindOf(before); let fresh: string = kindOf(after);
+  if (held !== fresh) { return false; }
+  if (held === "record") { return suppliedRecord(data,before as Record<string, unknown>,after as Record<string, unknown>); }
+  if (held === "array") {
+    let beforeRows: readonly unknown[] = before as readonly unknown[];
+    let afterRows: readonly unknown[] = after as readonly unknown[];
+    if (identified(beforeRows) && identified(afterRows)) { return suppliedRows(data,beforeRows,afterRows); }
+    return retained(data,beforeRows,afterRows);
+  }
+  return introduced(data,before,after);
+}
+// Whether the retained answers supply this change to one preserved fact. A recorded value the answers never
+// supplied is never replaced, so an answered replan can set the quantity a user named and cannot also change
+// the unit, formula, result case or deadline beside it.
+export function supplied(answers: readonly Record<string, unknown>[], before: string, after: string): boolean {
+  let held: unknown = null; let fresh: unknown = null;
+  try { held = JSON.parse(before); fresh = JSON.parse(after); } catch (unknownError) { return false; }
+  let data: string = answerEvidence(answers);
+  if (kindOf(held) === "record" && kindOf(fresh) === "record") { return suppliedRecord(data,held as Record<string, unknown>,fresh as Record<string, unknown>); }
+  return suppliedValue(data,held,fresh);
+}
+// The first preserved fact a proposed decomposition changed or dropped under the unchanged identity without a
+// retained answer supplying it. Meaning and constraints belong to the record, so a replacement plan has to
+// reproduce them exactly; the one exception is the change an answer explicitly instructed.
+export function drift(entry: Entry, plan: plans.Plan, answers: readonly Record<string, unknown>[]): Drift {
+  for (let constraint of entry.constraints) {
+    let value: string = current(plan,constraint);
+    if (value === "") { return {id:entry.id,reason:"requirement "+entry.id+": preserved "+constraint.kind+" "+constraint.subject+" is no longer planned"}; }
+    if (value !== constraint.detail && !supplied(answers,constraint.detail,value)) {
+      return {id:entry.id,reason:"requirement "+entry.id+": preserved "+constraint.kind+" "+constraint.subject+" changed under unchanged identity"};
+    }
+  }
+  return {id:entry.id,reason:""};
+}
+// A requirement identity is request-local: an identity a plan already gives to an input, constant, need or
+// question would make one spelling name two resources, so a proposed requirement that reuses one is a
+// collision and never adopted.
+function collides(plan: plans.Plan, id: string): boolean {
+  for (let input of plan.inputs) { if (input.id === id) { return true; } }
+  for (let constant of plan.constants) { if (constant.id === id) { return true; } }
+  for (let need of plan.needs) { if (need.id === id) { return true; } }
+  for (let question of plan.questions) { if (question.id === id) { return true; } }
+  return false;
+}
+function index(authority: Authority, id: string): number {
+  let position: number = 0;
+  while (position < authority.entries.length) { if (authority.entries[position].id === id) { return position; } position = position+1; }
+  return -1;
+}
+function union(held: readonly string[], proposed: readonly string[]): string[] {
+  let result: string[] = [];
+  for (let value of held) { result[result.length] = value; }
+  for (let value of proposed) { if (!s.contains(result,value)) { result[result.length] = value; } }
+  return result;
+}
+function holds(values: readonly Constraint[], kind: string, subject: string): boolean {
+  for (let value of values) { if (value.kind === kind && value.subject === subject) { return true; } }
+  return false;
+}
+// The preserved facts after one accepted proposal: needs the identity adopts for the first time contribute
+// their facts, a fact the record already holds keeps the value it recorded unless a retained answer supplied
+// the replacement, and a fact the answers never evidenced is never overwritten by a replacement plan.
+function adopted(held: readonly Constraint[], fresh: readonly Constraint[], answers: readonly Record<string, unknown>[]): Constraint[] {
+  let result: Constraint[] = [];
+  for (let value of held) {
+    let replacement: string = "";
+    for (let candidate of fresh) { if (candidate.kind === value.kind && candidate.subject === value.subject) { replacement = candidate.detail; } }
+    if (replacement !== "" && replacement !== value.detail && supplied(answers,value.detail,replacement)) {
+      result[result.length] = {kind:value.kind,subject:value.subject,detail:replacement};
+    } else { result[result.length] = value; }
+  }
+  for (let value of fresh) { if (!holds(result,value.kind,value.subject)) { result[result.length] = value; } }
+  return result;
+}
+// One decomposition is proposed against the record. A new identity is adopted with the constraints its
+// proposed needs carry. An existing identity keeps its meaning and its preserved facts: a proposed change is
+// a changed meaning under an unchanged identity, which the planner route rejects so the bounded re-plan can
+// repair it, and which the single independent review retains together with its located reason. The only
+// authorized change is the one the retained answers supply, so an answered replan may set the value a user
+// named and nothing else it decided to change beside it. Provenance and dependencies only ever accumulate,
+// so no accepted evidence or linked need is dropped.
+export function propose(authority: Authority, proposed: readonly plans.Requirement[], plan: plans.Plan, mode: string): Outcome {
+  // Stage one validates the whole proposal before any of it is adopted, so one fabricated reference leaves
+  // the record exactly as it was instead of half-adopting a batch with a rejected entry in it.
+  let staged: Entry[] = [];
+  let outcome: Outcome = {authority:authority,additions:[],changed:[]};
+  let order: string[] = [];
+  for (let item of proposed) {
+    let id: string = s.identifier(item.id);
+    let text: string = s.nonblank(item.text);
+    if (s.contains(order,id)) { s.reject("Duplicate authoritative requirement identity: "+id); }
+    order[order.length] = id;
+    let sources: string[] = provenance(authority,item.sources,id);
+    let needs: string[] = dependencies(plan,item.needs,id);
+    let position: number = index(authority,id);
+    if (position < 0) {
+      if (collides(plan,id)) { s.reject("requirement "+id+": identity collides with a planned resource"); }
+      outcome.additions[outcome.additions.length] = id;
+    }
+    else {
+      let held: Entry = authority.entries[position];
+      if (held.text !== text) {
+        if (mode === "plan") { s.reject("requirement "+id+": meaning changed under unchanged identity"); }
+        if (!s.contains(outcome.changed,id)) { outcome.changed[outcome.changed.length] = id; }
+      }
+      let changed: Drift = drift(held,plan,authority.answers);
+      if (changed.reason !== "") {
+        if (mode === "plan") { s.reject(changed.reason); }
+        if (!s.contains(outcome.changed,id)) { outcome.changed[outcome.changed.length] = id; }
+      }
+    }
+    staged[staged.length] = {id:id,text:text,sources:sources,needs:needs,constraints:preserved(plan,needs)};
+  }
+  // Stage two adopts the accepted proposal. Meaning is never replaced under an unchanged identity, and
+  // provenance and dependencies only accumulate, so no accepted evidence or linked need is dropped.
+  for (let entry of staged) {
+    let position: number = index(authority,entry.id);
+    if (position < 0) { authority.entries[authority.entries.length] = entry; continue; }
+    let held: Entry = authority.entries[position];
+    held.sources = union(held.sources,entry.sources);
+    held.needs = union(held.needs,entry.needs);
+    held.constraints = adopted(held.constraints,preserved(plan,held.needs),authority.answers);
+  }
+  return outcome;
+}
+// The decomposition a route implements: the authoritative requirements replace the plan's replaceable
+// requirement list, so a requirement the planner omitted stays actionable beside the ones it proposed.
+export function applied(authority: Authority, plan: plans.Plan): plans.Plan {
+  let requirements: plans.Requirement[] = [];
+  for (let entry of authority.entries) { requirements[requirements.length] = {id:entry.id,text:entry.text,sources:entry.sources,needs:entry.needs}; }
+  return {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:requirements,needs:plan.needs,questions:plan.questions};
+}
+// The record as the writer receives it: identities, meaning, provenance, dependencies and the facts each
+// requirement preserves, never a plan. The preserved facts are the writer's preservation obligations, so a
+// written route that replaces the plan still knows which quantities, units, formulas, result cases and
+// deadlines the request fixed.
+export function summary(authority: Authority): Record<string, unknown> {
+  let entries: Record<string, unknown>[] = [];
+  for (let entry of authority.entries) {
+    let kept: Record<string, unknown>[] = [];
+    for (let constraint of entry.constraints) { kept[kept.length] = {kind:constraint.kind,subject:constraint.subject,detail:JSON.parse(constraint.detail)}; }
+    entries[entries.length] = {id:entry.id,text:entry.text,sources:entry.sources,needs:entry.needs,preserved:kept};
+  }
+  return {intent:authority.intent,requirements:entries,answers:authority.answers};
+}
+export function main(): void { return; }

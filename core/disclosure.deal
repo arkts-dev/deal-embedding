@@ -161,20 +161,76 @@ export function admitsTimestamp(facts: string, value: number): string {
   }
   return "";
 }
-// The evidence of one need's request quote, and the only place the three outcomes are decided: an exact
-// quote is exact request evidence, a quote the request never contains is fabricated evidence, and an
-// absent quote evidences nothing either way, so the need stays unchecked instead of being reported as a
-// validated gap (docs/spec-v0.8.md:283). Every content and action need applies this one predicate. The
-// status is the outcome and the reason is the located missing evidence, so a notice states both once.
-export class Quote { status: string; reason: string; }
-export function quoteEvidence(original: string, quote: string): Quote {
-  if (quote === "") { return {status:"absent",reason:"Content or action need has no exact request quote"}; }
-  if (original.includes(quote)) { return {status:"exact",reason:""}; }
-  return {status:"fabricated",reason:"Content or action request quote is not an exact request substring"};
+// The evidence of one need's quote, and the only place the three outcomes are decided. v0.9 validates
+// evidence against exact request or answer substrings, or identified disclosed fact values, so a quote the
+// request never contains may still be supported by a disclosed fact or by an answer the host resolved; a
+// quote none of them contains is fabricated evidence. An absent quote evidences nothing either way, so the
+// need stays unchecked instead of being reported as a validated gap. Every content and action need applies
+// this one predicate. `basis` distinguishes the three evidence kinds: the requested intent, the answer the
+// host recorded, and the factual support of an identified disclosed fact. Evidence never grants authority,
+// and none of the three is permission to write, call a provider or change a permission.
+export class Quote { status: string; basis: string; reason: string; }
+// One identified disclosed fact supports a quote when the quote is an exact span of the fact's own text or
+// exactly the fact's own declared value. The fact identity must be a nonblank string, so an unlabelled
+// value in the context is not evidence; the scan never throws, because a context that is not the declared
+// fact shape simply supports nothing.
+function factSupport(facts: string, quote: string): boolean {
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(facts); } catch (unknownError) { return false; }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) { return false; }
+  let root: Record<string, unknown> = parsed as Record<string, unknown>;
+  if (!Object.hasOwn(root,"facts")) { return false; }
+  let issued: unknown = root.facts;
+  if (!Array.isArray(issued)) { return false; }
+  const entries: readonly unknown[] = issued as readonly unknown[];
+  for (let entry of entries) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) { continue; }
+    let fact: Record<string, unknown> = entry as Record<string, unknown>;
+    if (typeof fact.id !== "string" || (fact.id as string).trim() === "") { continue; }
+    if (typeof fact.text === "string" && (fact.text as string).includes(quote)) { return true; }
+    if (typeof fact.value === "string" && (fact.value as string) === quote) { return true; }
+    if (typeof fact.value === "number" && String(fact.value as number) === quote) { return true; }
+  }
+  return false;
 }
-// A record that supplies no field values is evidenced only when the need quote is nonempty and occurs
-// exactly in the request text, because nothing else evidences that a logging event happened.
-export function admitsQuote(original: string, quote: string): boolean { return quoteEvidence(original,quote).status === "exact"; }
+// One retained answer supports a quote when the quote is an exact span of the instruction that answer made:
+// the text the host recorded, the declared label of the option a manual choice selected, or that option's own
+// identity. A manual choice records no text, so its label is the wording its instruction carries, and the
+// authoritative requirement record judges exactly this domain (`requirements.answerEvidence`): an answer that
+// supplies a requirement's fact is also the evidence a need's quote may cite, never only one of the two.
+function answerSupport(answers: readonly Record<string, unknown>[], quote: string): boolean {
+  for (let answer of answers) {
+    for (let field of ["text","optionLabel","optionId"]) {
+      let value: unknown = answer[field];
+      if (typeof value === "string" && (value as string).includes(quote)) { return true; }
+    }
+  }
+  return false;
+}
+function supported(original: string, facts: string, answers: readonly Record<string, unknown>[], quote: string): string {
+  if (original.includes(quote)) { return "request"; }
+  if (answerSupport(answers,quote)) { return "answer"; }
+  if (factSupport(facts,quote)) { return "fact"; }
+  return "";
+}
+export function quoteEvidence(original: string, facts: string, answers: readonly Record<string, unknown>[], quote: string): Quote {
+  if (quote === "") { return {status:"absent",basis:"",reason:"Content or action need has no exact quote evidence"}; }
+  let basis: string = supported(original,facts,answers,quote);
+  if (basis !== "") { return {status:"exact",basis:basis,reason:""}; }
+  return {status:"fabricated",basis:"",reason:"Content or action quote is not exact request, answer or identified disclosed fact evidence"};
+}
+// A record that supplies no field values is evidenced only when the need quote is exact request or
+// identified disclosed fact evidence, because nothing else evidences that a logging event happened. This is
+// the plan-time seed rule: seeds are admitted while a plan is decoded, before any human question exists, so
+// no answer can evidence them. Every later need-evidence decision reads the one predicate through
+// admitsNeedQuote below instead.
+export function admitsQuote(original: string, facts: string, quote: string): boolean { return quoteEvidence(original,facts,[],quote).status === "exact"; }
+// A need's quote is admitted at the call site that already holds the resolved answers: exact request, answer
+// or identified disclosed fact evidence, decided by the one predicate so a quote an answer supplies is
+// evidence everywhere it is evidence and never only in the fill pass. Evidence still grants no authority.
+export function admitsNeedQuote(original: string, facts: string, answers: readonly Record<string, unknown>[], quote: string): boolean {
+  return quoteEvidence(original,facts,answers,quote).status === "exact";
+}
 // A disclosed context fact is host-supplied evidence that can also become an issued string source
 // emitted as data. Decoding it here keeps one shape for the disclosed context: the facts array of
 // the frozen context value, each entry a nonblank identifier and its text. It grants no authority. An

@@ -1,6 +1,7 @@
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as disclosure from "./disclosure";
+import * as stage from "./stage-schema";
 
 export class DurationSource { id: string; measure: string; unit: string; }
 // The resolved trigger of an action need: the event and the issued clock, entries, list or time source
@@ -51,7 +52,7 @@ function record(value: unknown, owner: string): Record<string, unknown> {
 function requiredRequirement(value: Record<string, unknown>, position: number): void {
   let id: string = ""; if (typeof value.id === "string") { id = value.id; }
   let owner: string = "requirement "+id; if (id === "") { owner = "plan requirement #"+String(position); }
-  closedAt(value,["id","text","sources","needs"],[],owner);
+  stage.at(value,stage.requirementResponse(),owner);
 }
 // A human question declares its options without an omission default: an absent list is the named
 // missing field of that question, never an empty choice set.
@@ -149,22 +150,22 @@ function declaredRecords(plan: Record<string, unknown>): void {
   for (let item of rows(plan.inputs,"plan inputs")) {
     let id: string = ""; if (typeof item.id === "string") { id = item.id as string; }
     let owner: string = "input "+id; if (id === "") { owner = "plan input #"+String(position); }
-    closedAt(item,["id","label","kind","measure","value"],["unit","min","max","options","setting"],owner);
-    if (Object.hasOwn(item,"options")) { for (let option of rows(item.options,owner+".options")) { closedAt(option,["id","label","value"],[],nestedOwner(owner+" option",option)); } }
+    stage.at(item,stage.inputResponse(),owner);
+    if (Object.hasOwn(item,"options")) { for (let option of rows(item.options,owner+".options")) { stage.at(option,stage.choiceOption(),nestedOwner(owner+" option",option)); } }
     position = position+1;
   }
   position = 0;
   for (let item of rows(plan.constants,"plan constants")) {
     let id: string = ""; if (typeof item.id === "string") { id = item.id as string; }
     let owner: string = "constant "+id; if (id === "") { owner = "plan constant #"+String(position); }
-    closedAt(item,["id","label","measure","value"],["unit"],owner);
+    stage.at(item,stage.constantResponse(),owner);
     position = position+1;
   }
   position = 0;
   for (let item of rows(plan.needs,"plan needs")) {
     let id: string = ""; if (typeof item.id === "string") { id = item.id as string; }
     let owner: string = "need "+id; if (id === "") { owner = "plan need #"+String(position); }
-    closedAt(item,["id","type","words","reads","spec"],["quote","required"],owner);
+    stage.at(item,stage.needResponse(),owner);
     record(item.spec,owner+".spec");
     position = position+1;
   }
@@ -172,8 +173,8 @@ function declaredRecords(plan: Record<string, unknown>): void {
   for (let item of rows(plan.questions,"plan questions")) {
     let id: string = ""; if (typeof item.id === "string") { id = item.id as string; }
     let owner: string = "question "+id; if (id === "") { owner = "plan question #"+String(position); }
-    closedAt(item,["id","text","default"],["options"],owner);
-    if (Object.hasOwn(item,"options")) { for (let option of rows(item.options,owner+".options")) { closedAt(option,["id","label"],[],nestedOwner(owner+" option",option)); } }
+    stage.at(item,stage.questionResponse(),owner);
+    if (Object.hasOwn(item,"options")) { for (let option of rows(item.options,owner+".options")) { stage.at(option,stage.questionOption(),nestedOwner(owner+" option",option)); } }
     position = position+1;
   }
 }
@@ -192,7 +193,7 @@ function input(raw: WireInput): Input {
     if (kind === "count") { if (Object.hasOwn(raw,"min")) { integer(result.min as number,owner+".min"); } if (Object.hasOwn(raw,"max")) { integer(result.max as number,owner+".max"); } }
   }
   let ids: string[] = [];
-  for (let option of result.options) { let optionOwner: string = owner+" option "+namedIdentifier(option.id,owner+" option id"); closedAt(option,["id","label","value"],[],optionOwner); s.unique(ids,namedIdentifier(option.id,owner+" option id")); namedText(option.label,optionOwner+".label"); number(option.value,optionOwner+".value"); }
+  for (let option of result.options) { let optionOwner: string = owner+" option "+namedIdentifier(option.id,owner+" option id"); stage.at(option,stage.choiceOption(),optionOwner); s.unique(ids,namedIdentifier(option.id,owner+" option id")); namedText(option.label,optionOwner+".label"); number(option.value,optionOwner+".value"); }
   if (kind === "choice") { let index: number = integer(raw.value,owner); if (ids.length === 0) { s.reject(owner+": choice requires nonempty options"); } if (index < 0 || index >= ids.length) { s.reject(owner+": choice index outside its options"); } }
   else if (Object.hasOwn(raw,"options")) { s.reject(owner+": options on a non-choice input"); }
   if ((kind === "text" || kind === "toggle") && (Object.hasOwn(raw,"min") || Object.hasOwn(raw,"max"))) { s.reject(owner+": numeric bounds on a nonnumeric input"); }
@@ -205,20 +206,20 @@ function need(raw: WireNeed): Need {
   const reads: string[] = raw.reads ?? [];
   let spec: Record<string, unknown> = record(raw.spec,owner+".spec");
   if (kind === "figure") {
-    closedAt(spec,["label","format","unit","formula","example"],["decimals","shown"],owner);
+    stage.at(spec,stage.figureSpec(),owner);
     namedText(spec.label,owner+".label"); text(spec.unit,owner+".unit"); text(spec.formula,owner+".formula");
     let format: string = member(spec.format,["plain","money","percent","count","seconds","minutes","time_of_day","fraction","yes_no"],owner+".format"); spec.decimals = decimals(spec,owner);
     if (!Object.hasOwn(spec,"shown")) { spec.shown = true; } else { spec.shown = truth(spec.shown,owner+".shown"); }
-    let example: Record<string, unknown> = record(spec.example,owner+".example"); closedAt(example,["inputs","result"],[],owner+".example");
+    let example: Record<string, unknown> = record(spec.example,owner+".example"); stage.at(example,stage.figureExample(),owner+".example");
     let expected: number = number(example.result,owner+".example.result");
     // A yes_no example judges exactly: the encoded 0 is false and 1 is true. Every other format is numeric.
     if (format === "yes_no" && expected !== 0 && expected !== 1) { s.reject(owner+": yes_no example result must be 0 or 1"); }
     let operands: Record<string, unknown> = record(example.inputs,owner+".example.inputs"); for (let key of Object.keys(operands)) { namedIdentifier(key,owner+".example.inputs"); number(operands[key],owner+".example."+key); }
-  } else if (kind === "live") { closedAt(spec,["label","measure","unit","query"],[],owner); namedText(spec.label,owner+".label"); measure(spec.measure,owner); text(spec.unit,owner+".unit"); namedText(spec.query,owner+".query"); }
-  else if (kind === "countdown") { closedAt(spec,["label","length"],[],owner); namedText(spec.label,owner+".label"); namedIdentifier(spec.length,owner+".length"); }
-  else if (kind === "stopwatch") { closedAt(spec,["label"],[],owner); namedText(spec.label,owner+".label"); }
+  } else if (kind === "live") { stage.at(spec,stage.liveSpec(),owner); namedText(spec.label,owner+".label"); measure(spec.measure,owner); text(spec.unit,owner+".unit"); namedText(spec.query,owner+".query"); }
+  else if (kind === "countdown") { stage.at(spec,stage.countdownSpec(),owner); namedText(spec.label,owner+".label"); namedIdentifier(spec.length,owner+".length"); }
+  else if (kind === "stopwatch") { stage.at(spec,stage.stopwatchSpec(),owner); namedText(spec.label,owner+".label"); }
   else if (kind === "action") {
-    closedAt(spec,["on","operation"],["at","arguments"],owner); let on: string = member(spec.on,["button","countdown_end","entry_added","row_tap","time","other"],owner+".on"); namedText(spec.operation,owner+".operation");
+    stage.at(spec,stage.actionSpec(),owner); let on: string = member(spec.on,["button","countdown_end","entry_added","row_tap","time","other"],owner+".on"); namedText(spec.operation,owner+".operation");
     if (on === "button" && Object.hasOwn(spec,"at")) { s.reject(owner+": a button action omits its trigger source"); }
     if (on === "countdown_end" || on === "entry_added" || on === "row_tap" || on === "time") { namedIdentifier(spec.at,owner+".at"); }
     // An `other` action stays open for custom writing, so its `at` is a written declaration rather
@@ -226,7 +227,7 @@ function need(raw: WireNeed): Need {
     if (on === "other" && Object.hasOwn(spec,"at")) { text(spec.at,owner+".at"); }
     if (Object.hasOwn(spec,"arguments")) { let bindings: Record<string, unknown> = record(spec.arguments,owner+".arguments"); for (let key of Object.keys(bindings)) { namedIdentifier(key,owner+".arguments"); namedIdentifier(bindings[key],owner+".arguments."+key); } }
   } else if (kind === "entries") {
-    closedAt(spec,["label","fields"],["seeds"],owner); namedText(spec.label,owner+".label"); let fields: Record<string, unknown>[] = rows(spec.fields,owner+".fields"); if (fields.length > 4) { s.reject(owner+": too many entry fields"); }
+    stage.at(spec,stage.entriesSpec(),owner); namedText(spec.label,owner+".label"); let fields: Record<string, unknown>[] = rows(spec.fields,owner+".fields"); if (fields.length > 4) { s.reject(owner+": too many entry fields"); }
     let ids: string[] = [];
     for (let field of fields) {
       s.unique(ids,namedIdentifier(field.id,owner+" field id")); let fieldOwner: string = nestedOwner(owner+": field",field);
@@ -234,7 +235,7 @@ function need(raw: WireNeed): Need {
       // declares no class field named `constructor`. The name is refused here with the need and the
       // field instead of aborting generation inside the compiler with an unlocated syntax diagnostic.
       if (entryFieldId(field) === "constructor") { s.reject(fieldOwner+".id: not representable as a DEAL class field"); }
-      closedAt(field,["id","label","kind","initial","measure"],["unit","decimals"],fieldOwner); namedText(field.label,fieldOwner+".label"); measure(field.measure,fieldOwner); optionalText(field.unit,Object.hasOwn(field,"unit"),fieldOwner+".unit"); field.decimals = decimals(field,fieldOwner);
+      stage.at(field,stage.entryField(),fieldOwner); namedText(field.label,fieldOwner+".label"); measure(field.measure,fieldOwner); optionalText(field.unit,Object.hasOwn(field,"unit"),fieldOwner+".unit"); field.decimals = decimals(field,fieldOwner);
       let fk: string = member(field.kind,["text","number","time","date","toggle"],fieldOwner+".kind");
       if (fk === "text") { text(field.initial,fieldOwner+".initial"); } else if (fk === "toggle") { truth(field.initial,fieldOwner+".initial"); } else { numericKind(fk,field.initial,fieldOwner+".initial"); }
     }
@@ -244,7 +245,7 @@ function need(raw: WireNeed): Need {
       let seedOwner: string = owner+": seed "+String(seedIndex);
       // A supplied timestamp is validated where its seed index is known, so the rejection locates the
       // seed and quotes the supplied value instead of naming the need alone.
-      closedAt(seed,["values"],["timestamp"],seedOwner);
+      stage.at(seed,stage.entrySeed(),seedOwner);
       // A seed names only declared field identifiers, but a field it does not name stays absent: the
       // spec admits a timestamp-only record and a partial record, and the entries part initializes
       // every unnamed field with its declared initial. Absence is never a missing-field rejection here.
@@ -254,7 +255,7 @@ function need(raw: WireNeed): Need {
       for (let field of fields) { let fieldId: string = entryFieldId(field); let fk: string = text(field.kind,owner); if (Object.hasOwn(values,fieldId)) { if (fk === "text") { text(values[fieldId],seedOwner+" field "+fieldId); } else if (fk === "toggle") { truth(values[fieldId],seedOwner+" field "+fieldId); } else { numericKind(fk,values[fieldId],seedOwner+" field "+fieldId); } } }
       seedIndex = seedIndex+1;
     }
-  } else { closedAt(spec,[],[],owner); }
+  } else { stage.at(spec,stage.otherSpec(),owner); }
   let quote: string = optionalText(raw.quote,Object.hasOwn(raw,"quote"),owner+".quote");
   let isRequired: boolean = optionalTruth(raw.required,Object.hasOwn(raw,"required"),true,owner+".required");
   return {id:id,type:kind,words:namedText(raw.words,owner+".words"),quote:quote,reads:reads,required:isRequired,spec:spec};
@@ -342,7 +343,7 @@ function admitSeeds(need: Need, original: string, facts: string): void {
       // an untyped number that happens to match is not history and creates no record.
       if (disclosure.admitsTimestamp(facts,stamp) === "") { s.reject(need.id+": seed "+String(index)+" timestamp "+String(stamp)+" is not disclosed"); }
     }
-    if (supplied === 0 && !disclosure.admitsQuote(original,need.quote)) { s.reject(need.id+": seed "+String(index)+" supplies no values and the need quote is not an exact request substring"); }
+    if (supplied === 0 && !disclosure.admitsQuote(original,facts,need.quote)) { s.reject(need.id+": seed "+String(index)+" supplies no values and the need quote is not exact request or disclosed fact evidence"); }
     index = index+1;
   }
 }
@@ -394,7 +395,7 @@ export function decode(raw: string, factIds: string[], issuedSourceIds: string[]
     if (error.name === "CONSTRUCTION_SCHEMA") { throw error; }
     s.reject("plan: not a JSON document: "+error.message);
   }
-  s.closed(presence,["title","inputs","constants","requirements","needs","questions"],["eyebrow","subtitle"]);
+  stage.closed(presence,stage.planDocument());
   let position: number = 0;
   for (let item of rows(presence.requirements,"plan requirements")) { requiredRequirement(item,position); position = position+1; }
   position = 0;
@@ -437,7 +438,7 @@ export function decode(raw: string, factIds: string[], issuedSourceIds: string[]
   for (let item of questions) {
     let owner: string = "question "+namedIdentifier(item.id,"question.id");
     const options: Record<string, unknown>[] = item.options ?? []; let choices: string[] = [];
-    for (let option of options) { let optionOwner: string = owner+" option "+namedIdentifier(option.id,owner+" option id"); closedAt(option,["id","label"],[],optionOwner); s.unique(choices,namedIdentifier(option.id,owner+" option id")); namedText(option.label,optionOwner+".label"); }
+    for (let option of options) { let optionOwner: string = owner+" option "+namedIdentifier(option.id,owner+" option id"); stage.at(option,stage.questionOption(),optionOwner); s.unique(choices,namedIdentifier(option.id,owner+" option id")); namedText(option.label,optionOwner+".label"); }
     let defaultId: string = namedIdentifier(item.default,owner+".default"); if (!s.contains(choices,defaultId)) { s.reject(owner+": Question default not issued"); }
     let entry: HumanQuestion = {id:namedIdentifier(item.id,"question.id"),text:namedText(item.text,owner+".text"),options:options,default:defaultId}; s.unique(ids,entry.id); result.questions[result.questions.length] = entry;
   }

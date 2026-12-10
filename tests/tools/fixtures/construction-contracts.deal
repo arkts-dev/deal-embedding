@@ -10,6 +10,8 @@ import * as operations from "./operations";
 import * as bindings from "./bindings";
 import * as embedding from "embedding";
 import * as planning from "./planning";
+import * as authority from "./requirements";
+import * as stage from "./stage-schema";
 import * as coverage from "./coverage";
 import * as constructionSelection from "./construction-selection";
 import * as formula from "./formula";
@@ -155,18 +157,42 @@ export function schemas(): null {
   insist(selection.initialOwned(atThreshold,"remaining"),"A user winner at the inclusive ownership threshold was not user-owned");
   let underThreshold: selection.Answer[] = [{id:"ownership_remaining",selected:"user",probability:0.19,accepted:true,probabilities:[{id:"user",p:0.5},{id:"authored",p:0.5}]}];
   insist(!selection.initialOwned(underThreshold,"remaining"),"A user winner below the ownership threshold was user-owned");
-  // Request-quote evidence, applied to every content and action need: an exact quote is the evidence, a
-  // quote the request never contains rejects the need, and an absent quote leaves the need unchecked
-  // rather than rejected (docs/spec-v0.8.md:283).
+  // Quote evidence, applied to every content and action need: an exact request, answer or identified fact
+  // substring is evidence, a quote none of them contains rejects the need, and an absent quote leaves the
+  // need unchecked rather than rejected (spec-v0.9 "Requirements and dependencies").
   let request: string = "Keep the disclosed note: Remember the milk";
-  insist(disclosure.quoteEvidence(request,"Remember the milk").status === "exact","An exact request quote was not the quote evidence");
-  insist(disclosure.admitsQuote(request,"Remember the milk"),"An exact request quote was refused");
-  insist(disclosure.quoteEvidence(request,"").status === "absent","An absent quote was not reported unchecked");
-  insist(disclosure.quoteEvidence(request,"").reason !== "","An absent quote carried no located reason");
-  insist(!disclosure.admitsQuote(request,""),"An absent quote was admitted as exact evidence");
-  insist(disclosure.quoteEvidence(request,"Remember the bread").status === "fabricated","A fabricated quote was not rejected");
-  insist(disclosure.quoteEvidence(request,"Remember the bread").reason === "Content or action request quote is not an exact request substring","The fabricated quote's located reason: "+disclosure.quoteEvidence(request,"Remember the bread").reason);
-  insist(!disclosure.admitsQuote(request,"Remember the bread"),"A fabricated quote was admitted as exact evidence");
+  insist(disclosure.quoteEvidence(request,"{}",[],"Remember the milk").status === "exact","An exact request quote was not the quote evidence");
+  insist(disclosure.quoteEvidence(request,"{}",[],"Remember the milk").basis === "request","An exact request quote lost its intent basis");
+  insist(disclosure.admitsQuote(request,"{}","Remember the milk"),"An exact request quote was refused");
+  // A contextual quote the request never contains is accepted when an identified disclosed fact or a
+  // retained answer carries it, and the basis distinguishes the requested intent from factual support.
+  let noteFacts: string = "{\"facts\":[{\"id\":\"note\",\"text\":\"Remember the bread before noon\"}]}";
+  insist(disclosure.quoteEvidence(request,noteFacts,[],"Remember the bread").status === "exact","An identified disclosed fact value was refused as quote evidence");
+  insist(disclosure.quoteEvidence(request,noteFacts,[],"Remember the bread").basis === "fact","Factual support was not distinguished from requested intent");
+  insist(disclosure.quoteEvidence(request,"{}",[{id:"q1",optionId:null,text:"Remember the bread"}],"Remember the bread").status === "exact","A retained answer's text was refused as quote evidence");
+  insist(disclosure.quoteEvidence(request,"{}",[{id:"q1",optionId:null,text:"Remember the bread"}],"Remember the bread").basis === "answer","An answer's evidence was not distinguished from requested intent");
+  // An unidentified context value is not evidence: the fact identity is part of the support, so the same
+  // text without an issued fact id stays fabricated.
+  insist(disclosure.quoteEvidence(request,"{\"facts\":[{\"text\":\"Remember the bread\"}]}",[],"Remember the bread").status === "fabricated","An unidentified context value authorized a quote");
+  insist(disclosure.quoteEvidence(request,"{}",[],"").status === "absent","An absent quote was not reported unchecked");
+  insist(disclosure.quoteEvidence(request,"{}",[],"").reason !== "","An absent quote carried no located reason");
+  insist(!disclosure.admitsQuote(request,"{}",""),"An absent quote was admitted as exact evidence");
+  insist(disclosure.quoteEvidence(request,noteFacts,[],"Remember the bread").status === "exact" && disclosure.quoteEvidence(request,"{}",[],"Remember the bread").status === "fabricated","Contextual evidence was not distinguished from a fabricated reference");
+  insist(disclosure.quoteEvidence(request,"{}",[],"Remember the bread").reason === "Content or action quote is not exact request, answer or identified disclosed fact evidence","The fabricated quote's located reason: "+disclosure.quoteEvidence(request,"{}",[],"Remember the bread").reason);
+  insist(!disclosure.admitsQuote(request,"{}","Remember the bread"),"A fabricated quote was admitted as exact evidence");
+  // The user-owned replacement rule reads need evidence with the resolved answers, so a quote only an
+  // answer supplies is evidence there too, and the plan-time seed rule keeps its request/fact domain.
+  insist(disclosure.admitsNeedQuote(request,"{}",[{id:"q1",optionId:null,text:"Remember the bread"}],"Remember the bread"),"A need-evidenced quote an answer supplied was refused at the user-owned replacement rule");
+  insist(disclosure.admitsNeedQuote(request,noteFacts,[],"Remember the bread"),"An identified disclosed fact value was refused at the user-owned replacement rule");
+  insist(!disclosure.admitsNeedQuote(request,"{}",[],"Remember the bread"),"A quote no evidence supports was admitted to the user-owned replacement rule");
+  // A manual choice carries its instruction in the declared label of the option the user selected, so that
+  // label is quote evidence for the need it supports - and a quote none of request, answer or identified
+  // fact carries is still fabricated.
+  let selectedAnswers: Record<string, unknown>[] = [{id:"q1",optionId:"bread",text:null,optionLabel:"Bread"}];
+  insist(disclosure.quoteEvidence("Plan a shopping list.","{}",selectedAnswers,"Bread").status === "exact","A selected option's declared label was refused as quote evidence");
+  insist(disclosure.quoteEvidence("Plan a shopping list.","{}",selectedAnswers,"Bread").basis === "answer","A selected option's label lost its answer basis");
+  insist(disclosure.admitsNeedQuote("Plan a shopping list.","{}",selectedAnswers,"Bread"),"The user-owned replacement rule refused an option-label quote");
+  insist(disclosure.quoteEvidence("Plan a shopping list.","{}",selectedAnswers,"Butter").status === "fabricated","A quote no answer, request or identified fact carries was admitted");
   let rejected: boolean = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"second\",\"probabilities\":[{\"id\":\"first\",\"p\":0.5},{\"id\":\"second\",\"p\":0.5}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Wrong tie winner");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":1}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Missing option");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":0.66},{\"id\":\"second\",\"p\":0.33}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Rounded sum is invalid; never renormalize Jev answers");
@@ -358,7 +384,7 @@ export async function planningLimits(): Promise<null> {
   let result: planning.Result = await planning.run(input);
   insist(result.plan !== null && result.asks === 3,"Planning retry/escalation bounds");
   let reviewed: planning.Result = await planning.review(input,result);
-  insist(reviewed.asks === 3,"Empty question batch dispatched");
+  insist(reviewed.asks === 4,"Empty question batch dispatched");
   result = await planning.run(input);
   insist(result.plan === null && result.asks === 3,"Failed planning exceeded cap or fabricated plan");
   result = await planning.run(input);
@@ -668,7 +694,7 @@ export function selectDecisions(): null {
 function humanQuestion(id: string): string { return "{\"id\":\""+id+"\",\"text\":\"Which option?\",\"default\":\"a\",\"options\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\"}]}"; }
 
 function questionPlan(questions: string): plans.Plan { return plans.decode("{\"title\":\"Pick\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[{\"id\":\"body\",\"type\":\"other\",\"words\":\"Something useful\",\"reads\":[],\"spec\":{}}],\"questions\":["+questions+"]}",[],[],"",""); }
-function seeded(plan: plans.Plan, closed: string[]): planning.Result { return {plan:plan,diagnostics:"",answers:[],asks:0,review:[],closed:closed}; }
+function seeded(plan: plans.Plan, closed: string[]): planning.Result { return {plan:plan,diagnostics:"",answers:[],asks:0,review:[],closed:closed,requirements:authority.ground("seeded","Keep the request",[],[])}; }
 function reviewInput(requestId: string): planning.Input { return {requestId:requestId,request:"Keep the request",facts:"{}",factIds:[],sourceIds:[],contracts:"[]",specification:"Plan contract",target:"screen",classification:"none"}; }
 export async function reviewAdmission(): Promise<null> {
   // 0.59 does not reach the human-question threshold of 0.6: nothing is shown, the issued default
@@ -679,12 +705,12 @@ export async function reviewAdmission(): Promise<null> {
   insist(low.closed.join(",") === "q1","Unadmitted question was not closed");
   // Exactly 0.6 admits; an unanswered host reply uses the issued default and performs no replan.
   let at: planning.Result = await planning.review(reviewInput("request-at"),seeded(questionPlan(humanQuestion("q1")),[]));
-  insist(at.review[0].admitted && at.asks === 1,"Inclusive human-question threshold");
+  insist(at.review[0].admitted && at.asks === 2,"Inclusive human-question threshold");
   insist((at.answers[0].optionId as string) === "a" && (at.plan as plans.Plan).questions.length === 1,"Default-only resolution changed the plan");
   // A nondefault option answer triggers exactly one answered replan that preserves requirement ids
   // and clears the question list.
   let changed: planning.Result = await planning.review(reviewInput("request-changed"),seeded(questionPlan(humanQuestion("q1")),[]));
-  insist(changed.asks === 2 && changed.review[0].probability === 0.75,"One answered replan expected");
+  insist(changed.asks === 3 && changed.review[0].probability === 0.75,"One answered replan expected");
   // The replan reply proposes its own question, so only the answered-replan path can clear it.
   insist((changed.plan as plans.Plan).questions.length === 0 && (changed.plan as plans.Plan).requirements[0].id === "preserve","Answered replan did not close the question");
   insist((changed.answers[0].optionId as string) === "b" && changed.closed.join(",") === "q1","Answer trace lost");
@@ -693,7 +719,7 @@ export async function reviewAdmission(): Promise<null> {
   insist(!byDefault.review[0].admitted && byDefault.review[0].selected === "default" && (byDefault.answers[0].optionId as string) === "a","Winning default admitted a question");
   // A refused, absent or malformed review admits nothing, keeps every default and raises no error.
   let unusable: planning.Result = await planning.review(reviewInput("request-unusable"),seeded(questionPlan(humanQuestion("q1")),[]));
-  insist(!unusable.review[0].admitted && (unusable.answers[0].optionId as string) === "a" && unusable.asks === 1,"Unusable review raised or admitted");
+  insist(!unusable.review[0].admitted && (unusable.answers[0].optionId as string) === "a" && unusable.asks === 2,"Unusable review raised or admitted");
   // Three admissible proposed questions show the first two in plan order; the third takes its
   // issued default without error and is closed all the same.
   let three: planning.Result = await planning.review(reviewInput("request-three"),seeded(questionPlan(humanQuestion("q1")+","+humanQuestion("q2")+","+humanQuestion("q3")),[]));
@@ -702,11 +728,11 @@ export async function reviewAdmission(): Promise<null> {
   insist((three.answers[1].id as string) === "q1" && (three.answers[2].id as string) === "q2","Shown questions lost their plan order");
   // Free text is bounded in UTF-16 units: 4096 is accepted exactly and triggers the answered replan.
   let long: planning.Result = await planning.review(reviewInput("request-long"),seeded(questionPlan(humanQuestion("q1")),[]));
-  insist((long.answers[0].text as string).length === 4096 && long.asks === 2,"Accepted free text length lost");
+  insist((long.answers[0].text as string).length === 4096 && long.asks === 3,"Accepted free text length lost");
   // The bound is UTF-16 units, so a non-BMP character counts twice: 2048 astral pairs are exactly 4096
   // units and are accepted, while 2049 pairs are 4098 units and are refused.
   let astral: planning.Result = await planning.review(reviewInput("request-astral"),seeded(questionPlan(humanQuestion("q1")),[]));
-  insist((astral.answers[0].text as string).length === 4096 && astral.asks === 2,"Astral free text length lost");
+  insist((astral.answers[0].text as string).length === 4096 && astral.asks === 3,"Astral free text length lost");
   let astralOverlong: string = "";
   try { await planning.review(reviewInput("request-astral-overlong"),seeded(questionPlan(humanQuestion("q1")),[])); }
   catch (errorUnknown) { let error: Error = errorUnknown as Error; astralOverlong = error.name+":"+error.message; }
@@ -741,6 +767,170 @@ function seedPlan(seeds: string): string { return "{\"title\":\"t\",\"inputs\":[
 function emptyEntriesPlan(seeds: string): string { return "{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"questions\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"quote\":\"I bought coffee\",\"spec\":{\"label\":\"Log\",\"fields\":[],\"seeds\":["+seeds+"]}}]}"; }
 function textSeedPlan(seeds: string): string { return "{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"questions\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"quote\":\"I bought coffee\",\"spec\":{\"label\":\"Log\",\"fields\":[{\"id\":\"what\",\"label\":\"What\",\"kind\":\"text\",\"initial\":\"\",\"measure\":\"number\"}],\"seeds\":["+seeds+"]}}]}"; }
 function toggleSeedPlan(seeds: string): string { return "{\"title\":\"t\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"questions\":[],\"needs\":[{\"id\":\"log\",\"type\":\"entries\",\"words\":\"Log\",\"reads\":[],\"quote\":\"I bought coffee\",\"spec\":{\"label\":\"Log\",\"fields\":[{\"id\":\"done\",\"label\":\"Done\",\"kind\":\"toggle\",\"initial\":false,\"measure\":\"number\"}],\"seeds\":["+seeds+"]}}]}"; }
+// ---- The authoritative requirement record, independent of every replaceable plan --------------
+// (spec-v0.9 "Requirements and dependencies") The record is grounded in the original intent, the identified
+// disclosed facts and the retained answers; a plan is only a replaceable decomposition of it.
+function authorityInput(requestId: string, marker: string, factIds: string[]): planning.Input { return {requestId:requestId,request:"Keep the request",facts:"{\"facts\":[{\"id\":\"budget\",\"text\":\"Proposed and committed totals "+marker+"\"}]}",factIds:factIds,sourceIds:[],contracts:"[]",specification:"Plan contract",target:"screen",classification:"none"}; }
+function emptyResult(requestId: string, request: string, factIds: string[]): planning.Result { return {plan:null,diagnostics:"",answers:[],asks:3,review:[],closed:[],requirements:authority.ground(requestId,request,factIds,[])}; }
+function plainPlan(): plans.Plan { return plans.decode("{\"title\":\"Keep\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[\"body\"]}],\"needs\":[{\"id\":\"body\",\"type\":\"other\",\"words\":\"Something useful\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"",""); }
+function valuePlan(raw: string): plans.Plan { return plans.decode("{\"title\":\"Keep\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":"+raw+"}],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[\"total\"]}],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"limit - 1\",\"example\":{\"inputs\":{\"limit\":10},\"result\":9}}}],\"questions\":[]}",[],[],"",""); }
+function deadlinePlan(length: string): plans.Plan { return plans.decode("{\"title\":\"Keep\",\"inputs\":[{\"id\":\"length\",\"label\":\"Length\",\"kind\":\"count\",\"measure\":\"minutes\",\"value\":"+length+"}],\"constants\":[],\"requirements\":[{\"id\":\"span\",\"text\":\"Count down the requested span\",\"sources\":[\"request\"],\"needs\":[\"timer\"]}],\"needs\":[{\"id\":\"timer\",\"type\":\"countdown\",\"words\":\"Count down\",\"reads\":[\"length\"],\"spec\":{\"label\":\"Timer\",\"length\":\"length\"}}],\"questions\":[]}",[],[],"",""); }
+function valueQuestionPlan(): plans.Plan { return plans.decode("{\"title\":\"Keep\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":10}],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[\"total\"]}],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"limit - 1\",\"example\":{\"inputs\":{\"limit\":10},\"result\":9}}}],\"questions\":[{\"id\":\"q1\",\"text\":\"Which limit?\",\"default\":\"a\",\"options\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\"}]}]}",[],[],"",""); }
+function optionValuePlan(): plans.Plan { return plans.decode("{\"title\":\"Keep\",\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":10}],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[\"total\"]}],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"limit - 1\",\"example\":{\"inputs\":{\"limit\":10},\"result\":9}}}],\"questions\":[{\"id\":\"q1\",\"text\":\"Which limit?\",\"default\":\"ten\",\"options\":[{\"id\":\"ten\",\"label\":\"10\"},{\"id\":\"twelve\",\"label\":\"12\"}]}]}",[],[],"",""); }
+function choicePlan(first: number, second: number, reversed: boolean): plans.Plan {
+  let small: string = "{\"id\":\"small\",\"label\":\"Small\",\"value\":"+String(first)+"}";
+  let large: string = "{\"id\":\"large\",\"label\":\"Large\",\"value\":"+String(second)+"}";
+  let options: string = "["+small+","+large+"]";
+  if (reversed) { options = "["+large+","+small+"]"; }
+  return plans.decode("{\"title\":\"Keep\",\"inputs\":[{\"id\":\"size\",\"label\":\"Size\",\"kind\":\"choice\",\"measure\":\"number\",\"value\":0,\"options\":"+options+"}],\"constants\":[],\"requirements\":[{\"id\":\"preserve\",\"text\":\"Keep the request\",\"sources\":[\"request\"],\"needs\":[\"label\"]}],\"needs\":[{\"id\":\"label\",\"type\":\"content\",\"words\":\"Show the size\",\"reads\":[\"size\"],\"spec\":{}}],\"questions\":[]}",[],[],"","");
+}
+function requirementIds(plan: plans.Plan): string { let ids: string[] = []; for (let requirement of plan.requirements) { ids[ids.length] = requirement.id; } return ids.join(","); }
+function refusedProposal(record: authority.Authority, proposed: plans.Requirement[], plan: plans.Plan): string {
+  try { authority.propose(record,proposed,plan,"plan"); }
+  catch (errorUnknown) { let error: Error = errorUnknown as Error; return error.name+":"+error.message; }
+  return "";
+}
+export async function requirementAuthority(): Promise<null> {
+  // An empty plan keeps the authoritative requirements the independent review established: nothing here
+  // depends on the planner having produced a decomposition.
+  let retained: planning.Result = await planning.review(authorityInput("request-empty","REVIEW-ADD-BUDGET",["budget"]),emptyResult("request-empty","Preserve the disclosed budget",["budget"]));
+  insist(retained.plan === null,"An empty plan fabricated a decomposition");
+  insist(retained.requirements.intent === "Preserve the disclosed budget","The record lost the original intent");
+  insist(retained.requirements.entries.length === 1 && retained.requirements.entries[0].id === "budget","An empty plan lost the reviewed requirement: "+s.encode(retained.requirements.entries));
+  insist(retained.requirements.entries[0].sources.length === 1 && retained.requirements.entries[0].sources[0] === "budget","A reviewed requirement lost its identified fact provenance: "+s.encode(retained.requirements.entries[0].sources));
+  insist(retained.requirements.entries[0].needs.length === 0,"A requirement with no proposed need gained one");
+  // A malformed review adds nothing and raises no error; the record it already holds stays.
+  let malformed: planning.Result = await planning.review(authorityInput("request-malformed","REVIEW-MALFORMED",["budget"]),emptyResult("request-malformed","Preserve the request",["budget"]));
+  insist(malformed.plan === null && malformed.requirements.entries.length === 0,"A malformed review fabricated requirements");
+  insist(malformed.requirements.intent === "Preserve the request" && malformed.diagnostics.includes("Unusable requirement review"),"A malformed review lost its located reason: "+malformed.diagnostics);
+  // A semantically incomplete plan is completed by the review: the omitted requirement is added to the
+  // record and to the decomposition, and it stays actionable even though no need was proposed for it.
+  let incomplete: planning.Result = await planning.review(authorityInput("request-omitted","REVIEW-ADD-OMITTED",["budget"]),seeded(plainPlan(),[]));
+  insist(incomplete.plan !== null,"An incomplete plan was dropped instead of completed");
+  insist(requirementIds(incomplete.plan as plans.Plan) === "preserve,omitted","A reviewed requirement did not reach the decomposition: "+requirementIds(incomplete.plan as plans.Plan));
+  let actionable: boolean = false;
+  for (let question of coverage.questions(incomplete.plan as plans.Plan,screens.reserve(incomplete.plan as plans.Plan,"screen"))) { if (question.id === "requirement_omitted") { actionable = true; } }
+  insist(actionable,"A reviewed requirement with no proposed need was not actionable in coverage");
+  // A re-statement under an unchanged identity never replaces the authoritative meaning, and the drift is
+  // reported with the identity that carried it.
+  let drifted: planning.Result = await planning.review(authorityInput("request-drifted","REVIEW-CHANGED-MEANING",["budget"]),seeded(plainPlan(),[]));
+  insist(drifted.plan !== null && (drifted.plan as plans.Plan).requirements[0].text === "Keep the request","A changed proposal replaced the authoritative meaning: "+s.encode((drifted.plan as plans.Plan).requirements));
+  insist(drifted.diagnostics.includes("Requirement retained over a changed proposal: preserve"),"Changed meaning under an unchanged identity was not detected: "+drifted.diagnostics);
+  // A fabricated reference is refused with its located reason and adopts nothing; the record keeps what it
+  // already held and the decomposition is not rewritten from an ungrounded claim.
+  let fabricated: planning.Result = await planning.review(authorityInput("request-fabricated","REVIEW-FABRICATED-SOURCE",["budget"]),seeded(plainPlan(),[]));
+  insist(fabricated.plan !== null && requirementIds(fabricated.plan as plans.Plan) === "preserve","A fabricated reference rewrote the decomposition: "+requirementIds(fabricated.plan as plans.Plan));
+  insist(fabricated.diagnostics.includes("Unissued requirement source nowhere"),"A fabricated requirement source was admitted: "+fabricated.diagnostics);
+  // A requirement the independent review added survives the answered replan that omits it, together with
+  // the answer that instructed the replan and the evidence it carries.
+  let surviving: planning.Result = await planning.review(authorityInput("request-survive","REVIEW-ADD-OMITTED",["budget"]),seeded(questionPlan(humanQuestion("q1")),[]));
+  insist(surviving.plan !== null,"An answered replan of a reviewed plan was dropped");
+  insist(requirementIds(surviving.plan as plans.Plan) === "preserve,omitted","A reviewed requirement was lost by the answered replan: "+requirementIds(surviving.plan as plans.Plan));
+  insist(surviving.answers.length === 1 && (surviving.answers[0].optionId as string) === "b","The answered question was not retained");
+  insist(surviving.requirements.answers.length === 1 && (surviving.requirements.answers[0].id as string) === "q1","The record lost the answered question's evidence");
+  // A replan that redefines an authoritative requirement under its old identity is refused, so the
+  // request never proceeds on a decomposition that changed what was asked for.
+  let redefined: planning.Result = await planning.review(authorityInput("request-redefined","REVIEW-REPLAN-MEANING",["budget"]),seeded(questionPlan(humanQuestion("q1")),[]));
+  insist(redefined.plan === null && redefined.diagnostics === "requirement preserve: meaning changed under unchanged identity","A replan redefined an authoritative requirement: "+redefined.diagnostics);
+  // An answered replan is the only production replacement of a plan. The value an answer names is adopted,
+  // and any other preserved fact the same replan changes under the unchanged requirement identity is a
+  // located rejection, so a generated Experience can never implement a different quantity or unit than
+  // the one the record preserves while generation reports the requirement as preserved.
+  let answeredValue: planning.Result = await planning.review(authorityInput("request-value-evid","REVIEW-REPLAN-EVIDENCED",[]),seeded(valueQuestionPlan(),[]));
+  insist(answeredValue.plan !== null,"An answered replan that supplied the value it changed was dropped: "+answeredValue.diagnostics);
+  insist((answeredValue.plan as plans.Plan).inputs[0].value as number === 12,"The supplied value did not reach the decomposition: "+s.encode((answeredValue.plan as plans.Plan).inputs));
+  insist((answeredValue.answers[0].text as string) === "Set the limit to 12","The answered question was not retained");
+  // The supplied value is judged on the instruction the answer made, and the figure example the replan
+  // re-derives beside it follows that value instead of being evidence the answer never stated.
+  insist(s.encode((answeredValue.plan as plans.Plan).needs[0].spec.example).includes("\"result\":11"),"The re-derived example did not follow the supplied value: "+s.encode((answeredValue.plan as plans.Plan).needs[0].spec.example));
+  let answeredOption: planning.Result = await planning.review(authorityInput("request-value-option","REVIEW-REPLAN-OPTION",[]),seeded(optionValuePlan(),[]));
+  insist(answeredOption.plan !== null,"An option answer that set a value was refused: "+answeredOption.diagnostics);
+  insist((answeredOption.plan as plans.Plan).inputs[0].value as number === 12,"The option answer did not reach the decomposition: "+s.encode((answeredOption.plan as plans.Plan).inputs));
+  insist((answeredOption.answers[0].optionLabel as string) === "12","The retained answer lost the declared label of its option: "+s.encode(answeredOption.answers));
+  let answeredPeriod: planning.Result = await planning.review(authorityInput("request-value-period","REVIEW-REPLAN-PERIOD",[]),seeded(valueQuestionPlan(),[]));
+  insist(answeredPeriod.plan !== null && (answeredPeriod.plan as plans.Plan).inputs[0].value as number === 12,"A period-terminated answer did not supply its value: "+answeredPeriod.diagnostics);
+  let answeredUnrelated: planning.Result = await planning.review(authorityInput("request-value-unrel","REVIEW-REPLAN-UNRELATED",[]),seeded(valueQuestionPlan(),[]));
+  insist(answeredUnrelated.plan === null,"A replan that changed an unsupplied unit under the same requirement identity was adopted");
+  insist(answeredUnrelated.diagnostics === "requirement preserve: preserved need total changed under unchanged identity","The unsupplied change was not located: "+answeredUnrelated.diagnostics);
+  // A preserved list of issued rows is compared by its element identity and its order: two options that trade
+  // their values, and the same options reordered, both change what the preserved selection index yields, so
+  // neither is an unchanged fact and neither is adopted without an answer.
+  let choices: authority.Authority = authority.ground("choices","Keep the disclosed choice",[],[]);
+  let chosen: authority.Outcome = authority.propose(choices,choicePlan(1,5,false).requirements,choicePlan(1,5,false),"plan");
+  insist(chosen.authority.entries[0].constraints.length === 2,"The choice record captured no preserved facts: "+s.encode(chosen.authority.entries[0].constraints));
+  let swapped: string = refusedProposal(choices,choicePlan(5,1,false).requirements,choicePlan(5,1,false));
+  insist(swapped === "CONSTRUCTION_SCHEMA:requirement preserve: preserved input size changed under unchanged identity","Two options that traded their values were adopted without an answer: "+swapped);
+  let reordered: string = refusedProposal(choices,choicePlan(1,5,true).requirements,choicePlan(1,5,true));
+  insist(reordered === "CONSTRUCTION_SCHEMA:requirement preserve: preserved input size changed under unchanged identity","Reordered options were adopted without an answer: "+reordered);
+  // The record preserves the exact editable values, units, operand order, formula and deadline-bearing
+  // needs a requirement covers, so a replacement that changes any of them under the same identity is a
+  // located change and not a silent substitution.
+  let record: authority.Authority = authority.ground("unit","Keep the disclosed budget",["budget"],[]);
+  let first: authority.Outcome = authority.propose(record,valuePlan("10").requirements,valuePlan("10"),"plan");
+  insist(first.authority.entries.length === 1 && first.authority.entries[0].constraints.length === 2,"The record captured no preserved facts: "+s.encode(first.authority.entries[0].constraints));
+  insist(first.authority.entries[0].constraints[0].detail.includes("\"formula\":\"limit - 1\""),"The preserved figure formula and its operand order were lost: "+s.encode(first.authority.entries[0].constraints));
+  // A declared deadline is the duration source a countdown reads: the unit-bearing input and the need that
+  // carries it are preserved facts, so a shortened span under the same identity is a located change.
+  let timed: authority.Authority = authority.ground("timed","Count down the requested span",[],[]);
+  let captured: authority.Outcome = authority.propose(timed,deadlinePlan("20").requirements,deadlinePlan("20"),"plan");
+  insist(captured.authority.entries[0].constraints.length === 2 && captured.authority.entries[0].constraints[1].detail.includes("\"measure\":\"minutes\"") && captured.authority.entries[0].constraints[0].detail.includes("\"length\":\"length\""),"The deadline-bearing input was not preserved: "+s.encode(captured.authority.entries[0].constraints));
+  let shortened: string = refusedProposal(timed,[{id:"span",text:"Count down the requested span",sources:["request"],needs:["timer"]}],deadlinePlan("5"));
+  insist(shortened === "CONSTRUCTION_SCHEMA:requirement span: preserved input length changed under unchanged identity","A changed deadline was admitted: "+shortened);
+  let valueChange: string = refusedProposal(record,valuePlan("12").requirements,valuePlan("12"));
+  insist(valueChange === "CONSTRUCTION_SCHEMA:requirement preserve: preserved input limit changed under unchanged identity","An editable value changed under an unchanged identity was admitted: "+valueChange);
+  // A retained answer supplies the new value, so the record adopts exactly that value and nothing else the
+  // replacement plan decided to change beside it.
+  authority.retain(record,[{id:"q1",optionId:null,text:"Set the limit to 12"}]);
+  let supplied: authority.Outcome = authority.propose(record,valuePlan("12").requirements,valuePlan("12"),"plan");
+  insist(supplied.authority.entries[0].constraints[1].detail.includes("\"value\":12"),"A supplied answer did not adopt the value it named: "+s.encode(supplied.authority.entries[0].constraints));
+  let unsupplied: string = refusedProposal(record,valuePlan("12").requirements,valuePlan("14"));
+  insist(unsupplied === "CONSTRUCTION_SCHEMA:requirement preserve: preserved input limit changed under unchanged identity","A value no answer supplied was adopted: "+unsupplied);
+  let meaningChange: string = refusedProposal(record,[{id:"preserve",text:"A different meaning",sources:["request"],needs:["total"]}],valuePlan("10"));
+  insist(meaningChange === "CONSTRUCTION_SCHEMA:requirement preserve: meaning changed under unchanged identity","A changed meaning was admitted under an explicit answer: "+meaningChange);
+  let lostNeed: string = refusedProposal(record,[{id:"preserve",text:"Keep the request",sources:["request"],needs:[]}],plainPlan());
+  insist(lostNeed === "CONSTRUCTION_SCHEMA:requirement preserve: preserved need total is no longer planned","A dropped preserved need was admitted: "+lostNeed);
+  let inventedSource: string = refusedProposal(record,[{id:"preserve",text:"Keep the request",sources:["nowhere"],needs:["total"]}],valuePlan("10"));
+  insist(inventedSource === "CONSTRUCTION_SCHEMA:preserve: Unissued requirement source nowhere","An invented source was admitted: "+inventedSource);
+  let inventedNeed: string = refusedProposal(record,[{id:"preserve",text:"Keep the request",sources:["request"],needs:["ghost"]}],valuePlan("10"));
+  insist(inventedNeed === "CONSTRUCTION_SCHEMA:requirement preserve: Unissued requirement need ghost","An invented need reference was admitted: "+inventedNeed);
+  let collision: string = refusedProposal(record,[{id:"limit",text:"Keep the limit",sources:["request"],needs:[]}],valuePlan("10"));
+  insist(collision === "CONSTRUCTION_SCHEMA:requirement limit: identity collides with a planned resource","A requirement identity collision was admitted: "+collision);
+  // Provenance is the intent, an identified disclosed fact or one answered question, and nothing else.
+  let grounded: authority.Authority = authority.ground("grounded","Keep the disclosed budget",["budget"],[{id:"q1",optionId:"a",text:null}]);
+  let accepted: authority.Outcome = authority.propose(grounded,[{id:"keep",text:"Keep the budget",sources:["request","budget","answer:q1"],needs:[]}],plainPlan(),"plan");
+  insist(accepted.authority.entries[0].sources.join(",") === "request,budget,answer:q1","Provenance lost an issued source: "+s.encode(accepted.authority.entries[0].sources));
+  let unissuedAnswer: string = refusedProposal(grounded,[{id:"keep2",text:"Keep",sources:["answer:q9"],needs:[]}],plainPlan());
+  insist(unissuedAnswer === "CONSTRUCTION_SCHEMA:keep2: Unissued requirement source answer:q9","An unanswered question was cited as evidence: "+unissuedAnswer);
+  // The applied decomposition keeps its own values and needs: the record replaces only the replaceable
+  // requirement list, so preserving the record never rewrites an editable input.
+  let appliedPlan: plans.Plan = authority.applied(record,valuePlan("10"));
+  insist(appliedPlan.inputs.length === 1 && (appliedPlan.inputs[0].unit as string) === "EUR" && (appliedPlan.inputs[0].value as number) === 10 && appliedPlan.needs.length === 1,"Applying the record changed the decomposition: "+s.encode(appliedPlan));
+  insist(appliedPlan.requirements.length === 1 && appliedPlan.requirements[0].text === "Keep the request","Applying the record lost its requirement");
+  // One retained answer per question identity: the request's own resolution replaces an earlier one.
+  authority.retain(record,[{id:"q1",optionId:"b",text:null}]);
+  authority.retain(record,[{id:"q1",optionId:"a",text:null}]);
+  insist(record.answers.length === 1 && (record.answers[0].optionId as string) === "a","A retained answer was not replaced by the request's resolution");
+  let written: Record<string, unknown> = authority.summary(record);
+  insist((written.intent as string) === "Keep the disclosed budget","The writer's record lost the original intent");
+  // The writer receives the preserved facts themselves, not only the requirement identities: a written route
+  // that replaces the plan still has to know the quantities, units, formulas and deadlines it must keep.
+  let writtenRows: Record<string, unknown>[] = s.records(written,"requirements");
+  let writtenFacts: Record<string, unknown>[] = s.records(writtenRows[0],"preserved");
+  insist(writtenRows.length === 1 && writtenFacts.length === 2,"The writer's record lost the preserved facts: "+s.encode(written));
+  insist(s.encode(writtenFacts[0].detail).includes("\"formula\":\"limit - 1\""),"The writer did not receive the preserved formula: "+s.encode(writtenFacts[0]));
+  insist(s.encode(writtenFacts[1].detail).includes("\"value\":12"),"The writer did not receive the preserved value: "+s.encode(writtenFacts[1]));
+  // The stage response layout is a compiled declaration, and the plan decoder validates that declaration
+  // instead of assuming the specification defines one.
+  insist(stage.render(stage.planDocument()).includes("requirements: Requirement[]"),"The plan declaration lost the requirement list: "+stage.render(stage.planDocument()));
+  insist(stage.rendered([stage.requirementReview(),stage.requirementResponse()]).includes("RequirementReview { requirements: Requirement[] }"),"The review declaration lost its requirement list");
+  let missingField: string = "";
+  try { stage.closed({title:"t"},stage.planDocument()); } catch (errorUnknown) { let error: Error = errorUnknown as Error; missingField = error.message; }
+  insist(missingField === "Missing field: inputs","The declared plan schema did not reject a missing required field: "+missingField);
+  let unknownField: string = "";
+  try { stage.at({id:"a",text:"t",sources:[],needs:[],extra:1},stage.requirementResponse(),"requirement a"); } catch (errorUnknown) { let error: Error = errorUnknown as Error; unknownField = error.message; }
+  insist(unknownField === "requirement a: Unknown field: extra","The declared requirement schema did not reject an unknown field: "+unknownField);
+  return null;
+}
 function operandIds(count: number): formula.Operand[] {
   let issued: formula.Operand[] = []; let index: number = 0;
   while (index < count) { let id: string = "op"+String(index); issued[issued.length] = {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id}; index = index+1; }
@@ -923,7 +1113,11 @@ export function planValues(): null {
   // record whose unnamed fields keep their declared initial. Absence is not a missing field.
   let fielded: string = "I bought coffee today";
   insist(s.records(plans.decode(seedPlan("{\"values\":{}}"),[],[],fielded,"").needs[0].spec,"seeds").length === 1,"A timestamp-only seed on a field-bearing need was rejected");
-  refusesPlan(seedPlan("{\"values\":{}}"),"nothing logged","","log: seed 0 supplies no values and the need quote is not an exact request substring");
+  refusesPlan(seedPlan("{\"values\":{}}"),"nothing logged","","log: seed 0 supplies no values and the need quote is not exact request or disclosed fact evidence");
+  // A seed that supplies no field values is evidenced by an identified disclosed fact as well: the one
+  // disclosure predicate accepts contextual evidence where the request itself carries no quote.
+  let factEvidenced: plans.Plan = plans.decode(seedPlan("{\"values\":{}}"),[],[],"nothing logged","{\"facts\":[{\"id\":\"log\",\"text\":\"I bought coffee\"}]}");
+  insist(factEvidenced.needs[0].id === "log","A fact-evidenced seed record was refused");
   insist(s.records(plans.decode(seedPlan("{\"values\":{\"what\":\"coffee\"}}"),[],[],fielded,"").needs[0].spec,"seeds").length === 1,"A partial seed was rejected for its unnamed fields");
   refusesPlan(seedPlan("{\"values\":{\"invented\":\"coffee\"}}"),fielded,"","Unknown field: invented");
   // A present value is still checked against its declared kind: a text value for the number field

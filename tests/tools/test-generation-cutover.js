@@ -343,7 +343,7 @@ function assertLiveAlignment(asks,snapshot,acceptedSource,alignmentAsks,alignmen
 function assertWholeBindings(asks,snapshot,acceptedSource,acceptedMetadata){
  assert.equal(snapshot.error,null,'whole-bindings '+JSON.stringify(snapshot.error));
  assert(snapshot.result.candidateId,'whole-bindings must build: '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
- assert.deepEqual(asks.map(r=>r.stage),['planning','selection-second','selection-second','custom-whole','coverage'],'the fallback route did not issue and write the operation: '+JSON.stringify(asks.map(r=>r.stage)));
+ assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-second','selection-second','custom-whole','coverage'],'the fallback route did not issue and write the operation: '+JSON.stringify(asks.map(r=>r.stage)));
  assert(acceptedSource.deal.includes('import * as f_whole_facts from "demo/facts";'),'the written effect does not reach the disclosed contract module: '+acceptedSource.deal.slice(0,900));
  assert(acceptedSource.deal.includes('await f_whole_recordValue(state, action)'),'the composed effect does not run the writer\'s provider effect');
  assert(/export async function effect_f_whole_Submit\(state: AppState, action: f_whole_Submit\): Promise<f_whole_Admission_Submit>/.test(acceptedSource.deal),'the linked effect was emitted without its composed admission: '+acceptedSource.deal.slice(0,1200));
@@ -384,7 +384,7 @@ async function run(mode){
  for(const name of ['sandbox.js','generation-contracts.js','protocol-contracts.js','protocol-host.js','generation-session.js'])vm.runInContext(fs.readFileSync(path.join(assets,'embedding/bindings',name),'utf8'),context);
  const intent=mode==='trigger-settled'?'Double the edited value and log the doubled value when the clock ends and when a row is tapped':mode==='whole-bindings'?'Record the edited value with the disclosed provider':mode==='catalogue-pair'?'Select the disclosed row, show its detail, advance the route stops and show completion':mode==='catalogue-owned'?'Keep the disclosed note: Remember the milk':mode.startsWith('classified-')?'Let the user draw freely on the canvas':mode==='chat-projection'||mode==='chat-omitted-whole'||mode==='chat-orphan'?'Show the disclosed messages as a chat':mode.startsWith('catalogue-body')?'Count down the disclosed span':'Double the edited value';
  vm.runInContext(`protocolContexts.fixture={value:${JSON.stringify(mode==='catalogue-readonly'?JSON.stringify(catalogueReadonlyFacts):mode==='catalogue-pair'?cataloguePairFacts:mode==='catalogue-undisclosed'?JSON.stringify(catalogueUndisclosedFacts):mode==='catalogue-refused'?JSON.stringify(catalogueUndisclosedFacts):fixtureFacts)},schema:{kind:'record',fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0}};const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));runGeneration(factories,{intent:${JSON.stringify(mode==='catalogue-readonly'?'Double the edited value '+escapedCell:intent)},context:{id:'fixture'},target:frozenTarget,clockIntervalMs:1000,clockToleranceMs:2000,capabilities:${JSON.stringify(contracts)}});`,context);
- let asks=[],checks=0,issued=0,editSeen=false,discarded=0,isolatedStarts=0,acceptedSource=null,acceptedMetadata=null,checkingContext=null,classificationAsks=0,surfaceAsks=0,alignmentAsks=0,alignmentQuestions=[],lookupBatches=[],catalogueBodyAsks=[],compiledPairs=[];
+ let asks=[],checks=0,issued=0,editSeen=false,discarded=0,isolatedStarts=0,acceptedSource=null,acceptedMetadata=null,checkingContext=null,classificationAsks=0,surfaceAsks=0,alignmentAsks=0,alignmentQuestions=[],lookupBatches=[],catalogueBodyAsks=[],compiledPairs=[],requirementReviews=0;
  // The stages this run actually dispatched, in production order: the missing-need lookup is a mechanism
  // call rather than an inference ask, so the fill-order assertions need both in one sequence.
  let timeline=[];
@@ -395,7 +395,7 @@ async function run(mode){
   if(snapshot.done){
    if(mode==='question-cancelled'){assert.equal(snapshot.error.code,'CANCELLED','a cancelled question ended generation as a cancellation: '+JSON.stringify(snapshot.error));assert.equal(checks,0,mode+' checked a cancelled request');assert(asks.some(r=>r.stage==='question-review'),'the question was never reviewed');}
    else if(mode==='failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.equal(asks.length,1);assert.equal(checks,0);}
-   else if(mode==='construction-failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.deepEqual(asks.map(r=>r.stage),['planning','selection-first']);assert.equal(checks,0);}
+   else if(mode==='construction-failure'){assert.equal(snapshot.error.code,'PROVIDER_HTTP');assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-first']);assert.equal(checks,0);}
    else if(mode==='fallback-read'){
     assert.equal(snapshot.error,null);
     assert(snapshot.result.candidateId);
@@ -743,7 +743,7 @@ async function run(mode){
     assert(snapshot.result.diagnostics.includes('refused: The issued scheduled instant is not the requested deadline'),'the refused deadline kept no located reason: '+snapshot.result.diagnostics);
     // The accepted action carries no request quote, so its request provenance is unchecked rather than
     // covered: the bound operation stays, and the need is disclosed unchecked with that located reason.
-    assert(acceptedSource.dealui.includes('accepted: unchecked — Content or action need has no exact request quote'),'an action need with no quote was reported covered: '+acceptedSource.dealui);
+    assert(acceptedSource.dealui.includes('accepted: unchecked — Content or action need has no exact quote evidence'),'an action need with no quote was reported covered: '+acceptedSource.dealui);
    } else if(mode==='decisions-quote-exact'){
     // An exact request quote is the scheduled operation's evidence: both operations are issued and the
     // needs they implement are covered, never unchecked or missing.
@@ -751,14 +751,14 @@ async function run(mode){
     assert(acceptedMetadata.operations.some(o=>o.id==='refused'&&o.trigger==='time'),'the second exactly quoted action issued no operation: '+JSON.stringify(acceptedMetadata.operations));
     assert(!acceptedSource.dealui.includes('accepted: unchecked')&&!acceptedSource.dealui.includes('accepted: missing'),'an exactly quoted action need was disclosed unproven: '+acceptedSource.dealui);
     assert(!acceptedSource.dealui.includes('refused: unchecked')&&!acceptedSource.dealui.includes('refused: missing'),'the second exactly quoted action need was disclosed unproven: '+acceptedSource.dealui);
-    assert(!snapshot.result.diagnostics.includes('exact request quote'),'an exactly quoted action need was reported unchecked: '+snapshot.result.diagnostics);
+    assert(!snapshot.result.diagnostics.includes('no exact quote evidence'),'an exactly quoted action need was reported unchecked: '+snapshot.result.diagnostics);
    } else if(mode==='decisions-quote-fabricated'){
     // A nonempty quote the frozen request never contains is fabricated evidence: no operation is issued
     // for either need, nothing implements them, and the located reason reaches the shipped notice.
     assert(!acceptedMetadata.operations.some(o=>o.id==='accepted'||o.id==='refused'),'a fabricated action quote still issued an operation: '+JSON.stringify(acceptedMetadata.operations));
-    assert(acceptedSource.dealui.includes('accepted: missing — Content or action request quote is not an exact request substring'),'a fabricated action quote was reported covered: '+acceptedSource.dealui);
-    assert(acceptedSource.dealui.includes('refused: missing — Content or action request quote is not an exact request substring'),'the second fabricated action quote was reported covered: '+acceptedSource.dealui);
-    assert(snapshot.result.diagnostics.includes('accepted: Content or action request quote is not an exact request substring'),'the fabricated action quote kept no located diagnostic: '+snapshot.result.diagnostics);
+    assert(acceptedSource.dealui.includes('accepted: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),'a fabricated action quote was reported covered: '+acceptedSource.dealui);
+    assert(acceptedSource.dealui.includes('refused: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),'the second fabricated action quote was reported covered: '+acceptedSource.dealui);
+    assert(snapshot.result.diagnostics.includes('accepted: Content or action quote is not exact request, answer or identified disclosed fact evidence'),'the fabricated action quote kept no located diagnostic: '+snapshot.result.diagnostics);
    } else if(mode==='decisions-multistep'){
     // A chained calculation is confirmed at the 0.5 multistep row; a refused chain drops only its own
     // figure and leaves its need visibly missing.
@@ -1290,7 +1290,7 @@ async function run(mode){
     assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result));assert(checks>=1);
     assert(!asks.some(r=>r.stage==='custom-whole'),'Runnable ordinary result must never enter whole writing: '+mode+' '+JSON.stringify(asks.map(r=>r.stage)));
     if(mode==='repair'){assert.equal(checks,2);assert.equal(snapshot.result.attempts,2,'a failed check plus an accepted repair is two attempts');assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,1);}
-    if(mode==='ordinary'){assert.equal(checks,1);assert.equal(snapshot.result.attempts,1,'candidate checks are counted as attempts');assert.deepEqual(asks.map(r=>r.stage),['planning','selection-first','selection-second','coverage']);}
+    if(mode==='ordinary'){assert.equal(checks,1);assert.equal(snapshot.result.attempts,1,'candidate checks are counted as attempts');assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-first','selection-second','coverage']);}
     if(mode==='catalogue'){assert(asks.some(r=>r.stage==='content'));assert(asks.some(r=>r.stage==='alignment'));
      // Alignment round one offered the reader the accepted checklist already publishes, at the
      // nonlive-alignment threshold copied from the decision table, and only that reader: the need's
@@ -1458,13 +1458,13 @@ async function run(mode){
      // no writer is asked for a covered need, and no unchecked or missing disclosure reaches the source.
      assert(spotlight('Highlighted message').test(acceptedSource.dealui),acceptedSource.dealui);
      assert(!acceptedSource.dealui.includes('owned: unchecked')&&!acceptedSource.dealui.includes('owned: missing'),'a user-owned section with an exact request quote was disclosed as unproven: '+acceptedSource.dealui);
-     assert(!snapshot.result.diagnostics.includes('no exact request quote'),snapshot.result.diagnostics);
+     assert(!snapshot.result.diagnostics.includes('no exact quote evidence'),snapshot.result.diagnostics);
      assert.equal(asks.filter(r=>r.stage==='custom-section').length,0,'a covered user-owned section still sent its need to the writer');}
     if(mode==='catalogue-owned-unchecked'){
      // A section with no request quote keeps its disclosed content and its instance, and its need is
      // disclosed unchecked instead of rejected as a validated missing gap.
      assert(spotlight('Highlighted message').test(acceptedSource.dealui),acceptedSource.dealui);
-     assert(acceptedSource.dealui.includes('owned: unchecked — Content or action need has no exact request quote'),acceptedSource.dealui);
+     assert(acceptedSource.dealui.includes('owned: unchecked — Content or action need has no exact quote evidence'),acceptedSource.dealui);
      assert(!snapshot.result.diagnostics.includes('owned: missing'),'an absent request quote was reported as a validated gap: '+snapshot.result.diagnostics);
      assert(snapshot.result.diagnostics.includes('preserve: unchecked;'),'unchecked quote evidence was lost from the original requirement verdict: '+snapshot.result.diagnostics);
      assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'unchecked original requirement was not disclosed: '+acceptedSource.dealui);
@@ -1473,14 +1473,14 @@ async function run(mode){
      // A nonempty quote the frozen request never contains is fabricated evidence: the section never
      // assembles, the need keeps the located reason, and no writer may implement the rejected need.
      assert(!acceptedSource.deal.includes('f_section_owned_')&&!spotlight('Highlighted message').test(acceptedSource.dealui),'a section with a fabricated request quote reached the composition');
-     assert(acceptedSource.dealui.includes('owned: missing — Content or action request quote is not an exact request substring'),acceptedSource.dealui);
+     assert(acceptedSource.dealui.includes('owned: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),acceptedSource.dealui);
      assert(!writtenNeeds(asks).some(v=>v.includes('"owned"')),'the rejected need was handed to the writer: '+JSON.stringify(writtenNeeds(asks)));}
     if(mode==='catalogue-authored-minority'){
      // Request-quote evidence is not an ownership decision: the same fabricated quote is refused for a
      // section the initial batch selected with an authored winning answer, and the user probability the
      // alignment rule reads cannot make fabricated request wording real either.
      assert(!acceptedSource.deal.includes('f_section_owned_')&&!spotlight('Highlighted message').test(acceptedSource.dealui),'a section with a fabricated request quote reached the composition: '+acceptedSource.dealui);
-     assert(acceptedSource.dealui.includes('owned: missing — Content or action request quote is not an exact request substring'),acceptedSource.dealui);
+     assert(acceptedSource.dealui.includes('owned: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),acceptedSource.dealui);
      assert(!writtenNeeds(asks).some(v=>v.includes('"owned"')),'the rejected need still sent its need to the writer: '+JSON.stringify(writtenNeeds(asks)));}
     if(mode==='owned-alignment'){
      // A need whose quote the frozen request never contains is rejected before alignment: the stage is
@@ -1488,7 +1488,7 @@ async function run(mode){
      // resolved by any ownership answer.
      assert.equal(alignmentQuestions.length,0,'a rejected need was offered to alignment: '+JSON.stringify(alignmentQuestions.map(round=>round.map(q=>q.id))));
      assert(!acceptedSource.deal.includes('f_section_aligned_')&&!spotlight('Highlighted message').test(acceptedSource.dealui),'an alignment-owned section with a fabricated quote reached the composition');
-     assert(acceptedSource.dealui.includes('aligned: missing — Content or action request quote is not an exact request substring'),acceptedSource.dealui);
+     assert(acceptedSource.dealui.includes('aligned: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),acceptedSource.dealui);
      assert(!writtenNeeds(asks).some(v=>v.includes('"aligned"')),'the rejected aligned need was handed to the writer: '+JSON.stringify(writtenNeeds(asks)));}
     if(mode.startsWith('structural-')){
      // The selector issues one structural-edit batch from the issued record and the validated coverage
@@ -1556,8 +1556,8 @@ async function run(mode){
     const written=JSON.parse(section[0].input.match(/missing needs: (\[[^\]]*\])/)[1]);
     assert(!written.includes('forged'),'a need whose quote the request never contains was handed to the gap writer: '+JSON.stringify(written));
     assert(written.includes('extra'),'the authorized need no longer reaches the writer: '+JSON.stringify(written));
-    assert(acceptedSource.dealui.includes('forged: missing — Content or action request quote is not an exact request substring'),'the written pair shipped no disclosure of the refused need: '+acceptedSource.dealui);
-    assert(snapshot.result.diagnostics.includes('forged: missing — Content or action request quote is not an exact request substring'),'the refused need kept no located diagnostic: '+snapshot.result.diagnostics);
+    assert(acceptedSource.dealui.includes('forged: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),'the written pair shipped no disclosure of the refused need: '+acceptedSource.dealui);
+    assert(snapshot.result.diagnostics.includes('forged: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),'the refused need kept no located diagnostic: '+snapshot.result.diagnostics);
    }
    else if(mode==='quote-whole'){
     // An unusable second batch leaves no composition, so the whole-writing fallback writes the request
@@ -1575,18 +1575,18 @@ async function run(mode){
     assert(projected.requirements[0].needs.includes('transfer'),'the refused need lost its original requirement link');
     assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'the refused need lost its requirement notice');
     assert(written.includes('"submit"'),'the exactly quoted need was dropped from the whole writer plan: '+written);
-    assert(snapshot.result.diagnostics.includes('transfer: missing — Content or action request quote is not an exact request substring'),'the refused need kept no located diagnostic: '+snapshot.result.diagnostics);
-    assert(acceptedSource.dealui.includes('transfer: missing — Content or action request quote is not an exact request substring'),'the fallback shipped no disclosure of the refused need: '+acceptedSource.dealui);
+    assert(snapshot.result.diagnostics.includes('transfer: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),'the refused need kept no located diagnostic: '+snapshot.result.diagnostics);
+    assert(acceptedSource.dealui.includes('transfer: missing — Content or action quote is not exact request, answer or identified disclosed fact evidence'),'the fallback shipped no disclosure of the refused need: '+acceptedSource.dealui);
     assert(written.includes('"note"'),'the need with no exact quote was dropped from the whole writer plan: '+written);
-    assert(acceptedSource.dealui.includes('note: unchecked — Content or action need has no exact request quote'),'the fallback shipped no unchecked disclosure for the need with no exact quote: '+acceptedSource.dealui);
-    assert(snapshot.result.diagnostics.includes('note: unchecked — Content or action need has no exact request quote'),'the need with no exact quote was reported covered: '+snapshot.result.diagnostics);
+    assert(acceptedSource.dealui.includes('note: unchecked — Content or action need has no exact quote evidence'),'the fallback shipped no unchecked disclosure for the need with no exact quote: '+acceptedSource.dealui);
+    assert(snapshot.result.diagnostics.includes('note: unchecked — Content or action need has no exact quote evidence'),'the need with no exact quote was reported covered: '+snapshot.result.diagnostics);
     assert(!snapshot.result.diagnostics.includes('submit:'),'the exactly quoted need was disclosed as unproven: '+snapshot.result.diagnostics);
    }
    else if(mode==='whole-bindings'){assertWholeBindings(asks,snapshot,acceptedSource,acceptedMetadata);}
    else if(mode==='empty-length'||mode==='empty-stop'){
     // An absent response ends this writing operation; assembled repair has its own accounting.
     assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
-    assert.deepEqual(asks.map(r=>r.stage),['planning','selection-first','selection-second','alignment','coverage','custom-section','assembled-edit'],'an absent response dispatched further asks: '+JSON.stringify(asks.map(r=>r.stage)));
+    assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-first','selection-second','alignment','coverage','custom-section','assembled-edit'],'an absent response dispatched further asks: '+JSON.stringify(asks.map(r=>r.stage)));
     const sections=asks.filter(r=>r.stage==='custom-section');
     assert.equal(sections.length,1,'the absent response was continued inside the writing operation: '+JSON.stringify(asks.map(r=>r.stage)));
     assert.equal(sections[0].ask,1,'the absent response reset the operation accounting');
@@ -1599,7 +1599,7 @@ async function run(mode){
     assert.notEqual(assembled[0].operation,sections[0].operation,'the assembled repair reused the stopped writing operation');
     assert(snapshot.result.candidateId,'an absent writing response left the request unbuilt: '+JSON.stringify(snapshot.result));
    }
-   else{assert.equal(snapshot.error,null);assert.equal(snapshot.result.candidateId,'checked-2');assert.equal(snapshot.result.attempts,2,'candidate checks are counted as attempts');assert.equal(checks,2);assert(editSeen);assert.deepEqual(asks.map(r=>r.stage),['planning','selection-first','selection-second','alignment','custom-whole','custom-edit','coverage']);}
+   else{assert.equal(snapshot.error,null);assert.equal(snapshot.result.candidateId,'checked-2');assert.equal(snapshot.result.attempts,2,'candidate checks are counted as attempts');assert.equal(checks,2);assert(editSeen);assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-first','selection-second','alignment','custom-whole','custom-edit','coverage']);}
    return {asks:asks.map(({operation,stage,ask,maxTokens,thinking,diagnostics})=>({operation,stage,ask,maxTokens,thinking,diagnostics})),checks,attempts:snapshot.result?snapshot.result.attempts:undefined};
   }
   for(const request of JSON.parse(vm.runInContext('dealCapabilities.take()',context))){
@@ -1772,6 +1772,15 @@ async function run(mode){
      else if(r.stage==='surface-whole'){
       surfaceAsks++;assert.equal(r.maxTokens,14000);assert(r.input.includes('one complete Surface'));
       value={content:authoredRegions,finish:'stop',refusal:''};
+     }
+     else if(r.stage==='requirement-review'){
+      // The independent review of the full requested outcome: one bounded ask whose prompt carries the
+      // compiled declaration. The driver restates the plan's own requirements, so it adds nothing here.
+      requirementReviews++;assert.equal(r.ask,1);assert.equal(r.maxTokens,6000);assert.equal(r.thinking,false);assert.equal(r.questions,'');
+      assert(r.input.startsWith('Review the complete requested outcome'),'the review prompt lost its subject: '+r.input.slice(0,160));
+      assert(r.input.includes('RequirementReview { requirements: Requirement[] }'),'the review prompt lost the declared reply schema');
+      const current=JSON.parse(r.input.split('\nCURRENT PLAN\n')[1]);
+      value={content:JSON.stringify({requirements:current?current.requirements:[]}),finish:'stop',refusal:''};
      }
      else if(r.stage==='planning'){assert(r.input.includes('\nFROZEN TARGET\n'+frozenTarget+'\n'));value={content:mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?'{"title":"Unusable':JSON.stringify(chosenPlan),finish:'stop',refusal:''};}
      else if(['selection-first','selection-second'].includes(r.stage)) {

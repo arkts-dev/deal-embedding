@@ -11,22 +11,32 @@ for(const source of Object.values(sources))for(const line of source.split('\n'))
 }
 const context=vm.createContext({sources,protocolDeclarations:declarations});
 for(const name of ['sandbox.js','protocol-host.js'])vm.runInContext(fs.readFileSync(path.resolve('android/assets/embedding/bindings',name),'utf8'),context);
-vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)])); const loaded=dealLoad(factories,'checks.js'); loaded.entry.schemas.$f(); loaded.entry.planValues.$f(); const sparseText=[]; sparseText[1]='x'; const holeRefused=loaded.entry.textCollectionRefuses.$f(sparseText); const denseText=loaded.entry.textCollectionRefuses.$f(['a']); const sparseRecords=[]; sparseRecords[1]={id:'a'}; const recordHoleRefused=loaded.entry.recordCollectionRefuses.$f(sparseRecords); let finished=false,failure=null; loaded.entry.edits.$f().then(()=>loaded.entry.planningLimits.$f()).then(()=>{loaded.entry.triggers.$f();return loaded.entry.reviewAdmission.$f();}).then(()=>loaded.entry.selectDecisions.$f()).then(()=>loaded.entry.selectionFallback.$f()).then(()=>loaded.entry.repairAdmission.$f()).then(()=>loaded.entry.classificationRoute.$f()).then(()=>loaded.entry.alignmentRounds.$f()).then(()=>{loaded.entry.admissionSurface.$f();return loaded.entry.admissionFragments.$f();}).then(()=>finished=true).catch(error=>{failure={code:error.code,message:error.message};finished=true;});`,context);
+vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)])); const loaded=dealLoad(factories,'checks.js'); loaded.entry.schemas.$f(); loaded.entry.planValues.$f(); const sparseText=[]; sparseText[1]='x'; const holeRefused=loaded.entry.textCollectionRefuses.$f(sparseText); const denseText=loaded.entry.textCollectionRefuses.$f(['a']); const sparseRecords=[]; sparseRecords[1]={id:'a'}; const recordHoleRefused=loaded.entry.recordCollectionRefuses.$f(sparseRecords); let finished=false,failure=null; loaded.entry.edits.$f().then(()=>loaded.entry.planningLimits.$f()).then(()=>{loaded.entry.triggers.$f();return loaded.entry.reviewAdmission.$f();}).then(()=>loaded.entry.requirementAuthority.$f()).then(()=>loaded.entry.selectDecisions.$f()).then(()=>loaded.entry.selectionFallback.$f()).then(()=>loaded.entry.repairAdmission.$f()).then(()=>loaded.entry.classificationRoute.$f()).then(()=>loaded.entry.alignmentRounds.$f()).then(()=>{loaded.entry.admissionSurface.$f();return loaded.entry.admissionFragments.$f();}).then(()=>finished=true).catch(error=>{failure={code:error.code,message:error.message};finished=true;});`,context);
 // A dynamic array that carries a hole is not an invariant collection: the checked decoders refuse it
 // rather than reading the hole as an undefined element, while a dense array of the same kind converts.
 assert.strictEqual(vm.runInContext('holeRefused',context),true,'Hole in a typed text collection admitted');
 assert.strictEqual(vm.runInContext('denseText',context),false,'Dense text collection refused');
 assert.strictEqual(vm.runInContext('recordHoleRefused',context),true,'Hole in a typed record collection admitted');
-let ids=0,dispatches=0,planningDispatches=0,reviews=0,replans=0,hostQuestions=0,classificationAsks=0,selectionAsks=0;
+let ids=0,dispatches=0,planningDispatches=0,reviews=0,replans=0,hostQuestions=0,classificationAsks=0,selectionAsks=0,requirementReviews=0,lastStage='';
 // The human-question review winners, in the order the fixture's scenarios dispatch them. The driver
 // only serves mechanisms; every admission assertion lives in the production policy under test.
-const reviewScript=[{winner:'ask',p:0.59},{winner:'ask',p:0.6},{winner:'ask',p:0.75},{winner:'default',p:0.9},{malformed:true},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9}];
+const reviewScript=[{winner:'ask',p:0.59},{winner:'ask',p:0.6},{winner:'ask',p:0.75},{winner:'default',p:0.9},{malformed:true},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},
+ // The two requirement-authority scenarios that admit a question and answer it with a nondefault option:
+ // the first replan keeps the reviewed requirement, the second redefines an authoritative one.
+ {winner:'ask',p:0.9},{winner:'ask',p:0.9},
+ // The answered-replan scenarios: a free-text value, a manual choice whose option label states the value, a
+ // period-terminated value, and one that supplies only a value while the replan also changes an unrelated unit.
+ {winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9}];
 // Host replies for the admitted questions: unanswered, a nondefault option, then the answer-boundary
 // cases of the question adapter.
 const hostScript=[{optionId:null,text:null,cancelled:false},{optionId:'b',text:null,cancelled:false},{optionId:null,text:null,cancelled:false},{optionId:null,text:null,cancelled:false},{optionId:null,text:'x'.repeat(4096),cancelled:false},
  // A non-BMP character is two UTF-16 units: 2048 astral pairs are 4096 units, 2049 pairs are 4098.
  {optionId:null,text:'\u{1F600}'.repeat(2048),cancelled:false},{optionId:null,text:'\u{1F600}'.repeat(2049),cancelled:false},
- {optionId:null,text:'x'.repeat(4097),cancelled:false},{optionId:null,text:'   ',cancelled:false},{optionId:'b',text:'free text',cancelled:false},{optionId:'zzz',text:null,cancelled:false},{optionId:null,text:null,cancelled:true}];
+ {optionId:null,text:'x'.repeat(4097),cancelled:false},{optionId:null,text:'   ',cancelled:false},{optionId:'b',text:'free text',cancelled:false},{optionId:'zzz',text:null,cancelled:false},{optionId:null,text:null,cancelled:true},
+ // The two requirement-authority answers: each one instructs the replan explicitly.
+ {optionId:'b',text:null,cancelled:false},{optionId:'b',text:null,cancelled:false},
+ {optionId:null,text:'Set the limit to 12',cancelled:false},{optionId:'twelve',text:null,cancelled:false},
+ {optionId:null,text:'Set the limit to 12.',cancelled:false},{optionId:null,text:'Set the limit to 12',cancelled:false}];
 const replanPlan={title:'Pick',inputs:[],constants:[],requirements:[{id:'preserve',text:'Keep the request',sources:['request'],needs:[]}],needs:[{id:'body',type:'other',words:'Something useful',reads:[],spec:{}}],questions:[{id:'q9',text:'Still needed?',default:'a',options:[{id:'a',label:'A'},{id:'b',label:'B'}]}]};
 // One reply per dispatched Select batch, in the order the fixture runs the selection scenarios. An
 // empty first batch is retried once by the policy itself, and the ids below are what each batch must
@@ -109,6 +119,9 @@ const classificationScript=[
     if(ask.stage==='planning'){
      planningDispatches++;
      assert(ask.input.includes('[A-Za-z][A-Za-z0-9_]{0,63}'));
+     // The plan response layout is the compiled declaration, so the prompt carries it verbatim instead of
+     // assuming the specification defines a plan schema.
+     assert(ask.input.includes('Plan { title: string; eyebrow?: string; subtitle?: string; inputs: Input[]; constants: Constant[]; requirements: Requirement[]; needs: Need[]; questions: Question[] }'),'the plan prompt lost its declared schema: '+ask.input.slice(0,400));
      if(planningDispatches>6){
       const part=planningDispatches>8, retry=planningDispatches%2===0;
       assert.equal(ask.ask,retry?2:1);assert.equal(ask.maxTokens,8000);assert.equal(ask.thinking,false);
@@ -129,21 +142,56 @@ const classificationScript=[
      reply.value={content:planningDispatches===1?'```json\n{"title":"Fenced"}\n```':planningDispatches===2?'{"title":':planningDispatches===3?'{"title":"Preserved","inputs":[],"constants":[],"requirements":[],"needs":[],"questions":[]}':'{"legacy":[]}',finish:'stop',refusal:''};
      }
     }else if(ask.stage==='question-review'){
+     // The independent outcome review is dispatched before any proposed question is reviewed, so the
+     // record already holds the requirements the questions are about.
+     assert.equal(lastStage,'requirement-review','the question review ran before the independent outcome review');
+     lastStage='question-review';
      const script=reviewScript[reviews++];assert(script,'unscripted question review');
      assert.equal(ask.maxTokens,2000);assert(JSON.parse(ask.questions).length>0);assert(!ask.input.includes('\nISSUED QUESTIONS\n'));
      assert(ask.input.startsWith('Review only the proposed human questions.'));
      assert(!ask.input.includes('Construct a Plan')&&!ask.input.includes('closed Plan JSON object'));
      assert(ask.input.includes('ORIGINAL REQUEST\nKeep the request')&&ask.input.includes('CURRENT PLAN\n'));
+     // The reply is the declared selection stage, so the prompt and the decoder describe one closed shape.
+     assert(ask.input.includes('SelectionReply { answers: SelectionAnswer[] }'),'the question-review prompt lost the declared reply');
+     assert(ask.input.includes('SelectionAnswer { id: string; selected: string; probabilities: Probability[]; text?: string }'),'the question-review prompt lost the declared answer fields');
      if(script.malformed){reply.value={content:'{not a review',finish:'stop',refusal:''};}
      else{const issued=JSON.parse(ask.questions);reply.value={content:JSON.stringify({answers:issued.map(question=>({id:question.id,selected:script.winner,probabilities:question.options.map(option=>({id:option.id,p:option.id===script.winner?script.p:Math.round((1-script.p)*1000000)/1000000}))}))}),finish:'stop',refusal:''};}
+    }else if(ask.stage==='requirement-review'){
+     // The independent review of the full requested outcome: one bounded ask carrying the compiled
+     // implementation's own declaration, served here with the reply each fixture request asks for.
+     requirementReviews++;lastStage='requirement-review';
+     assert.equal(ask.ask,1);assert.equal(ask.maxTokens,6000);assert.equal(ask.thinking,false);assert.equal(ask.questions,'');
+     assert(ask.input.startsWith('Review the complete requested outcome'),'the review prompt lost its subject: '+ask.input.slice(0,120));
+     assert(ask.input.includes('RequirementReview { requirements: Requirement[] }'),'the review prompt lost the declared reply schema');
+     assert(ask.input.includes('Requirement { id: string; text: string; sources: string[]; needs: string[] }'),'the review prompt lost the Requirement declaration');
+     assert(ask.input.includes('\nCURRENT PLAN\n'),'the review prompt lost the current decomposition');
+     assert(ask.input.includes('\nRESOLVED ANSWERS (data)\n'),'the review prompt lost the retained answers');
+     assert(!ask.input.includes('Construct a Plan'),'the review repeated the plan instruction');
+     const marker='\nCURRENT PLAN\n';
+     const current=JSON.parse(ask.input.split(marker)[1]);
+     const held=current?current.requirements:[];
+     if(ask.input.includes('REVIEW-MALFORMED'))reply.value={content:'{not a review',finish:'stop',refusal:''};
+     else if(ask.input.includes('REVIEW-FABRICATED-SOURCE'))reply.value={content:JSON.stringify({requirements:held.concat([{id:'invented',text:'Invented outcome',sources:['nowhere'],needs:[]}])}),finish:'stop',refusal:''};
+     else if(ask.input.includes('REVIEW-CHANGED-MEANING'))reply.value={content:JSON.stringify({requirements:held.map(entry=>({id:entry.id,text:'A different meaning',sources:entry.sources,needs:entry.needs}))}),finish:'stop',refusal:''};
+     else if(ask.input.includes('REVIEW-ADD-BUDGET'))reply.value={content:JSON.stringify({requirements:held.concat([{id:'budget',text:'Keep the proposed and committed totals editable',sources:['budget'],needs:[]}])}),finish:'stop',refusal:''};
+     else if(ask.input.includes('REVIEW-ADD-OMITTED'))reply.value={content:JSON.stringify({requirements:held.concat([{id:'omitted',text:'Keep the omitted requirement',sources:['request'],needs:[]}])}),finish:'stop',refusal:''};
+     else reply.value={content:JSON.stringify({requirements:held}),finish:'stop',refusal:''};
     }else if(ask.stage==='answered-replan'){
      replans++;assert(ask.input.includes('\nRESOLVED ANSWERS (data)\n'));assert(ask.input.includes('Preserve Requirement IDs'));
-     reply.value={content:JSON.stringify(replanPlan),finish:'stop',refusal:''};
+     const redefined={...replanPlan,requirements:[{id:'preserve',text:'A different meaning',sources:['request'],needs:[]}]};
+     // The answered replan applies the value the answer states and re-derives its figure example from it.
+     const answeredPlan=unit=>({title:'Keep',inputs:[{id:'limit',label:'Limit',kind:'amount',measure:'money',unit:'EUR',value:12}],constants:[],requirements:[{id:'preserve',text:'Keep the request',sources:['request'],needs:['total']}],needs:[{id:'total',type:'figure',words:'Total',reads:['limit'],spec:{label:'Total',format:'money',unit:unit,formula:'limit - 1',example:{inputs:{limit:12},result:11}}}],questions:[]});
+     const applied=ask.input.includes('REVIEW-REPLAN-EVIDENCED')||ask.input.includes('REVIEW-REPLAN-OPTION')||ask.input.includes('REVIEW-REPLAN-PERIOD')||ask.input.includes('REVIEW-REPLAN-UNRELATED');
+     if(ask.input.includes('REVIEW-REPLAN-UNRELATED'))reply.value={content:JSON.stringify(answeredPlan('USD')),finish:'stop',refusal:''};
+     else if(applied)reply.value={content:JSON.stringify(answeredPlan('EUR')),finish:'stop',refusal:''};
+     else reply.value={content:JSON.stringify(ask.input.includes('REVIEW-REPLAN-MEANING')?redefined:replanPlan),finish:'stop',refusal:''};
     }else if(ask.stage==='selection-first'||ask.stage==='selection-second'){
      // The Select batches: the driver serves the mechanism and asserts the issued question set, which
      // is where an unusable first batch's unanswered decisions must reappear.
      const script=selectScript[selectionAsks++];assert(script,'unscripted selection batch');
      assert.equal(ask.stage,script.stage);assert.equal(ask.maxTokens,2000);assert.equal(ask.thinking,false);
+     assert(ask.input.includes('SelectionReply { answers: SelectionAnswer[] }'),'the selection prompt lost its declared schema');
+     assert(ask.input.includes('SelectionAnswer { id: string; selected: string; probabilities: Probability[]; text?: string }'),'the selection prompt lost the answer declaration');
      const issued=script.authored?JSON.parse(ask.input.split('\nISSUED QUESTIONS\n')[1]):JSON.parse(ask.questions);
      if(script.authored)assert.equal(ask.questions,'','Authored formula was sent to choice-only transport');
      else assert(!ask.input.includes('\nISSUED QUESTIONS\n'));
@@ -169,6 +217,7 @@ const classificationScript=[
      classificationAsks++;const script=classificationScript[classificationAsks-1];assert(script,'unscripted classification ask');
      assert.equal(ask.ask,1);assert.equal(ask.maxTokens,6000);assert.equal(ask.thinking,false);assert.equal(ask.questions,'');
      assert(ask.input.includes('\nFROZEN TARGET\nscreen\n'));assert(ask.input.includes('draw')||ask.input.includes('sketch'));
+     assert(ask.input.includes('Classification { classification: whole|part|none; reason: string }'),'the classification prompt lost its declared reply');
      if(script.error)reply={id:request.id,ok:false,error:{code:'PROVIDER_HTTP',message:'Injected operational failure'}};
      else reply.value={content:script.content,finish:'stop',refusal:script.refusal||''};
     }else{
@@ -181,7 +230,8 @@ const classificationScript=[
   }
   if(vm.runInContext('finished',context)){
    assert.equal(vm.runInContext('failure',context),null);assert.equal(dispatches,2);assert.equal(planningDispatches,10);assert(ids>=4,'the host issues every construction identity');
-   assert.equal(reviews,reviewScript.length,'every review scenario dispatched once');assert.equal(hostQuestions,hostScript.length);assert.equal(replans,3,'only a nondefault option or free text replans');
+   assert.equal(reviews,reviewScript.length,'every review scenario dispatched once');assert.equal(hostQuestions,hostScript.length);assert.equal(replans,9,'only a nondefault option or free text replans');
+   assert.equal(requirementReviews,27,'every independent requirement review dispatched once');
    assert.equal(classificationAsks,classificationScript.length,'every classification scenario asked exactly once');assert.equal(alignments,alignmentScript.length,'every alignment batch dispatched once');
    assert.equal(selectionAsks,selectScript.length,'every selection batch dispatched exactly once');
    console.log('construction contracts: schemas, selection batches with an unusable first batch, ordered alignment rounds, atomic revisions, charged dispatch limits, the events question, human question review and repair admission passed');return;
