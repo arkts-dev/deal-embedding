@@ -16,7 +16,8 @@ CLASSES.mkdir(parents=True, exist_ok=True)
 LIBRARY = ROOT / 'build/embedding-library/classes'
 run(['javac', '--release', '21', '-cp', LIBRARY, '-d', CLASSES,
      ROOT / 'tests/tools/fixtures/SessionLifecycleTest.java',
-     UI / 'src/test/java/deal/ui/UiCheckpointTest.java'], check=True, timeout=30)
+     UI / 'src/test/java/deal/ui/UiCheckpointTest.java',
+     UI / 'src/test/java/deal/ui/UiTestProject.java'], check=True, timeout=30)
 run(['java', '-Ddeal.home=' + str(DEAL), '-cp', str(CLASSES) + ':' + str(LIBRARY),
      'SessionLifecycleTest', ROOT, UI, STAGE], check=True, timeout=60)
 HOST = ROOT / 'android/assets/embedding/bindings'
