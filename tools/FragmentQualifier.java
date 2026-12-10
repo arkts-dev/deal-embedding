@@ -226,12 +226,22 @@ public final class FragmentQualifier {
                 if (c.childBlock()==null) yield start+"\n";
                 yield start+" {\n"+c.children().stream().map(n -> uiNode(n,scope,level+1)).collect(Collectors.joining())+prefix+"}\n";
             }
-            case UiModel.When w -> "When("+uiExpr(w.condition(),scope)+") {\n"+w.thenNodes().stream().map(n -> uiNode(n,scope,level+1)).collect(Collectors.joining())+prefix+"}"+(w.elseNodes().isEmpty()?"":" Else {\n"+w.elseNodes().stream().map(n -> uiNode(n,scope,level+1)).collect(Collectors.joining())+prefix+"}")+"\n";
+            case UiModel.When w -> uiWhen(w,scope,level);
             case UiModel.ForEach f -> {
                 var local = new LinkedHashMap<>(scope); local.put(f.item().name(),f.item().type());
                 yield "ForEach("+uiPath(f.source(),scope)+", "+f.item().name()+": "+uiType(f.item().type())+", key: "+uiPath(f.key(),local)+") {\n"+f.children().stream().map(n -> uiNode(n,local,level+1)).collect(Collectors.joining())+prefix+"}\n";
             }
         };
+    }
+    private String uiWhen(UiModel.When when, Map<String,UiModel.TypeRef> scope, int level) {
+        String prefix = indent(level);
+        String branch = "When("+uiExpr(when.condition(),scope)+") {\n"
+                +when.thenNodes().stream().map(n -> uiNode(n,scope,level+1)).collect(Collectors.joining())+prefix+"}";
+        if (when.elseNodes().size()==1 && when.elseNodes().getFirst() instanceof UiModel.When next)
+            return branch+" Else "+uiWhen(next,scope,level);
+        if (!when.elseNodes().isEmpty())
+            branch += " Else {\n"+when.elseNodes().stream().map(n -> uiNode(n,scope,level+1)).collect(Collectors.joining())+prefix+"}";
+        return branch+"\n";
     }
     private static String literal(String text) { return quote(text); }
     private static String quote(String text) {

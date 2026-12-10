@@ -21,6 +21,6 @@ Consult the pinned [DEAL 1.6 specification](../dependencies/deal/docs/spec-v1.6.
 
 ## Writing Deal UI
 
-Follow the pinned [Deal UI grammar](../dependencies/deal-ui/docs/deal-ui-framework-design.md#grammar). Declare `export view Name(state: app.AppState): View { ... }`, not JSX or a function. Write `Else { When(...) { ... } }`, not `Else When(...)`.
+Follow the pinned [Deal UI grammar](../dependencies/deal-ui/docs/deal-ui-framework-design.md#grammar). Declare `export view Name(state: app.AppState): View { ... }`, not JSX or a function. Chain branches with `Else When(...) { ... }`.
 
 Follow the pinned [Deal UI handler rules](../dependencies/deal-ui/docs/deal-ui-framework-design.md#handlers). Handler state and action parameters are borrowed; rebuild modified descendants and their containing objects rather than writing through borrowed references.

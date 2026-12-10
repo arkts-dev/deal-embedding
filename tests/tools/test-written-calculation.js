@@ -126,4 +126,10 @@ assert.ok(calculationUnderCopy.diagnostics.includes('PERSISTENCE_SCHEMA: copied 
 // The input the copy does not name keeps the compiled initializer the written declaration states.
 const partial=store({f_whole_approved:500});
 assert.deepEqual(numbers(tree(partial)),[1250,1750],'an introduced written input did not keep its declared initializer');
-console.log('written calculation: declared recomputation, inputs-only persistence, cold restore and refinement recompute before first display passed');
+// The qualified Else When still selects the over-limit display after an edit.
+vm.runInContext(`dealUi.dispatch(${slot},'2000')`,live);
+const over = [];
+nodes(tree(live),node=>{ const p=props(node); if(p.prefix?.stringValue==='Over: ')over.push(p.value.numberValue); });
+assert.deepEqual(over,[-250]);
+assert.deepEqual(numbers(tree(live)),[-250,1750]);
+console.log('written calculation: declared recomputation, inputs-only persistence, cold restore, refinement and Else When display passed');

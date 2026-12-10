@@ -28,6 +28,14 @@ public final class FragmentRegionsTest {
         String view = "import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Main(state: app.AppState): View { ui.Text(text: state.label) }";
         Map<String,Object> facts = FragmentRegions.describe(classes,fields,functions,view);
         if (((List<?>)facts.get("fields")).size() != 3 || ((List<?>)facts.get("classes")).size() != 1 || ((List<?>)facts.get("views")).size() != 1) throw new AssertionError("Missing parsed region facts");
+        String chain = "export view Panel(value: number): View { ui.Column() { When(value < 0) { ui.Section() {} } Else When(value === 0) { ui.Text(text: \"Zero\") } Else { ui.Section() {} } } }";
+        String expanded = "export view Panel(value: number): View { ui.Column() { When(value < 0) { ui.Section() {} } Else { When(value === 0) { ui.Text(text: \"Zero\") } Else { ui.Section() {} } } } }";
+        var chainFacts = FragmentRegions.describe("", "", "", chain);
+        String qualified = (String)FragmentQualifier.qualify("", "", chain, Map.of("Panel", "Qualified"), Map.of(), Map.of()).get("view");
+        if (!qualified.contains("Else When(") || !qualified.equals(FragmentQualifier.qualify("", "", expanded, Map.of("Panel", "Qualified"), Map.of(), Map.of()).get("view"))) throw new AssertionError("Conditional qualification changed: "+qualified);
+        if (!chainFacts.equals(FragmentRegions.describe("", "", "", expanded))) throw new AssertionError("Else When changed region facts");
+        var chainView = (Map<?,?>)((List<?>)chainFacts.get("views")).getFirst();
+        if (!chainView.get("sections").equals(2) || !chainView.get("elements").equals(List.of("ui.Column", "ui.Section", "ui.Text", "ui.Section"))) throw new AssertionError("Lost conditional branches: "+chainView);
         String renamed = FragmentSyntax.qualify("export class Action { value: number; } export function apply(state: AppState, action: Action): AppState { return state; }",Map.of("Action","f_section_Action","apply","f_section_apply"));
         if (!renamed.contains("class f_section_Action") || !renamed.contains("function f_section_apply") || !renamed.contains("action: f_section_Action")) throw new AssertionError("AST declaration qualification");
         FragmentSyntax.parse(renamed);
