@@ -83,7 +83,9 @@ export function minorUnits(unit: string): boolean {
 export function representableSource(value: string, exponent: number): string {
   if (exponent < 0) { return ""; }
   let scaled: string = "("+value+" * "+String(Math.pow(10,exponent))+")";
-  return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 0.000000001)";
+  // The tolerance scales with the magnitude exactly as the grounder's own comparison does, so the shipped readiness and this
+  // policy accept and reject the same amounts at every size.
+  return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 0.000000001 * Math.max(1, Math.abs("+scaled+")))";
 }
 // The declared result case of one published value, as emitted readiness: a count is a whole nonnegative quantity, a money
 // value is representable at its declared unit's scale, a duration is nonnegative, and a time of day is an integral
@@ -101,6 +103,54 @@ function representableAt(value: number, exponent: number): boolean {
   let scaled: number = value*Math.pow(10,exponent);
   let nearest: number = Math.round(scaled);
   return Math.abs(scaled-nearest) <= 0.000000001*Math.max(1,Math.abs(scaled));
+}
+// One editable control's reachable values: the domain its emitted draft admits, clamped by its declared bounds. A minute
+// of the day is the whole day; a count, a date and an amount expressed in whole minor units are whole numbers; an amount
+// at a major currency's scale is whole hundredths. A domain of at most ENUMERATED values is probed value by value, and a
+// wider one is probed at its ends, at the values nearest the start of the domain and at evenly spaced values across it.
+class Domain { probes: number[]; empty: boolean; }
+// The number of reachable values a domain is probed at one by one before it is swept instead.
+function enumerated(): number { return 2048; }
+function reachableDomain(input: plans.Input): Domain {
+  let probes: number[] = [];
+  if (input.kind === "choice") {
+    let index: number = 0; for (let option of input.options) { probes[probes.length] = index; index = index+1; }
+    if (index === 0) { return {probes:probes,empty:true}; }
+    return {probes:probes,empty:false};
+  }
+  // The control holds values on a fixed decimal grid: whole days, whole minutes, whole numbers, or the declared money
+  // unit's own minor unit. A plain amount or a percentage is continuous.
+  let places: number = 0; let grid: boolean = false;
+  if (input.measure === "money") { let exponent: number = moneyExponent(input.unit); if (exponent >= 0) { places = exponent; grid = true; } }
+  if (input.kind === "count" || input.kind === "time" || input.kind === "date") { places = 0; grid = true; }
+  let scale: number = Math.pow(10,places);
+  let hasMin: boolean = Object.hasOwn(input,"min"); let hasMax: boolean = Object.hasOwn(input,"max");
+  if (!grid && !hasMin && !hasMax) { return {probes:probes,empty:false}; }
+  let low: number = 0; let high: number = 1439;
+  if (input.kind !== "time") { low = 0; high = 0; if (!hasMin && !hasMax) { return {probes:probes,empty:false}; } }
+  if (hasMin) { low = Math.ceil((input.min as number)*scale-0.000000001)/scale; }
+  if (hasMax) { high = Math.floor((input.max as number)*scale+0.000000001)/scale; }
+  if (low > high) { return {probes:probes,empty:true}; }
+  if (grid) {
+    // Every reachable value of a small domain is probed; a wider grid is probed at its ends, at the values nearest the
+    // start of the domain and at evenly spaced reachable values across it.
+    let lowest: number = Math.round(low*scale); let highest: number = Math.round(high*scale);
+    if (highest-lowest <= enumerated()) {
+      let unit: number = lowest;
+      while (unit <= highest) { probes[probes.length] = unit/scale; unit = unit+1; }
+      return {probes:probes,empty:false};
+    }
+    probes[probes.length] = lowest/scale; probes[probes.length] = highest/scale;
+    let index: number = 1;
+    while (index <= 64 && lowest+index < highest) { probes[probes.length] = (lowest+index)/scale; index = index+1; }
+    let slices: number = 64; index = 1;
+    while (index < slices) { probes[probes.length] = (lowest+Math.round((highest-lowest)*index/slices))/scale; index = index+1; }
+    return {probes:probes,empty:false};
+  }
+  probes[probes.length] = low; probes[probes.length] = high;
+  let slices: number = 64; let index: number = 1;
+  while (index < slices) { probes[probes.length] = low+(high-low)*index/slices; index = index+1; }
+  return {probes:probes,empty:false};
 }
 function inputOf(plan: plans.Plan, id: string): plans.Input | null {
   for (let input of plan.inputs) { if (input.id === id) { return input; } }
@@ -215,31 +265,15 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
       if (Object.hasOwn(input,"min")) { if (value < (input.min as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", below its declared minimum "+s.encode(input.min as number)); } }
       if (Object.hasOwn(input,"max")) { if (value > (input.max as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", above its declared maximum "+s.encode(input.max as number)); } }
     }
-    // Changes to the editable input: the formula must stay in the declared result case across the whole
-    // declared domain of that control, so an example that only holds at one point is a contradiction.
-    let boundaries: number[] = [];
-    if (Object.hasOwn(input,"min")) { boundaries[boundaries.length] = input.min as number; }
-    if (Object.hasOwn(input,"max")) { boundaries[boundaries.length] = input.max as number; }
-    if (input.kind === "choice") { let index: number = 0; for (let option of input.options) { boundaries[boundaries.length] = index; index = index+1; } }
-    // A time of day owns its whole declared domain, so the formula is probed at both ends of the day (clamped by any
-    // declared bounds): the day a control can always reach is the first and last minute of it.
-    if (input.kind === "time") {
-      let start: number = 0; let end: number = 1439;
-      if (Object.hasOwn(input,"min")) { if ((input.min as number) > start) { start = input.min as number; } }
-      if (Object.hasOwn(input,"max")) { if ((input.max as number) < end) { end = input.max as number; } }
-      boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;
-    }
-    // An enumerable domain is probed value by value: every whole minor unit of a money input spelled in minor units and
-    // every integer of a count between its declared bounds. A wider or continuous domain is covered by the emitted
-    // readiness case, which no edit can leave.
-    if (input.measure !== "money" || minorUnits(input.unit)) {
-      let integral: boolean = input.kind === "count" || input.measure === "money";
-      if (integral && Object.hasOwn(input,"min") && Object.hasOwn(input,"max")) {
-        let from: number = input.min as number; let to: number = input.max as number;
-        if (to-from >= 0 && to-from <= 256) { let step: number = from; while (step <= to) { boundaries[boundaries.length] = step; step = step+1; } }
-      }
-    }
-    for (let boundary of boundaries) {
+  }
+  // Changes to the editable input: the formula must stay in the declared result case across the values the emitted control
+  // can really hold, so an example that only holds at one point is a contradiction.
+  for (let operand of operands) {
+    let input: plans.Input | null = inputOf(plan,operand.id);
+    if (input === null) { continue; }
+    let reachable: Domain = reachableDomain(input);
+    if (reachable.empty) { s.reject("the declared bounds of "+input.id+" admit no value its control can hold"); }
+    for (let boundary of reachable.probes) {
       let probedOperands: formula.Operand[] = probed(operands,example,input.id,boundary);
       let evaluated: formula.Expression = formula.compile(source,probedOperands);
       if (evaluated.fault !== "") { s.reject(evaluated.fault); }

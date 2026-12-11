@@ -139,8 +139,13 @@ assert 'export function representableSource(value: string, exponent: number): st
     'grounding.representableSource(parsed,grounding.moneyExponent(input.unit))' in parts_source, \
     'the emitted money draft domain and the grounder judge the declared unit scale with two different rules'
 assert 'if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439))' in grounding_source and \
-    'boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;' in grounding_source, \
-    'a time input' + "'" + ' own domain is neither validated nor probed at the ends of the day'
+    'if (input.kind === "count" || input.kind === "time" || input.kind === "date") { places = 0; grid = true; }' in grounding_source, \
+    'a time input' + "'" + ' own domain is neither validated nor probed across the day'
+assert 'low = Math.ceil((input.min as number)*scale-0.000000001)/scale;' in grounding_source and \
+    'admit no value its control can hold' in grounding_source, \
+    'a probe boundary is not derived from the domain the emitted control admits'
+assert 'return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 0.000000001 * Math.max(1, Math.abs("+scaled+")))";' in grounding_source, \
+    'the emitted scale readiness and the grounder use different tolerances, so they decide different values'
 assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \
     'a percent quotient does not keep its hundredths until they are divided out'
 assert 'Formula mixes declared currencies: ' in formula_source, \
