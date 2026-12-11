@@ -24,14 +24,35 @@ export function unitScale(unit: string): number {
   return 0;
 }
 export function declaresUnit(unit: string): boolean { return unit.trim() !== ""; }
-// The currency a declared money unit names. Minor units are a scale of an amount rather than a currency of their own,
-// so a value expressed in minor units declares none and decides no currency comparison; a named currency is carried
-// normalised so two spellings of the same declaration compare equal.
+// One word of a unit declaration removed wherever it appears, so the remaining text is the currency a minor-unit
+// spelling names: "USD cents" declares usd, and "cents" alone declares nothing.
+function withoutWord(text: string, word: string): string {
+  let pieces: string[] = text.split(word);
+  let result: string = "";
+  for (let piece of pieces) { result = result+" "+piece; }
+  return result;
+}
+// The code a currency name or symbol stands for, so one currency spelled as a name, a symbol and a code compares equal.
+function currencyCode(text: string): string {
+  if (text.includes("eur") || text.includes("€")) { return "eur"; }
+  if (text.includes("usd") || text.includes("dollar") || text.includes("$")) { return "usd"; }
+  if (text.includes("gbp") || text.includes("pound") || text.includes("£")) { return "gbp"; }
+  if (text.includes("chf") || text.includes("franc")) { return "chf"; }
+  if (text.includes("jpy") || text.includes("yen") || text.includes("¥")) { return "jpy"; }
+  return text;
+}
+// The currency a declared money unit names. The scale words of a minor-unit spelling are stripped rather than the whole
+// declaration: "USD cents" names usd and "cents" alone names none, and the remaining text is reduced to its code so two
+// spellings of one currency compare equal. A unit that names no currency decides no currency comparison.
 export function declaredCurrency(unit: string): string {
   let text: string = unit.trim().toLowerCase();
   if (text === "") { return ""; }
-  if (text.includes("cent") || text.includes("minor units")) { return ""; }
-  return text;
+  let rest: string = withoutWord(text,"minor units");
+  rest = withoutWord(rest,"cents");
+  rest = withoutWord(rest,"cent");
+  rest = rest.trim();
+  if (rest === "") { return ""; }
+  return currencyCode(rest);
 }
 // The exponent the figure's published value must be representable at. A declared fixed `decimals` is
 // authoritative; otherwise money keeps its declared unit's own smallest increment, which is one whole minor unit of
@@ -64,8 +85,11 @@ export function presentationMeasure(format: string): string {
   if (format === "percent") { return "percent"; }
   if (format === "seconds") { return "seconds"; }
   if (format === "minutes") { return "minutes"; }
+  if (format === "time_of_day") { return "minutes"; }
   return "";
 }
+// A plain number declares no dimension of its own, so it neither satisfies nor contradicts a presentation's measure.
+function declaredMeasure(measure: string): string { if (measure === "number") { return ""; } return measure; }
 // The declared result case of one value: a count is a whole nonnegative quantity, a duration is nonnegative,
 // a time of day is an integral minute of the shared 0-1439 domain and is never wrapped, and a money value is
 // representable at the figure's own scale (docs/spec-v0.9.md:233,263).
@@ -96,8 +120,11 @@ function probed(operands: formula.Operand[], example: Record<string, unknown>, i
     if (Object.hasOwn(operand,"measure")) { entry.measure = operand.measure as string; }
     if (Object.hasOwn(operand,"scale")) { entry.scale = operand.scale as number; }
     if (Object.hasOwn(operand,"known")) { entry.known = operand.known as boolean; }
-    if (operand.id === id) { entry.value = value; }
-    else if (Object.hasOwn(example,operand.id)) { entry.value = s.finite(example[operand.id]); }
+    if (Object.hasOwn(operand,"currency")) { entry.currency = operand.currency as string; }
+    // Example values and the probed boundary are data, never a declaration: they fold the expression without becoming
+    // the explicit conversion factor or the exponent a factor contributes.
+    if (operand.id === id) { entry.datum = value; }
+    else if (Object.hasOwn(example,operand.id)) { entry.datum = s.finite(example[operand.id]); }
     result[result.length] = entry;
   }
   return result;
@@ -116,7 +143,7 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
   // computed measure must equal what the figure publishes - an unconverted seconds value is not minutes, and a
   // percent figure is not a count.
   let required: string = presentationMeasure(format);
-  if (required !== "" && expression.measure !== "" && expression.measure !== required) {
+  if (required !== "" && declaredMeasure(expression.measure) !== "" && declaredMeasure(expression.measure) !== required) {
     s.reject("a "+format+" figure publishes "+required+" but the formula computes "+expression.measure+"; the conversion must be explicit in checked arithmetic");
   }
   if (format === "money" && declaresUnit(unit) && expression.known && unitScale(unit) !== expression.scale) {

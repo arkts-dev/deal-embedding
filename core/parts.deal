@@ -338,7 +338,7 @@ export function defineWithProviders(plan: plans.Plan, providerOperands: formula.
         } else {
           let example: Record<string, unknown> = need.spec.example as Record<string, unknown>; let examples: Record<string, unknown> = example.inputs as Record<string, unknown>;
           let testOperands: formula.Operand[] = [];
-          for (let operand of available) { if (Object.hasOwn(examples,operand.id)) { testOperands[testOperands.length] = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency,value:s.finite(examples[operand.id])}; } }
+          for (let operand of available) { if (Object.hasOwn(examples,operand.id)) { testOperands[testOperands.length] = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency,datum:s.finite(examples[operand.id])}; } }
           for (let key of Object.keys(examples)) { let known: boolean = false; for (let operand of available) { if (operand.id === key) { known = true; } } if (!known) { s.reject("Unissued example operand: "+key); } }
           let tested: formula.Expression = exampleExpression(s.text(need.spec.formula),testOperands); let expected: number = s.finite(example.result);
           if (booleanValue) {
@@ -445,7 +445,7 @@ export function applyWritten(plan: plans.Plan, definitions: Definitions, answers
     let testOperands: formula.Operand[] = [];
     for (let operand of figure.operands) {
       let testOperand: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency};
-      if (Object.hasOwn(figure.example,operand.id)) { testOperand.value = s.finite(figure.example[operand.id]); }
+      if (Object.hasOwn(figure.example,operand.id)) { testOperand.datum = s.finite(figure.example[operand.id]); }
       testOperands[testOperands.length] = testOperand;
     }
     let tested: formula.Expression = formula.compile(written,testOperands);
@@ -462,7 +462,7 @@ export function applyWritten(plan: plans.Plan, definitions: Definitions, answers
     // values, editable-input domains and result case.
     let writtenNeed: plans.Need | null = null; for (let need of plan.needs) { if (need.id === figure.need) { writtenNeed = need; } }
     if (writtenNeed === null) { s.reject("Written formula names no issued need: "+figure.need); }
-    let replacement: formula.Expression = {source:lowered.source,type:lowered.type,dependencies:lowered.dependencies,measure:lowered.measure,scale:lowered.scale,known:lowered.known,currency:lowered.currency,fault:lowered.fault};
+    let replacement: formula.Expression = {source:lowered.source,type:lowered.type,dependencies:lowered.dependencies,datum:false,measure:lowered.measure,scale:lowered.scale,known:lowered.known,currency:lowered.currency,fault:lowered.fault};
     grounding.example(plan,writtenNeed as plans.Need,figure.operands,replacement,written,figure.example,figure.result);
     result.figures[result.figures.length] = {need:figure.need,expression:replacement,label:figure.label,unit:figure.unit,format:figure.format,shown:figure.shown,valueType:figure.valueType,operands:figure.operands,example:figure.example,result:figure.result,refusal:""};
   }
