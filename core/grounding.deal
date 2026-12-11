@@ -83,9 +83,9 @@ export function minorUnits(unit: string): boolean {
 export function representableSource(value: string, exponent: number): string {
   if (exponent < 0) { return ""; }
   let scaled: string = "("+value+" * "+String(Math.pow(10,exponent))+")";
-  // The tolerance scales with the magnitude exactly as the grounder's own comparison does, so the shipped readiness and this
-  // policy accept and reject the same amounts at every size.
-  return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 0.000000001 * Math.max(1, Math.abs("+scaled+")))";
+  // The tolerance is two ulps of the scaled magnitude, so the shipped readiness and this policy accept and reject the same
+  // amounts at every size: a fixed 1e-9 relative slack instead exceeds a one-cent step above a few million major units.
+  return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 4.440892098500626e-16 * Math.max(1, Math.abs("+scaled+")))";
 }
 // The declared result case of one published value, as emitted readiness: a count is a whole nonnegative quantity, a money
 // value is representable at its declared unit's scale, a duration is nonnegative, and a time of day is an integral
@@ -98,11 +98,15 @@ export function resultCaseSource(format: string, unit: string, value: string): s
   if (format === "time_of_day") { return "(("+value+") >= 0 && ("+value+") <= 1439 && Math.floor("+value+") === ("+value+"))"; }
   return "";
 }
+// Two ulps of the scaled magnitude: the binary64 error a single scaling multiply can leave, not a fixed relative
+// slack whose one-cent step is exceeded above roughly five million major units (docs/spec-v0.9.md:328 "Minor-unit
+// arithmetic is exact"). A value is representable at an exponent when its scaled form is within this of a whole value.
+function scaleTolerance(scaled: number): number { return 4.440892098500626e-16*Math.max(1,Math.abs(scaled)); }
 function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
   let scaled: number = value*Math.pow(10,exponent);
   let nearest: number = Math.round(scaled);
-  return Math.abs(scaled-nearest) <= 0.000000001*Math.max(1,Math.abs(scaled));
+  return Math.abs(scaled-nearest) <= scaleTolerance(scaled);
 }
 // One editable control's reachable values: the domain its emitted draft admits, clamped by its declared bounds. A minute
 // of the day is the whole day; a count, a date and an amount expressed in whole minor units are whole numbers; an amount
@@ -111,6 +115,27 @@ function representableAt(value: number, exponent: number): boolean {
 class Domain { probes: number[]; empty: boolean; }
 // The number of reachable values a domain is probed at one by one before it is swept instead.
 function enumerated(): number { return 2048; }
+// The bounded number of reachable values probed from a one-sided bound, so an undeclared side stays unbounded instead
+// of being defaulted to zero while the sweep still stays finite.
+function swept(): number { return 64; }
+// A declared bound snapped to the decimal grid the control holds, using the same magnitude-aware tolerance the
+// representability predicate uses: a whole-cent bound a fraction of an ulp off its integer is that integer, and a
+// bound below the grid's step is tightened to the first reachable value instead of changing with the ulp.
+function quantizeLow(value: number, scale: number): number {
+  let scaled: number = value*scale;
+  if (Math.abs(scaled-Math.round(scaled)) <= scaleTolerance(scaled)) { scaled = Math.round(scaled); }
+  return Math.ceil(scaled)/scale;
+}
+function quantizeHigh(value: number, scale: number): number {
+  let scaled: number = value*scale;
+  if (Math.abs(scaled-Math.round(scaled)) <= scaleTolerance(scaled)) { scaled = Math.round(scaled); }
+  return Math.floor(scaled)/scale;
+}
+function boundedSweep(from: number, step: number, direction: number): number[] {
+  let result: number[] = []; let index: number = 0;
+  while (index < swept()) { result[result.length] = from+direction*index*step; index = index+1; }
+  return result;
+}
 function reachableDomain(input: plans.Input): Domain {
   let probes: number[] = [];
   if (input.kind === "choice") {
@@ -124,32 +149,45 @@ function reachableDomain(input: plans.Input): Domain {
   if (input.measure === "money") { let exponent: number = moneyExponent(input.unit); if (exponent >= 0) { places = exponent; grid = true; } }
   if (input.kind === "count" || input.kind === "time" || input.kind === "date") { places = 0; grid = true; }
   let scale: number = Math.pow(10,places);
+  let step: number = 1/scale;
   let hasMin: boolean = Object.hasOwn(input,"min"); let hasMax: boolean = Object.hasOwn(input,"max");
   if (!grid && !hasMin && !hasMax) { return {probes:probes,empty:false}; }
-  let low: number = 0; let high: number = 1439;
-  if (input.kind !== "time") { low = 0; high = 0; if (!hasMin && !hasMax) { return {probes:probes,empty:false}; } }
-  if (hasMin) { low = Math.ceil((input.min as number)*scale-0.000000001)/scale; }
-  if (hasMax) { high = Math.floor((input.max as number)*scale+0.000000001)/scale; }
-  if (low > high) { return {probes:probes,empty:true}; }
+  let low: number = 0; let high: number = 0; let boundedLow: boolean = false; let boundedHigh: boolean = false;
+  if (input.kind === "time") { low = 0; high = 1439; boundedLow = true; boundedHigh = true; }
+  if (hasMin) { low = quantizeLow(input.min as number, scale); boundedLow = true; }
+  if (hasMax) { high = quantizeHigh(input.max as number, scale); boundedHigh = true; }
+  // A domain is empty only when both sides are bounded to an interval that holds no reachable value; a bound on one
+  // side alone is an interior point of an unbounded domain, never an empty one.
+  if (boundedLow && boundedHigh && low > high) { return {probes:probes,empty:true}; }
   if (grid) {
-    // Every reachable value of a small domain is probed; a wider grid is probed at its ends, at the values nearest the
-    // start of the domain and at evenly spaced reachable values across it.
-    let lowest: number = Math.round(low*scale); let highest: number = Math.round(high*scale);
-    if (highest-lowest <= enumerated()) {
-      let unit: number = lowest;
-      while (unit <= highest) { probes[probes.length] = unit/scale; unit = unit+1; }
+    if (boundedLow && boundedHigh) {
+      // Every reachable value of a small domain is probed; a wider grid is probed at its ends, at the values nearest the
+      // start of the domain and at evenly spaced reachable values across it.
+      let lowest: number = Math.round(low*scale); let highest: number = Math.round(high*scale);
+      if (highest-lowest <= enumerated()) {
+        let unit: number = lowest;
+        while (unit <= highest) { probes[probes.length] = unit/scale; unit = unit+1; }
+        return {probes:probes,empty:false};
+      }
+      probes[probes.length] = lowest/scale; probes[probes.length] = highest/scale;
+      let index: number = 1;
+      while (index <= 64 && lowest+index < highest) { probes[probes.length] = (lowest+index)/scale; index = index+1; }
+      let slices: number = 64; index = 1;
+      while (index < slices) { probes[probes.length] = (lowest+Math.round((highest-lowest)*index/slices))/scale; index = index+1; }
       return {probes:probes,empty:false};
     }
-    probes[probes.length] = lowest/scale; probes[probes.length] = highest/scale;
-    let index: number = 1;
-    while (index <= 64 && lowest+index < highest) { probes[probes.length] = (lowest+index)/scale; index = index+1; }
-    let slices: number = 64; index = 1;
-    while (index < slices) { probes[probes.length] = (lowest+Math.round((highest-lowest)*index/slices))/scale; index = index+1; }
+    if (boundedLow) { probes = boundedSweep(low, step, 1); return {probes:probes,empty:false}; }
+    if (boundedHigh) { probes = boundedSweep(high, step, -1); return {probes:probes,empty:false}; }
     return {probes:probes,empty:false};
   }
-  probes[probes.length] = low; probes[probes.length] = high;
-  let slices: number = 64; let index: number = 1;
-  while (index < slices) { probes[probes.length] = low+(high-low)*index/slices; index = index+1; }
+  if (boundedLow && boundedHigh) {
+    probes[probes.length] = low; probes[probes.length] = high;
+    let slices: number = 64; let index: number = 1;
+    while (index < slices) { probes[probes.length] = low+(high-low)*index/slices; index = index+1; }
+    return {probes:probes,empty:false};
+  }
+  if (boundedLow) { probes = boundedSweep(low, 1, 1); return {probes:probes,empty:false}; }
+  if (boundedHigh) { probes = boundedSweep(high, 1, -1); return {probes:probes,empty:false}; }
   return {probes:probes,empty:false};
 }
 function inputOf(plan: plans.Plan, id: string): plans.Input | null {
@@ -226,7 +264,10 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
   if (required !== "" && declaredMeasure(expression.measure) !== "" && declaredMeasure(expression.measure) !== required) {
     s.reject("a "+format+" figure publishes "+required+" but the formula computes "+expression.measure+"; the conversion must be explicit in checked arithmetic");
   }
-  if (format === "money" && declaresUnit(unit) && expression.known && unitScale(unit) !== expression.scale) {
+  // A plain-number expression has no money scale of its own: it takes the figure's declared unit. Only a money
+  // expression carries a scale. A residual power-of-ten factor is ordinary magnitude within the money operand's own
+  // scale (see formula.factorScale), so only a genuine major<->minor conversion reaches a different declared scale.
+  if (expression.measure === "money" && format === "money" && declaresUnit(unit) && expression.known && unitScale(unit) !== expression.scale) {
     s.reject("the figure displays "+unit+" ("+String(unitScale(unit))+" decimal places) but the formula computes values expressed in "+String(expression.scale)+" decimal places; cents are not major units and the conversion must be explicit");
   }
   // Money keeps its currency: a figure that displays one currency never publishes amounts computed in another, and the

@@ -121,10 +121,15 @@ function unified(left: Dim, right: Dim, operator: string): Dim {
   if (first.scale !== second.scale) { return contradicted("Formula mixes monetary scales: "+String(first.scale)+" and "+String(second.scale)+" decimal places in "+operator); }
   return {measure:"money",scale:first.scale,known:true,currency:currency,fault:""};
 }
-// A factor's contribution to the exponent of a product is the exponent it carries: a money value its declared scale, a
-// percent the hundredths it is expressed in, a supplied literal or constant the decades of its magnitude, and a
-// quantity none. A product therefore shifts exactly as the quotient of the same pair shifts back.
-function factorScale(value: Dim): number { return value.scale; }
+// A factor's contribution to the exponent of a product or quotient is the declared scale it carries: a money value
+// its minor/major scale, a percent its hundredths. A plain literal or number is an explicit conversion only at the one
+// magnitude that moves between major and minor units (a hundred or a hundredth); every other power of ten is ordinary
+// magnitude that leaves the money scale unchanged, so ten major units stay major and dividing cents by ten stays cents.
+function factorScale(value: Dim): number {
+  if (value.measure === "money" || value.measure === "percent") { return value.scale; }
+  if (value.scale === 2 || value.scale === -2) { return value.scale; }
+  return 0;
+}
 // The two time measures the plan schema declares are related by exactly sixty, and each direction of the pair is
 // crossed by exactly one operation: seconds divided by sixty are minutes and minutes multiplied by sixty are seconds.
 // Applying the factor in the other direction would silently keep the measure of a value that is no longer in it, so
@@ -230,7 +235,7 @@ function quotient(left: Dim, right: Dim, factor: number): Dim {
   // major units and cents divided by ten are still cents, so the divisor's own exponent is subtracted. The divisor is
   // a quantity, so the quotient keeps the numerator's currency.
   if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:left.currency,fault:""}; }
-  return money(left.scale-right.scale,left.currency);
+  return money(left.scale-factorScale(right),left.currency);
 }
 function atom(parser: Parser): Expression {
   let token: string = take(parser);

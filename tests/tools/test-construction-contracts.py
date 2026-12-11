@@ -99,8 +99,8 @@ assert 'function quotient(left: Dim, right: Dim, factor: number): Dim' in formul
     'the formula grammar does not carry the declared measures that ground units and operand order'
 assert 'function timeConverted(measure: string, factor: number, divided: boolean): Dim' in formula_source, \
     'the formula grammar does not record the declared seconds-to-minutes conversion or its unmatched direction'
-assert 'return money(left.scale-right.scale,left.currency);' in formula_source, \
-    'a money quotient does not shift by the divisor' + "'" + ' declared exponent and keep its currency'
+assert 'return money(left.scale-factorScale(right),left.currency);' in formula_source, \
+    'a money quotient does not shift by the divisor' + "'" + ' conversion exponent and keep its currency'
 assert 'if (right.measure === "count" && !dimensionless(left.measure))' in formula_source, \
     'a count denominator is not treated as a quantity, so an amount or duration per item has no measure'
 assert 'if (left.measure === "percent" && !dimensionless(right.measure))' in formula_source, \
@@ -113,8 +113,8 @@ assert 'let factor: number = conversionFactor(right);' in formula_source and 'if
     'a commutative product reads its declared conversion factor from one operand order only'
 assert 'if (recorded === "" && arg.fault !== "") { recorded = arg.fault; }' in formula_source, \
     'a recorded contradiction in a call argument is dropped instead of becoming the call own contradiction'
-assert 'function factorScale(value: Dim): number { return value.scale; }' in formula_source, \
-    'a product does not shift the money scale by the factor' + "'" + ' declared exponent'
+assert 'function factorScale(value: Dim): number' in formula_source and 'if (value.scale === 2 || value.scale === -2) { return value.scale; }' in formula_source, \
+    'a residual power-of-ten factor shifts the money scale instead of leaving it as ordinary magnitude'
 grounding_source = (ROOT / 'core/grounding.deal').read_text()
 assert 'entry.datum = value;' in grounding_source and 'entry.datum = s.finite(example[operand.id]);' in grounding_source, \
     'a boundary probe or example value is issued as a declared operand value instead of probe data'
@@ -141,10 +141,10 @@ assert 'export function representableSource(value: string, exponent: number): st
 assert 'if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439))' in grounding_source and \
     'if (input.kind === "count" || input.kind === "time" || input.kind === "date") { places = 0; grid = true; }' in grounding_source, \
     'a time input' + "'" + ' own domain is neither validated nor probed across the day'
-assert 'low = Math.ceil((input.min as number)*scale-0.000000001)/scale;' in grounding_source and \
+assert 'low = quantizeLow(input.min as number, scale);' in grounding_source and \
     'admit no value its control can hold' in grounding_source, \
     'a probe boundary is not derived from the domain the emitted control admits'
-assert 'return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 0.000000001 * Math.max(1, Math.abs("+scaled+")))";' in grounding_source, \
+assert 'return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 4.440892098500626e-16 * Math.max(1, Math.abs("+scaled+")))";' in grounding_source, \
     'the emitted scale readiness and the grounder use different tolerances, so they decide different values'
 assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \
     'a percent quotient does not keep its hundredths until they are divided out'
