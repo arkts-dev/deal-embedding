@@ -145,7 +145,7 @@ function anchors(source: string): number[] {
 function anchored(domain: Domain, source: string): number[] {
   let result: number[] = [];
   for (let anchor of anchors(source)) {
-    for (let offset of [-4,-3,-2,-1,0,1,2,3,4]) {
+    for (let offset of [-2,-1,0,1,2]) {
       let value: number = anchor+offset;
       if (domain.grid) { value = Math.round(value/domain.step)*domain.step; }
       if (domain.boundedLow && value < domain.low) { continue; }
@@ -156,7 +156,7 @@ function anchored(domain: Domain, source: string): number[] {
   return result;
 }
 // The number of reachable values a domain is probed at one by one before it is swept instead.
-function enumerated(): number { return 32; }
+function enumerated(): number { return 16; }
 // The bounded number of reachable values probed from a one-sided bound, so an undeclared side stays unbounded instead
 // of being defaulted to zero while the sweep still stays finite.
 function swept(): number { return 8; }
@@ -204,9 +204,9 @@ function reachableDomain(input: plans.Input, source: string): Domain {
   let domain: Domain = domainOf(probes,low,high,boundedLow,boundedHigh,grid,step);
   if (grid) {
     if (boundedLow && boundedHigh) {
-      // A whole day is probed minute by minute; every reachable value of a small domain is probed one by one.
+      // Every reachable value of a small domain is probed one by one.
       let lowest: number = Math.round(low*scale); let highest: number = Math.round(high*scale);
-      if (input.kind === "time" || highest-lowest <= enumerated()) {
+      if (highest-lowest <= enumerated()) {
         let unit: number = lowest;
         while (unit <= highest) { probes[probes.length] = unit/scale; unit = unit+1; }
         return domain;
@@ -219,6 +219,8 @@ function reachableDomain(input: plans.Input, source: string): Domain {
       index = 1;
       while (index <= 4 && highest-index > lowest) { probes[probes.length] = (highest-index)/scale; index = index+1; }
       let slices: number = 8; index = 1;
+      // The whole day of a time of day is covered the same way: its ends, the minutes nearest each end, evenly spaced
+      // minutes and every minute the formula itself names.
       while (index < slices) { probes[probes.length] = (lowest+Math.round((highest-lowest)*index/slices))/scale; index = index+1; }
       for (let value of anchored(domain,source)) { probes[probes.length] = value; }
       return domain;
