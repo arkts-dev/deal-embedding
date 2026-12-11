@@ -1782,7 +1782,7 @@ export async function selectionFallback(): Promise<null> {
 // result case - and every pair below is internally consistent while contradicting it. The expected verdicts are
 // derived from that declared data, never read back from the formula or from the implementation under test.
 function figureOperand(id: string, measure: string, scale: number): formula.Operand {
-  return {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id,measure:measure,scale:scale};
+  return {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id,measure:measure,scale:scale,known:true};
 }
 function groundingFailure(plan: plans.Plan, source: string, issued: formula.Operand[], example: string, result: number): string {
   let need: plans.Need = plan.needs[0];
@@ -1813,8 +1813,11 @@ export function groundingCases(): null {
   let cents: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"quantity\",\"label\":\"Quantity\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":6}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"price\",\"quantity\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price * quantity\",\"example\":{\"inputs\":{\"price\":250,\"quantity\":3},\"result\":750}}}],\"questions\":[]}",[],[],"","");
   let centsOperands: formula.Operand[] = [figureOperand("price","money",2),figureOperand("quantity","count",0)];
   refusesGrounding(cents,"price * quantity",centsOperands,"{\"price\":250,\"quantity\":3}",750,"cents are not major units");
-  // The same relation with its conversion explicit in checked arithmetic is grounded.
+  // The same relation with its conversion explicit in checked arithmetic is grounded, and every other power-of-ten
+  // divisor is refused: the quotient's scale is the divisor's own exponent subtracted from the numerator's.
   admitsGrounding(cents,"price / 100 * quantity",centsOperands,"{\"price\":250,\"quantity\":3}",7.5,"cents converted explicitly");
+  refusesGrounding(cents,"price / 10 * quantity",centsOperands,"{\"price\":250,\"quantity\":3}",75,"cents are not major units");
+  refusesGrounding(cents,"price / 1000 * quantity",centsOperands,"{\"price\":250,\"quantity\":3}",0.75,"cents are not major units");
   // Operand order: a count divided by a money value has no presentable measure, while the money value multiplied
   // by the count is the total the figure's format publishes.
   let order: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"quantity\",\"label\":\"Quantity\",\"kind\":\"count\",\"measure\":\"count\",\"value\":6,\"min\":1,\"max\":12},{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":2,\"min\":0,\"max\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"quantity\",\"price\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"quantity / price\",\"example\":{\"inputs\":{\"quantity\":6,\"price\":2},\"result\":3}}}],\"questions\":[]}",[],[],"","");
@@ -1824,9 +1827,13 @@ export function groundingCases(): null {
   // A supplied constant value is authoritative: the example may not restate it as another value, because the
   // emitted figure reads the supplied one and the example would describe a different calculation.
   let supplied: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"net\",\"label\":\"Net\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100,\"min\":0,\"max\":1000}],\"constants\":[{\"id\":\"vat\",\"label\":\"VAT\",\"measure\":\"percent\",\"value\":20}],\"requirements\":[],\"needs\":[{\"id\":\"gross\",\"type\":\"figure\",\"words\":\"Gross\",\"reads\":[\"net\",\"vat\"],\"spec\":{\"label\":\"Gross\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"net * vat\",\"example\":{\"inputs\":{\"net\":100,\"vat\":10},\"result\":1000}}}],\"questions\":[]}",[],[],"","");
-  let suppliedOperands: formula.Operand[] = [figureOperand("net","money",0),figureOperand("vat","percent",0)];
-  refusesGrounding(supplied,"net * vat",suppliedOperands,"{\"net\":100,\"vat\":10}",1000,"substitutes the supplied value of vat");
+  let suppliedOperands: formula.Operand[] = [figureOperand("net","money",0),figureOperand("vat","percent",2)];
+  refusesGrounding(supplied,"net * vat / 100",suppliedOperands,"{\"net\":100,\"vat\":10}",10,"substitutes the supplied value of vat");
   admitsGrounding(supplied,"net * vat / 100",suppliedOperands,"{\"net\":100,\"vat\":20}",20,"uses the supplied constant");
+  // A percent value is hundredths of the ratio it names, so money times a percent is expressed in hundredths and
+  // never in the money operand's own scale unless the hundredths are divided out.
+  refusesGrounding(supplied,"net * vat",suppliedOperands,"{\"net\":100,\"vat\":20}",2000,"cents are not major units");
+  refusesGrounding(supplied,"net * vat / 10",suppliedOperands,"{\"net\":100,\"vat\":20}",200,"cents are not major units");
   // An editable input holds only its declared domain, so an example value outside it describes a value the
   // emitted control can never produce.
   let domain: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"slices\",\"label\":\"Slices\",\"kind\":\"count\",\"measure\":\"count\",\"value\":4,\"min\":0,\"max\":12}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"counted\",\"type\":\"figure\",\"words\":\"Slices\",\"reads\":[\"slices\"],\"spec\":{\"label\":\"Slices\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"slices\",\"example\":{\"inputs\":{\"slices\":20},\"result\":20}}}],\"questions\":[]}",[],[],"","");
@@ -1848,6 +1855,10 @@ export function groundingCases(): null {
   // publishes, while adding seconds to minutes is an implicit conversion the grammar refuses.
   let converted: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"seconds\",\"label\":\"Seconds\",\"kind\":\"amount\",\"measure\":\"seconds\",\"value\":90,\"min\":0,\"max\":600}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"span\",\"type\":\"figure\",\"words\":\"Span\",\"reads\":[\"seconds\"],\"spec\":{\"label\":\"Span\",\"format\":\"minutes\",\"unit\":\"min\",\"formula\":\"seconds / 60\",\"example\":{\"inputs\":{\"seconds\":120},\"result\":2}}}],\"questions\":[]}",[],[],"","");
   admitsGrounding(converted,"seconds / 60",[figureOperand("seconds","seconds",0)],"{\"seconds\":120}",2,"seconds converted to minutes");
+  // The declared measures differ, so an unconverted seconds value is refused for a figure that publishes minutes:
+  // only the explicit sixty-to-one conversion the grammar records turns one into the other.
+  refusesGrounding(converted,"seconds",[figureOperand("seconds","seconds",0)],"{\"seconds\":90}",90,"publishes minutes but the formula computes seconds");
+  refusesGrounding(converted,"seconds / 10",[figureOperand("seconds","seconds",0)],"{\"seconds\":90}",9,"publishes minutes but the formula computes seconds");
   let mixed: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"seconds\",\"label\":\"Seconds\",\"kind\":\"amount\",\"measure\":\"seconds\",\"value\":30,\"min\":0,\"max\":600},{\"id\":\"minutes\",\"label\":\"Minutes\",\"kind\":\"amount\",\"measure\":\"minutes\",\"value\":1,\"min\":0,\"max\":60}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"span\",\"type\":\"figure\",\"words\":\"Span\",\"reads\":[\"seconds\",\"minutes\"],\"spec\":{\"label\":\"Span\",\"format\":\"minutes\",\"unit\":\"min\",\"formula\":\"seconds + minutes\",\"example\":{\"inputs\":{\"seconds\":30,\"minutes\":1},\"result\":31}}}],\"questions\":[]}",[],[],"","");
   refusesGrounding(mixed,"seconds + minutes",[figureOperand("seconds","seconds",0),figureOperand("minutes","minutes",0)],"{\"seconds\":30,\"minutes\":1}",31,"mixes declared measures");
   // A figure publishes its own dimension: a count of items is never a money value, whatever the example folds to.

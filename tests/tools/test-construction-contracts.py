@@ -94,9 +94,13 @@ assert 'grounding.example(plan,writtenNeed as plans.Need,figure.operands,replace
 assert 'if (figure.refusal !== "") {' in parts_source, \
     'a figure the plan data contradicts is emitted instead of keeping its located refusal'
 formula_source = (ROOT / 'core/formula.deal').read_text()
-assert 'function quotient(left: Dim, right: Dim): Dim' in formula_source and \
+assert 'function quotient(left: Dim, right: Dim, factor: number): Dim' in formula_source and \
     'function unified(left: Dim, right: Dim, operator: string): Dim' in formula_source, \
     'the formula grammar does not carry the declared measures that ground units and operand order'
-assert 'measure: string; scale: number; fault: string;' in formula_source, \
-    'a formula expression does not carry its declared measure, monetary scale and recorded contradiction'
+assert 'function timeConverted(measure: string, factor: number, divided: boolean): string' in formula_source, \
+    'the formula grammar does not record the declared seconds-to-minutes conversion'
+assert 'return dim("money",left.scale-right.scale);' in formula_source, \
+    'a money quotient does not shift by the divisor' + "'" + ' declared exponent'
+assert 'measure: string; scale: number; known: boolean; fault: string;' in formula_source, \
+    'a formula expression does not carry its declared measure, scale, determinedness and recorded contradiction'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)

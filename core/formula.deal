@@ -4,13 +4,14 @@ import * as s from "./construction-schema";
 // An operand is an issued readable value. An entry aggregate names the entries need it belongs to in
 // `aggregate`, so the enumeration and the undeclared-read check attribute it to that need instead of to
 // its emitted field spelling.
-export class Operand { id: string; expression: string; type: string; dependency: string; value?: number; aggregate?: string; measure?: string; scale?: number; }
-// A value carries the measure and money scale its source declares, so unit, monetary-scale and operand-order
-// relations are checked by the grammar itself rather than asserted by a matching example. `measure` is the
-// declared dimensional kind ("money", "count", "seconds", "minutes", "percent", "number", or "" where
-// nothing declares one); `scale` is the decimal exponent a money value is expressed in (2 for minor units,
-// 0 for major units, -1 where nothing declares one), and 0 on every non-money measure.
-export class Expression { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; measure: string; scale: number; fault: string; }
+export class Operand { id: string; expression: string; type: string; dependency: string; value?: number; aggregate?: string; measure?: string; scale?: number; known?: boolean; }
+// A value carries the dimension its source declares, so unit, monetary-scale and operand-order relations are checked
+// by the grammar rather than asserted by a matching example. `measure` is the declared dimensional kind
+// ("money", "count", "seconds", "minutes", "percent", "number", or "" where nothing declares one), `scale` is the
+// decimal exponent its numbers carry (money in minor units is 2, a major currency 0; a percent value is hundredths,
+// 2; any other measure 0), and `known` says whether that exponent is determined at all: an undeclared money
+// unit determines none. An exponent of -2 and an undetermined one are different answers, so no exponent is a marker.
+export class Expression { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; measure: string; scale: number; known: boolean; fault: string; }
 class Parser { tokens: string[]; index: number; operands: Operand[]; dependencies: string[]; }
 // `pow` is the ECMAScript binary64 power of DEAL v1.6's `Math.pow`: the folded value and
 // the emitted call are that one host operator. No hand-written series stands in for it, so an exact
@@ -53,15 +54,16 @@ function power(token: string): number {
   if (s.contains(["<","<=",">",">="],token)) { return 4; }
   if (token === "+" || token === "-") { return 5; } if (token === "*" || token === "/") { return 6; } return 0;
 }
-// The declared dimension one value carries: its measure, the decimal exponent a money value is expressed in, and
-// the located fault a use of it has already contradicted. A contradicted unit, monetary scale or operand order is
-// recorded instead of thrown, because the issued formula and units decisions are asked either way and the figure
-// policy decides what the contradiction means for the request (core/grounding.deal).
-class Dim { measure: string; scale: number; fault: string; }
-function dim(measure: string, scale: number): Dim { return {measure:measure,scale:scale,fault:""}; }
-function contradicted(fault: string): Dim { return {measure:"",scale:-1,fault:fault}; }
-function dimensionOf(value: Expression): Dim { return {measure:value.measure,scale:value.scale,fault:value.fault}; }
-function measured(source: string, type: string, dimension: Dim): Expression { return {source:source,type:type,dependencies:[],measure:dimension.measure,scale:dimension.scale,fault:dimension.fault}; }
+// The declared dimension one value carries: its measure, the decimal exponent its numbers carry, whether that
+// exponent is determined at all, and the located fault a use of it has already contradicted. A contradicted unit,
+// monetary scale or operand order is recorded instead of thrown, because the issued formula and units decisions are
+// asked either way and the figure policy decides what the contradiction means for the request (core/grounding.deal).
+class Dim { measure: string; scale: number; known: boolean; fault: string; }
+function dim(measure: string, scale: number): Dim { return {measure:measure,scale:scale,known:true,fault:""}; }
+function undetermined(measure: string): Dim { return {measure:measure,scale:0,known:false,fault:""}; }
+function contradicted(fault: string): Dim { return {measure:"",scale:0,known:false,fault:fault}; }
+function dimensionOf(value: Expression): Dim { return {measure:value.measure,scale:value.scale,known:value.known,fault:value.fault}; }
+function measured(source: string, type: string, dimension: Dim): Expression { return {source:source,type:type,dependencies:[],measure:dimension.measure,scale:dimension.scale,known:dimension.known,fault:dimension.fault}; }
 // A measure is dimensionless for arithmetic when it declares no dimension: an undeclared measure (""), an
 // explicit plain number and a percent ratio all scale by a number. Every other measure is dimensional.
 function dimensionless(measure: string): boolean { return measure === "" || measure === "number" || measure === "percent"; }
@@ -77,19 +79,33 @@ function unified(left: Dim, right: Dim, operator: string): Dim {
   else if (dimensionless(left.measure)) { measure = right.measure; }
   else if (dimensionless(right.measure)) { measure = left.measure; }
   else { return contradicted("Formula mixes declared measures: "+left.measure+" "+operator+" "+right.measure); }
-  if (left.scale >= 0 && right.scale >= 0 && left.scale !== right.scale) { return contradicted("Formula mixes monetary scales: "+String(left.scale)+" and "+String(right.scale)+" decimal places in "+operator); }
   if (measure !== "money") { return dim(measure,0); }
-  if (left.scale >= 0 && right.scale >= 0) { return dim(measure,left.scale); }
-  return dim(measure,-1);
+  // Two declared money values are compared by scale: minor units are not major units and no addition, subtraction
+  // or comparison may mix them (docs/spec-v0.9.md:233,328). A plain literal inside a money expression is expressed
+  // in that expression's own unit, so it decides no scale of its own.
+  let money: Dim[] = [];
+  if (left.measure === "money") { money[money.length] = left; }
+  if (right.measure === "money") { money[money.length] = right; }
+  if (money.length === 0) { return dim("money",0); }
+  let first: Dim = money[0];
+  if (money.length === 1) { if (!first.known) { return undetermined("money"); } return dim("money",first.scale); }
+  let second: Dim = money[1];
+  if (!first.known || !second.known) { return undetermined("money"); }
+  if (first.scale !== second.scale) { return contradicted("Formula mixes monetary scales: "+String(first.scale)+" and "+String(second.scale)+" decimal places in "+operator); }
+  return dim("money",first.scale);
 }
-// Multiplicative scale: a known product of exponents is the resulting scale and one unknown factor leaves it
-// unknown. A factor of ten shifts the scale, so a cents value multiplied by a plain count stays in minor units
-// while the same value multiplied by a hundred is expressed in cents.
-function multiplyScale(left: number, right: number): number { if (left < 0 || right < 0) { return -1; } return left+right; }
-// Division scale: a division may be a currency conversion or a ratio and nothing in the grammar decides which,
-// so a divisor carrying a power-of-ten scale leaves the resulting monetary scale undetermined instead of
-// asserting one. A divisor of an ordinary magnitude divides the amount without changing what it is expressed in.
-function divideScale(left: number, right: number): number { if (left < 0 || right < 0) { return -1; } if (right > 0) { return -1; } return left-right; }
+// A factor's contribution to the exponent of a product: a money value carries its own scale, a percent value is
+// hundredths of the ratio it names, and every other measure shifts nothing.
+function factorScale(value: Dim): number { if (value.measure === "money") { return value.scale; } if (value.measure === "percent") { return 2; } return 0; }
+// The two time measures the plan schema declares are related by exactly sixty, so an explicit multiplication or
+// division by that factor converts between them and the grammar records the converted measure; any other factor
+// leaves the measure as the arithmetic leaves it (docs/spec-v0.9.md:233 "unit conversion uses checked arithmetic").
+function timeConverted(measure: string, factor: number, divided: boolean): string {
+  if (factor !== 60) { return measure; }
+  if (divided && measure === "seconds") { return "minutes"; }
+  if (!divided && measure === "minutes") { return "seconds"; }
+  return measure;
+}
 // The exponent a literal contributes: a literal that is not an exact power of ten is a plain multiplier and
 // shifts no scale. The exponent is found by scaling the magnitude one decade at a time, which needs no
 // logarithm the language does not provide.
@@ -101,7 +117,7 @@ function literalScale(value: number): number {
   if (Math.abs(probe-1) <= 0.000000001) { return scale; }
   return 0;
 }
-function product(left: Dim, right: Dim): Dim {
+function product(left: Dim, right: Dim, factor: number): Dim {
   if (left.fault !== "") { return left; }
   if (right.fault !== "") { return right; }
   let measure: string = "";
@@ -110,19 +126,27 @@ function product(left: Dim, right: Dim): Dim {
   else if (left.measure === right.measure) { measure = left.measure; }
   else if (dimensionRank(left.measure) > dimensionRank(right.measure)) { measure = left.measure; }
   else { measure = right.measure; }
-  if (measure !== "money") { return dim(measure,0); }
-  return dim(measure,multiplyScale(left.scale,right.scale));
+  if (measure !== "money") { return dim(timeConverted(measure,factor,false),0); }
+  if (!left.known || !right.known) { return undetermined("money"); }
+  return dim("money",factorScale(left)+factorScale(right));
 }
 // The one dimension a quotient is expressed in. A dimensionless denominator divides the amount without changing
 // what it is expressed in, a declared denominator of the same measure yields a plain ratio, and every other
 // division is a unit or an operand-order error: a count divided by a money value has no presentable measure.
-function quotient(left: Dim, right: Dim): Dim {
+function quotient(left: Dim, right: Dim, factor: number): Dim {
   if (left.fault !== "") { return left; }
   if (right.fault !== "") { return right; }
-  if (dimensionless(right.measure)) { if (left.measure !== "money") { return dim(left.measure,0); } return dim(left.measure,divideScale(left.scale,right.scale)); }
-  if (dimensionless(left.measure)) { return contradicted("Formula divides by the declared measure: "+right.measure); }
-  if (left.measure === right.measure) { return dim("number",0); }
-  return contradicted("Formula divides "+left.measure+" by "+right.measure);
+  if (!dimensionless(right.measure)) {
+    if (dimensionless(left.measure)) { return contradicted("Formula divides by the declared measure: "+right.measure); }
+    if (left.measure === right.measure) { return dim("number",0); }
+    return contradicted("Formula divides "+left.measure+" by "+right.measure);
+  }
+  let measure: string = timeConverted(left.measure,factor,true);
+  if (measure !== "money") { return dim(measure,0); }
+  // A money value divided by an explicit factor is expressed in the shifted scale: cents divided by a hundred are
+  // major units and cents divided by ten are still cents, so the divisor's own exponent is subtracted.
+  if (!left.known || !right.known) { return undetermined("money"); }
+  return dim("money",left.scale-right.scale);
 }
 function atom(parser: Parser): Expression {
   let token: string = take(parser);
@@ -130,7 +154,7 @@ function atom(parser: Parser): Expression {
   if (token === "-" || token === "!") {
     let inner: Expression = atom(parser); let type: string = "number"; if (token === "!") { type = "boolean"; }
     if (inner.type !== type) { s.reject("Unary formula type"); }
-    let dimension: Dim = dimensionOf(inner); if (type === "boolean") { dimension = {measure:"",scale:0,fault:dimension.fault}; }
+    let dimension: Dim = dimensionOf(inner); if (type === "boolean") { dimension = {measure:"",scale:0,known:true,fault:dimension.fault}; }
     let result: Expression = measured("("+token+inner.source+")",type,dimension);
     if (type === "number" && Object.hasOwn(inner,"number")) { result.number = -(inner.number as number); }
     if (type === "boolean" && Object.hasOwn(inner,"boolean")) { result.boolean = !(inner.boolean as boolean); }
@@ -179,7 +203,7 @@ function atom(parser: Parser): Expression {
     }
     return result;
   }
-  for (let operand of parser.operands) { if (operand.id === token) { if (operand.dependency !== "" && !s.contains(parser.dependencies,operand.dependency)) { parser.dependencies[parser.dependencies.length] = operand.dependency; } let dimension: Dim = dim("",0); if (Object.hasOwn(operand,"measure")) { let measure: string = operand.measure as string; dimension = dim(measure,0); if (Object.hasOwn(operand,"scale")) { dimension = dim(measure,operand.scale as number); } } let result: Expression = measured(operand.expression,operand.type,dimension); if (Object.hasOwn(operand,"value")) { result.number = operand.value as number; } return result; } }
+  for (let operand of parser.operands) { if (operand.id === token) { if (operand.dependency !== "" && !s.contains(parser.dependencies,operand.dependency)) { parser.dependencies[parser.dependencies.length] = operand.dependency; } let measure: string = ""; let scale: number = 0; let known: boolean = true; if (Object.hasOwn(operand,"measure")) { measure = operand.measure as string; } if (Object.hasOwn(operand,"scale")) { scale = operand.scale as number; } if (Object.hasOwn(operand,"known")) { known = operand.known as boolean; } let result: Expression = measured(operand.expression,operand.type,{measure:measure,scale:scale,known:known,fault:""}); if (Object.hasOwn(operand,"value")) { result.number = operand.value as number; } return result; } }
   return s.reject("Unissued formula operand: "+token);
 }
 function parse(parser: Parser, minimum: number): Expression {
@@ -190,14 +214,17 @@ function parse(parser: Parser, minimum: number): Expression {
     if (operator === "&&" || operator === "||") { if (left.type !== "boolean" || right.type !== "boolean") { s.reject("Boolean formula operands"); } type = "boolean"; }
     else if (operator === "===" || operator === "!==") {
       if (left.type !== right.type) { s.reject("Equality formula operands"); }
-      type = "boolean"; let compared: Dim = unified(dimensionOf(left),dimensionOf(right),operator); dimension = {measure:"",scale:0,fault:compared.fault};
+      type = "boolean"; let compared: Dim = unified(dimensionOf(left),dimensionOf(right),operator); dimension = {measure:"",scale:0,known:true,fault:compared.fault};
     }
     else {
       if (left.type !== "number" || right.type !== "number") { s.reject("Numeric formula operands"); }
-      if (precedence === 4) { type = "boolean"; let compared: Dim = unified(dimensionOf(left),dimensionOf(right),operator); dimension = {measure:"",scale:0,fault:compared.fault}; }
+      // The right operand's folded value is the explicit conversion factor a product or quotient carries: the
+      // grammar names the converted time measure from it, and a money scale shifts by its decimal exponent.
+      let factor: number = -1; if (Object.hasOwn(right,"number")) { factor = right.number as number; }
+      if (precedence === 4) { type = "boolean"; let compared: Dim = unified(dimensionOf(left),dimensionOf(right),operator); dimension = {measure:"",scale:0,known:true,fault:compared.fault}; }
       else if (operator === "+" || operator === "-") { dimension = unified(dimensionOf(left),dimensionOf(right),operator); }
-      else if (operator === "*") { dimension = product(dimensionOf(left),dimensionOf(right)); }
-      else { dimension = quotient(dimensionOf(left),dimensionOf(right)); }
+      else if (operator === "*") { dimension = product(dimensionOf(left),dimensionOf(right),factor); }
+      else { dimension = quotient(dimensionOf(left),dimensionOf(right),factor); }
     }
     let result: Expression = measured("("+left.source+" "+operator+" "+right.source+")",type,dimension);
     if (Object.hasOwn(left,"number") && Object.hasOwn(right,"number")) {
@@ -220,12 +247,12 @@ export function compile(source: string, operands: Operand[]): Expression {
 // operands; an unknown operand or an over-bound text rejects. Round ties follow ECMAScript
 // (toward positive infinity, keeping negative zero for [-0.5, 0)) and abs(-0) is +0.
 // This is the 300-unit written-formula bound, never the 255-alternative enumeration bound.
-export class Lowered { source: string; type: string; dependencies: string[]; measure: string; scale: number; fault: string; number?: number; boolean?: boolean; }
+export class Lowered { source: string; type: string; dependencies: string[]; measure: string; scale: number; known: boolean; fault: string; number?: number; boolean?: boolean; }
 export function lower(written: string, operands: Operand[]): Lowered {
   if (written.trim() === "") { s.reject("Empty written formula"); }
   if (written.length > 300) { s.reject("Written formula over 300 UTF-16 code units"); }
   let expression: Expression = compile(written,operands);
-  let result: Lowered = {source:expression.source,type:expression.type,dependencies:expression.dependencies,measure:expression.measure,scale:expression.scale,fault:expression.fault};
+  let result: Lowered = {source:expression.source,type:expression.type,dependencies:expression.dependencies,measure:expression.measure,scale:expression.scale,known:expression.known,fault:expression.fault};
   if (Object.hasOwn(expression,"number")) { result.number = expression.number as number; }
   if (Object.hasOwn(expression,"boolean")) { result.boolean = expression.boolean as boolean; }
   return result;

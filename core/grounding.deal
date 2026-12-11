@@ -14,23 +14,23 @@ import * as s from "./construction-schema";
 // unit conversion, a cents/major mix or an inverted non-commutative operand is already a grammar rejection.
 // The measures below are the ones this module compares against the figure's own declared presentation.
 
-// The monetary scale one declared unit is expressed in, as the decimal exponent its numbers carry: a number
-// of minor units is two exponents above the same amount in major units (250 cents is 2.50), a named major
-// currency is expressed in its own units (0), and an undeclared unit decides no scale at all (-1).
+// The monetary scale one declared unit is expressed in, as the decimal exponent its numbers carry: a number of
+// minor units is two exponents above the same amount in major units (250 cents is 2.50) and a named major currency
+// is expressed in its own units (0). Whether a unit is declared at all is a separate answer: an undeclared unit
+// determines no exponent, which is not the same as an exponent of zero.
 export function unitScale(unit: string): number {
   let text: string = unit.trim().toLowerCase();
-  if (text === "") { return -1; }
   if (text.includes("cent") || text.includes("minor units")) { return 2; }
   return 0;
 }
+export function declaresUnit(unit: string): boolean { return unit.trim() !== ""; }
 // The exponent the figure's published value must be representable at. A declared fixed `decimals` is
-// authoritative; otherwise money keeps its declared unit's own smallest increment, which is one whole minor
-// unit of a value expressed in minor units and its hundredth for a value in major units.
+// authoritative; otherwise money keeps its declared unit's own smallest increment, which is one whole minor unit of
+// a value expressed in minor units and its hundredth for a value in major units.
 function representable(decimals: number, unit: string): number {
   if (decimals >= 0) { return decimals; }
-  let scale: number = unitScale(unit);
-  if (scale < 0) { return -1; }
-  return 2-scale;
+  if (!declaresUnit(unit)) { return -1; }
+  return 2-unitScale(unit);
 }
 function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
@@ -45,16 +45,6 @@ function inputOf(plan: plans.Plan, id: string): plans.Input | null {
 function constantOf(plan: plans.Plan, id: string): plans.Constant | null {
   for (let constant of plan.constants) { if (constant.id === id) { return constant; } }
   return null;
-}
-// The dimension class a declared measure belongs to. A minute and a second are both time, so a figure that
-// publishes minutes may be computed from seconds through an explicit conversion; money, counts and percentages
-// never convert into one another implicitly.
-function dimensionClass(measure: string): string {
-  if (measure === "money") { return "money"; }
-  if (measure === "seconds" || measure === "minutes") { return "time"; }
-  if (measure === "count") { return "count"; }
-  if (measure === "percent") { return "percent"; }
-  return "";
 }
 // The measure a figure's presentation declares: a money figure publishes money, a count publishes counts, and
 // the remaining formats either carry their own dimensional kind or, for a plain value, a time of day, a
@@ -91,6 +81,7 @@ function probed(operands: formula.Operand[], example: Record<string, unknown>, i
     let entry: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency};
     if (Object.hasOwn(operand,"measure")) { entry.measure = operand.measure as string; }
     if (Object.hasOwn(operand,"scale")) { entry.scale = operand.scale as number; }
+    if (Object.hasOwn(operand,"known")) { entry.known = operand.known as boolean; }
     if (operand.id === id) { entry.value = value; }
     else if (Object.hasOwn(example,operand.id)) { entry.value = s.finite(example[operand.id]); }
     result[result.length] = entry;
@@ -107,12 +98,14 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
   let format: string = s.text(need.spec.format);
   let unit: string = s.text(need.spec.unit);
   let decimals: number = -1; if (Object.hasOwn(need.spec,"decimals")) { decimals = need.spec.decimals as number; }
-  // The presentation's own dimension: an implicit unit conversion is never grounded by a matching example.
-  let required: string = dimensionClass(presentationMeasure(format));
-  if (required !== "" && expression.measure !== "" && dimensionClass(expression.measure) !== required) {
+  // The presentation's own measure: an implicit unit conversion is never grounded by a matching example, so the
+  // computed measure must equal what the figure publishes - an unconverted seconds value is not minutes, and a
+  // percent figure is not a count.
+  let required: string = presentationMeasure(format);
+  if (required !== "" && expression.measure !== "" && expression.measure !== required) {
     s.reject("a "+format+" figure publishes "+required+" but the formula computes "+expression.measure+"; the conversion must be explicit in checked arithmetic");
   }
-  if (format === "money" && unitScale(unit) >= 0 && expression.scale >= 0 && unitScale(unit) !== expression.scale) {
+  if (format === "money" && declaresUnit(unit) && expression.known && unitScale(unit) !== expression.scale) {
     s.reject("the figure displays "+unit+" ("+String(unitScale(unit))+" decimal places) but the formula computes values expressed in "+String(expression.scale)+" decimal places; cents are not major units and the conversion must be explicit");
   }
   for (let operand of operands) {

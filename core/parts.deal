@@ -176,8 +176,8 @@ function handled(kind: string): boolean { return s.contains(["text","toggle","am
 function type(input: plans.Input): string { if (input.kind === "text") { return "string"; } if (input.kind === "toggle") { return "boolean"; } return "number"; }
 export function operands(plan: plans.Plan): formula.Operand[] {
   let result: formula.Operand[] = [];
-  for (let input of plan.inputs) { if (handled(input.kind)) { result[result.length] = {id:input.id,expression:"(state."+input.id+" as "+type(input)+")",type:type(input),dependency:"f_parts_"+input.id,measure:input.measure,scale:scaleOf(input.measure,input.unit)}; } }
-  for (let constant of plan.constants) { result[result.length] = {id:constant.id,expression:s.encode(constant.value),type:"number",dependency:"",measure:constant.measure,scale:scaleOf(constant.measure,constant.unit)}; }
+  for (let input of plan.inputs) { if (handled(input.kind)) { result[result.length] = {id:input.id,expression:"(state."+input.id+" as "+type(input)+")",type:type(input),dependency:"f_parts_"+input.id,measure:input.measure,scale:scaleOf(input.measure,input.unit),known:knownOf(input.measure,input.unit)}; } }
+  for (let constant of plan.constants) { result[result.length] = {id:constant.id,expression:s.encode(constant.value),type:"number",dependency:"",measure:constant.measure,scale:scaleOf(constant.measure,constant.unit),known:knownOf(constant.measure,constant.unit)}; }
   // An aggregate name a plan identifier already carries is a colliding alias: the aggregate and that
   // identifier would name the same emitted resource, so the plan rejects with the offending name instead
   // of issuing two operands with one id or deferring the failure to a duplicate resource at build.
@@ -200,14 +200,21 @@ function entryAggregates(plan: plans.Plan): formula.Operand[] {
     let numeric: Record<string, unknown> | null = numericEntry(need);
     let measure: string = ""; let unit: string = "";
     if (numeric !== null) { measure = s.text(numeric.measure); unit = fieldUnit(numeric); }
-    result[result.length] = {id:"count_"+need.id,expression:"(state.count_"+need.id+" as number)",type:"number",dependency:"f_parts_count_"+need.id,aggregate:need.id,measure:"count",scale:0};
-    result[result.length] = {id:"total_"+need.id,expression:"(state.total_"+need.id+" as number)",type:"number",dependency:"f_parts_total_"+need.id,aggregate:need.id,measure:measure,scale:scaleOf(measure,unit)};
+    result[result.length] = {id:"count_"+need.id,expression:"(state.count_"+need.id+" as number)",type:"number",dependency:"f_parts_count_"+need.id,aggregate:need.id,measure:"count",scale:0,known:true};
+    result[result.length] = {id:"total_"+need.id,expression:"(state.total_"+need.id+" as number)",type:"number",dependency:"f_parts_total_"+need.id,aggregate:need.id,measure:measure,scale:scaleOf(measure,unit),known:knownOf(measure,unit)};
   }
   return result;
 }
 // The monetary scale a declared value is expressed in: a money measure carries its unit's own exponent, and
 // every other measure is a plain exponent of zero.
-function scaleOf(measure: string, unit: string): number { if (measure === "money") { return grounding.unitScale(unit); } return 0; }
+// The exponent a declared value's numbers carry: a money value its declared unit's scale, a percent value its
+// hundredths, and every other measure none. A money value whose unit declares no currency determines no exponent.
+function scaleOf(measure: string, unit: string): number {
+  if (measure === "money") { return grounding.unitScale(unit); }
+  if (measure === "percent") { return 2; }
+  return 0;
+}
+function knownOf(measure: string, unit: string): boolean { if (measure === "money") { return grounding.declaresUnit(unit); } return true; }
 // The issued source an emitted dependency belongs to: an entry aggregate is attributed to the entries
 // need it reads, so the need declares that need identifier in its reads; every other dependency names
 // its own resource.
@@ -353,7 +360,8 @@ export function defineWithProviders(plan: plans.Plan, providerOperands: formula.
           let criteria: string = "Pure checked numeric formula "+s.text(need.spec.formula)+" over issued inputs/constants. Preserves numeric value, explicit readiness and units; no provider work, timer, records or external action.";
           if (booleanValue) { criteria = "Pure checked boolean comparison "+s.text(need.spec.formula)+" over issued inputs/constants. Preserves the boolean value, explicit readiness and the fixed Yes/No spelling; no provider work, timer, records or external action."; }
           definitions.alternatives[definitions.alternatives.length] = {id:"part_"+need.id,need:need.id,origin:"part",kind:"figure",criteria:criteria,eligible:true,reason:""};
-          issued[issued.length] = {id:need.id,expression:"(state."+need.id+" as "+required+")",type:required,dependency:"f_parts_"+need.id,measure:grounding.presentationMeasure(format),scale:scaleOf(grounding.presentationMeasure(format),s.text(need.spec.unit))}; added[added.length] = need.id; progress = true;
+          let published: string = grounding.presentationMeasure(format);
+          issued[issued.length] = {id:need.id,expression:"(state."+need.id+" as "+required+")",type:required,dependency:"f_parts_"+need.id,measure:published,scale:scaleOf(published,s.text(need.spec.unit)),known:knownOf(published,s.text(need.spec.unit))}; added[added.length] = need.id; progress = true;
         }
       } catch (unknownError) {
         let error: Error = unknownError as Error;
@@ -445,7 +453,7 @@ export function applyWritten(plan: plans.Plan, definitions: Definitions, answers
     // values, editable-input domains and result case.
     let writtenNeed: plans.Need | null = null; for (let need of plan.needs) { if (need.id === figure.need) { writtenNeed = need; } }
     if (writtenNeed === null) { s.reject("Written formula names no issued need: "+figure.need); }
-    let replacement: formula.Expression = {source:lowered.source,type:lowered.type,dependencies:lowered.dependencies,measure:lowered.measure,scale:lowered.scale,fault:lowered.fault};
+    let replacement: formula.Expression = {source:lowered.source,type:lowered.type,dependencies:lowered.dependencies,measure:lowered.measure,scale:lowered.scale,known:lowered.known,fault:lowered.fault};
     grounding.example(plan,writtenNeed as plans.Need,figure.operands,replacement,written,figure.example,figure.result);
     result.figures[result.figures.length] = {need:figure.need,expression:replacement,label:figure.label,unit:figure.unit,format:figure.format,shown:figure.shown,valueType:figure.valueType,operands:figure.operands,example:figure.example,result:figure.result,refusal:""};
   }
