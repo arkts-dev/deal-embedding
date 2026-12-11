@@ -18,11 +18,7 @@ import * as s from "./construction-schema";
 // minor units is two exponents above the same amount in major units (250 cents is 2.50) and a named major currency
 // is expressed in its own units (0). Whether a unit is declared at all is a separate answer: an undeclared unit
 // determines no exponent, which is not the same as an exponent of zero.
-export function unitScale(unit: string): number {
-  let text: string = unit.trim().toLowerCase();
-  if (text.includes("cent") || text.includes("minor units")) { return 2; }
-  return 0;
-}
+export function unitScale(unit: string): number { if (minorUnits(unit)) { return 2; } return 0; }
 export function declaresUnit(unit: string): boolean { return unit.trim() !== ""; }
 // One word of a unit declaration removed wherever it appears, so the remaining text is the currency a minor-unit
 // spelling names: "USD cents" declares usd, and "cents" alone declares nothing.
@@ -71,8 +67,17 @@ export function moneyExponent(unit: string): number {
   if (!declaresUnit(unit)) { return -1; }
   return 2-unitScale(unit);
 }
-// The emitted control of a money input spelled in minor units admits whole minor units only; the same rule holds here.
-export function minorUnits(unit: string): boolean { return unit.endsWith("cents") || unit.endsWith("minor units"); }
+// One predicate decides both the scale a declaration expresses and the domain its emitted control admits: a declaration
+// that names a minor unit - "cents", "minor units", or a qualified spelling such as "EUR cent" or "Canadian cents" -
+// holds whole minor units. The figure grounder and the emitted draft and readiness rule all read this one answer.
+export function minorUnits(unit: string): boolean {
+  let text: string = unit.trim().toLowerCase();
+  if (text === "") { return false; }
+  let rest: string = withoutWord(text,"minor units");
+  rest = withoutWord(rest,"cents");
+  rest = withoutWord(rest,"cent");
+  return rest.trim() !== text;
+}
 function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
   let scaled: number = value*Math.pow(10,exponent);
@@ -140,6 +145,7 @@ function probed(operands: formula.Operand[], example: Record<string, unknown>, i
 // with the dimension and monetary scale the grammar derived for it, `source` is that formula's text, and
 // `example`/`result` are the issued example values and the result the example claims.
 export function example(plan: plans.Plan, need: plans.Need, operands: formula.Operand[], expression: formula.Expression, source: string, example: Record<string, unknown>, result: number): void {
+  // `result` is the value the example claims; the case below judges the value the formula really computes.
   // A use of a value that contradicts its declared unit, monetary scale or operand order is the first located
   // contradiction: the grammar reports it and this policy decides it.
   if (expression.fault !== "") { s.reject(expression.fault); }
@@ -214,6 +220,17 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
       }
     }
   }
-  resultCase(format,unit,result,"the example result");
+  // The result case is judged on the value the formula actually computes at the issued example, not on the value the
+  // example claims: a pair that agrees only within the example tolerance still has to publish a value the figure's
+  // declared case admits. A calculation that must round says so in the formula it publishes.
+  let foldedOperands: formula.Operand[] = probed(operands,example,"",0);
+  let folded: formula.Expression = formula.compile(source,foldedOperands);
+  if (folded.fault !== "") { s.reject(folded.fault); }
+  if (folded.type === "boolean") {
+    if (!Object.hasOwn(folded,"boolean")) { s.reject("the example does not decide the comparison the figure publishes"); }
+  } else {
+    if (!Object.hasOwn(folded,"number")) { s.reject("the example does not decide the value the figure publishes"); }
+    resultCase(format,unit,folded.number as number,"the value the formula computes at the example");
+  }
 }
 export function main(): void { return; }

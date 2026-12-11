@@ -128,6 +128,10 @@ assert 'export function moneyExponent(unit: string): number' in grounding_source
     'a declared display count is treated as the money value scale instead of the declared unit'
 assert 'export function minorUnits(unit: string): boolean' in grounding_source and 'which holds whole minor units' in grounding_source, \
     'a minor-unit money input admits a fractional example the emitted control can never hold'
+assert 'export function unitScale(unit: string): number { if (minorUnits(unit)) { return 2; } return 0; }' in grounding_source, \
+    'the money scale and the minor-unit domain are decided by two different predicates'
+assert 'resultCase(format,unit,folded.number as number,"the value the formula computes at the example")' in grounding_source, \
+    'the declared result case is judged on the example claim instead of the value the formula computes'
 assert 'if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439))' in grounding_source and \
     'boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;' in grounding_source, \
     'a time input' + "'" + ' own domain is neither validated nor probed at the ends of the day'
