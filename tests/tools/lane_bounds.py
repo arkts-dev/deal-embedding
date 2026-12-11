@@ -56,14 +56,16 @@ CONSTRUCTIVE_NODE = 480
 # and then one node group per composer group it drives.
 COMPOSER_GROUPS = ['validation', 'basics', 'clocks', 'operations', 'entries', 'presentation']
 COMPOSER_JVM_ASSERTIONS = 3
-# One node group drives the fixture through one long-lived syntax transport and waits for it to settle,
+# One node group drives the fixture through one long-lived syntax tunnel and waits for it to settle,
 # so the group's own settle deadline is a stage inside the stage that starts it. The validation group
 # measured 10.3 s idle and 44 s on the loaded gate host, where it completed 371 of its 411 syntax calls
 # inside the 40 s wall it used to declare for itself and was reported as an unsettled composer. The
-# settle deadline contains more than twice that loaded cost, and the stage bound contains the deadline
-# plus the process start and the group's own assertions, so the harness still names a composer that
-# never settles before an outer kill arrives.
-COMPOSER_SETTLE = 120
+# widest group is the operations one: it measured 54 s idle and reached 156 of its 231 syntax calls when
+# the 120 s deadline stopped it on a gate host running five other lanes, so its loaded cost there is
+# about 180 s. The settle deadline contains more than twice that loaded cost, and the stage bound
+# contains the deadline plus the process start and the group's own assertions, so the harness still names
+# a composer that never settles before an outer kill arrives.
+COMPOSER_SETTLE = 400
 COMPOSER_NODE = COMPOSER_SETTLE + 60
 
 # One emitted-pair compile, and the node assertions a pair lane drives. Three pair lanes share the host,
