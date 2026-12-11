@@ -40,6 +40,10 @@ function currencyCode(text: string): string {
   if (text.includes("hong kong")) { return "hkd"; }
   if (text.includes("jamaican")) { return "jmd"; }
   if (text.includes("taiwan")) { return "twd"; }
+  // A qualifier that names one currency resolves to that currency's code, however the declaration spells it.
+  if (text.includes("british") || text.includes("sterling") || text.includes("united kingdom")) { return "gbp"; }
+  if (text.includes("swiss")) { return "chf"; }
+  if (text.includes("japanese")) { return "jpy"; }
   if (text === "usd" || text === "us dollar" || text === "us dollars" || text === "united states dollar" || text === "united states dollars" || text === "american dollars" || text === "dollar" || text === "dollars" || text === "$") { return "usd"; }
   if (text === "eur" || text === "euro" || text === "euros" || text === "€") { return "eur"; }
   if (text === "gbp" || text === "pound" || text === "pounds" || text === "sterling" || text === "£") { return "gbp"; }
@@ -83,9 +87,9 @@ export function minorUnits(unit: string): boolean {
 export function representableSource(value: string, exponent: number): string {
   if (exponent < 0) { return ""; }
   let scaled: string = "("+value+" * "+String(Math.pow(10,exponent))+")";
-  // The tolerance is two ulps of the scaled magnitude, so the shipped readiness and this policy accept and reject the same
-  // amounts at every size: a fixed 1e-9 relative slack instead exceeds a one-cent step above a few million major units.
-  return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 4.440892098500626e-16 * Math.max(1, Math.abs("+scaled+")))";
+  // The exactness bound and the two-ulp tolerance are the ones the grounder's own comparison applies, so the shipped
+  // readiness and this policy accept and reject the same amounts at every size.
+  return "(Math.abs("+scaled+") <= 9007199254740991 && Math.abs("+scaled+" - Math.round("+scaled+")) <= 4.440892098500626e-16 * Math.max(1, Math.abs("+scaled+")))";
 }
 // The declared result case of one published value, as emitted readiness: a count is a whole nonnegative quantity, a money
 // value is representable at its declared unit's scale, a duration is nonnegative, and a time of day is an integral
@@ -102,9 +106,12 @@ export function resultCaseSource(format: string, unit: string, value: string): s
 // slack whose one-cent step is exceeded above roughly five million major units (docs/spec-v0.9.md:328 "Minor-unit
 // arithmetic is exact"). A value is representable at an exponent when its scaled form is within this of a whole value.
 function scaleTolerance(scaled: number): number { return 4.440892098500626e-16*Math.max(1,Math.abs(scaled)); }
+// Minor-unit arithmetic is exact within the safe integer range, and the shipped readiness states the same bound on the
+// scaled magnitude, so a value beyond it is representable at no exponent.
 export function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
   let scaled: number = value*Math.pow(10,exponent);
+  if (!(Math.abs(scaled) <= 9007199254740991)) { return false; }
   let nearest: number = Math.round(scaled);
   return Math.abs(scaled-nearest) <= scaleTolerance(scaled);
 }
@@ -112,51 +119,16 @@ export function representableAt(value: number, exponent: number): boolean {
 // of the day is the whole day; a count, a date and an amount expressed in whole minor units are whole numbers; an amount
 // at a major currency's scale is whole hundredths. A domain of at most ENUMERATED values is probed value by value, and a
 // wider one is probed at its ends, at the values nearest the start of the domain and at evenly spaced values across it.
-class Domain { probes: number[]; empty: boolean; low: number; high: number; boundedLow: boolean; boundedHigh: boolean; grid: boolean; step: number; }
-function domainOf(probes: number[], low: number, high: number, boundedLow: boolean, boundedHigh: boolean, grid: boolean, step: number): Domain {
-  return {probes:probes,empty:false,low:low,high:high,boundedLow:boundedLow,boundedHigh:boundedHigh,grid:grid,step:step};
+class Domain { probes: number[]; empty: boolean; complete: boolean; low: number; high: number; step: number; }
+function wholeDomain(low: number, high: number, step: number): Domain {
+  let probes: number[] = [];
+  return {probes:probes,empty:false,complete:true,low:low,high:high,step:step};
 }
-function emptyDomain(): Domain { let probes: number[] = []; return {probes:probes,empty:true,low:0,high:0,boundedLow:false,boundedHigh:false,grid:false,step:1}; }
-function digitOf(ch: string): number {
-  let found: number = -1; let value: number = 0;
-  for (let candidate of ["0","1","2","3","4","5","6","7","8","9"]) { if (ch === candidate) { found = value; } value = value+1; }
-  return found;
-}
-// The integer literals a formula names: a piecewise calculation changes behaviour at the values its own source names, so
-// those values and their neighbours anchor the probe in addition to the domain's ends and spacing.
-function anchors(source: string): number[] {
-  let result: number[] = [];
-  let index: number = 0;
-  while (index < source.length) {
-    let digit: number = digitOf(source.substring(index,index+1));
-    if (digit < 0) { index = index+1; continue; }
-    let value: number = 0;
-    while (index < source.length) {
-      let next: number = digitOf(source.substring(index,index+1));
-      if (next < 0) { break; }
-      value = value*10+next; index = index+1;
-    }
-    if (value <= 1000000) { result[result.length] = value; }
-  }
-  return result;
-}
-// The probe points a domain's own shape does not cover: every value the formula names, its neighbours, kept inside the
-// reachable domain and on the domain's grid.
-function anchored(domain: Domain, source: string): number[] {
-  let result: number[] = [];
-  for (let anchor of anchors(source)) {
-    for (let offset of [-2,-1,0,1,2]) {
-      let value: number = anchor+offset;
-      if (domain.grid) { value = Math.round(value/domain.step)*domain.step; }
-      if (domain.boundedLow && value < domain.low) { continue; }
-      if (domain.boundedHigh && value > domain.high) { continue; }
-      result[result.length] = value;
-    }
-  }
-  return result;
-}
-// The number of reachable values a domain is probed at one by one before it is swept instead.
-function enumerated(): number { return 16; }
+function sampledDomain(probes: number[]): Domain { return {probes:probes,empty:false,complete:false,low:0,high:0,step:1}; }
+// The number of reachable values a bounded whole-number domain is judged at one by one. It is above every domain the plan
+// schema declares for a count, a time of day, a date or a minor-unit amount in the shipped fixtures and plans.
+function exhausted(): number { return 4096; }
+function emptyDomain(): Domain { let probes: number[] = []; return {probes:probes,empty:true,complete:false,low:0,high:0,step:1}; }
 // The bounded number of reachable values probed from a one-sided bound, so an undeclared side stays unbounded instead
 // of being defaulted to zero while the sweep still stays finite.
 function swept(): number { return 8; }
@@ -178,67 +150,64 @@ function boundedSweep(from: number, step: number, direction: number): number[] {
   while (index < swept()) { result[result.length] = from+direction*index*step; index = index+1; }
   return result;
 }
+// One editable control's reachable values: the domain its emitted draft admits, clamped by its declared bounds. A bounded
+// whole-number domain - a count, a date, a time of day, or a money amount expressed in whole minor units - is enumerated
+// completely, so every value the control can hold is judged. A continuous amount, or a whole-number domain with only one
+// declared side, is probed at its ends, at the values nearest each end and at evenly spaced values.
 function reachableDomain(input: plans.Input, source: string): Domain {
-  let probes: number[] = [];
   if (input.kind === "choice") {
-    let index: number = 0; for (let option of input.options) { probes[probes.length] = index; index = index+1; }
+    let probes: number[] = []; let index: number = 0; for (let option of input.options) { probes[probes.length] = index; index = index+1; }
     if (index === 0) { return emptyDomain(); }
-    return domainOf(probes,0,index-1,true,true,true,1);
+    return wholeDomain(0,index-1,1);
   }
-  // The control holds values on a fixed decimal grid: whole days, whole minutes, whole numbers, or the declared money
-  // unit's own minor unit. A plain amount or a percentage is continuous.
   let places: number = 0; let grid: boolean = false;
   if (input.measure === "money") { let exponent: number = moneyExponent(input.unit); if (exponent >= 0) { places = exponent; grid = true; } }
   if (input.kind === "count" || input.kind === "time" || input.kind === "date") { places = 0; grid = true; }
   let scale: number = Math.pow(10,places);
   let step: number = 1/scale;
   let hasMin: boolean = Object.hasOwn(input,"min"); let hasMax: boolean = Object.hasOwn(input,"max");
-  if (!grid && !hasMin && !hasMax) { return domainOf(probes,0,0,false,false,false,1); }
+  if (!grid && !hasMin && !hasMax) { return sampledDomain([]); }
   let low: number = 0; let high: number = 0; let boundedLow: boolean = false; let boundedHigh: boolean = false;
   if (input.kind === "time") { low = 0; high = 1439; boundedLow = true; boundedHigh = true; }
   if (hasMin) { low = quantizeLow(input.min as number, scale); boundedLow = true; }
   if (hasMax) { high = quantizeHigh(input.max as number, scale); boundedHigh = true; }
-  // A domain is empty only when both sides are bounded to an interval that holds no reachable value; a bound on one
-  // side alone is an interior point of an unbounded domain, never an empty one.
+  // A domain is empty only when both sides are bounded to an interval that holds no reachable value; a bound on one side
+  // alone is an interior point of an unbounded domain, never an empty one.
   if (boundedLow && boundedHigh && low > high) { return emptyDomain(); }
-  let domain: Domain = domainOf(probes,low,high,boundedLow,boundedHigh,grid,step);
-  if (grid) {
-    if (boundedLow && boundedHigh) {
-      // Every reachable value of a small domain is probed one by one.
-      let lowest: number = Math.round(low*scale); let highest: number = Math.round(high*scale);
-      if (highest-lowest <= enumerated()) {
-        let unit: number = lowest;
-        while (unit <= highest) { probes[probes.length] = unit/scale; unit = unit+1; }
-        return domain;
-      }
-      // A wider grid is probed at its ends, at the values nearest each end and at evenly spaced reachable values across
-      // it, and at every value its own formula names.
-      probes[probes.length] = lowest/scale; probes[probes.length] = highest/scale;
-      let index: number = 1;
-      while (index <= 4 && lowest+index < highest) { probes[probes.length] = (lowest+index)/scale; index = index+1; }
-      index = 1;
-      while (index <= 4 && highest-index > lowest) { probes[probes.length] = (highest-index)/scale; index = index+1; }
-      let slices: number = 8; index = 1;
-      // The whole day of a time of day is covered the same way: its ends, the minutes nearest each end, evenly spaced
-      // minutes and every minute the formula itself names.
-      while (index < slices) { probes[probes.length] = (lowest+Math.round((highest-lowest)*index/slices))/scale; index = index+1; }
-      for (let value of anchored(domain,source)) { probes[probes.length] = value; }
-      return domain;
-    }
-    if (boundedLow) { probes[probes.length] = low; for (let value of boundedSweep(low, step, 1)) { probes[probes.length] = value; } for (let value of anchored(domain,source)) { probes[probes.length] = value; } return domain; }
-    if (boundedHigh) { probes[probes.length] = high; for (let value of boundedSweep(high, step, -1)) { probes[probes.length] = value; } for (let value of anchored(domain,source)) { probes[probes.length] = value; } return domain; }
-    // A grid with no declared bound has no finite probe list; the emitted readiness carries its case.
-    return domain;
-  }
+  // A bounded whole-number grid is judged at every value it can hold: no sampling can bound a piecewise formula whose
+  // breakpoints are computed rather than spelled. A grid far wider than any plan declares is probed at its ends, near
+  // each end and at evenly spaced values, and the emitted readiness carries the same case for the rest.
+  let whole: boolean = input.kind === "count" || input.kind === "time" || input.kind === "date" || places === 0;
+  if (grid && whole && boundedLow && boundedHigh && (high-low)/step <= exhausted()) { return wholeDomain(low,high,step); }
+  let probes: number[] = [];
   if (boundedLow && boundedHigh) {
     probes[probes.length] = low; probes[probes.length] = high;
-    let slices: number = 12; let index: number = 1;
-    while (index < slices) { probes[probes.length] = low+(high-low)*index/slices; index = index+1; }
-    return domain;
+    let slices: number = 16; let index: number = 1;
+    while (index < slices) {
+      let sampled: number = low+(high-low)*index/slices;
+      // A probe point is a value the emitted control can hold: an amount of a declared currency sits on its decimal grid.
+      if (grid) { sampled = Math.round(sampled/step)*step; }
+      probes[probes.length] = sampled;
+      index = index+1;
+    }
+    if (grid) {
+      index = 1;
+      while (index <= 4 && low+index*step < high) { probes[probes.length] = low+index*step; index = index+1; }
+      index = 1;
+      while (index <= 4 && high-index*step > low) { probes[probes.length] = high-index*step; index = index+1; }
+    }
+    return sampledDomain(probes);
   }
-  if (boundedLow) { probes[probes.length] = low; for (let value of boundedSweep(low, 1, 1)) { probes[probes.length] = value; } return domain; }
-  if (boundedHigh) { probes[probes.length] = high; for (let value of boundedSweep(high, 1, -1)) { probes[probes.length] = value; } return domain; }
-  return domain;
+  if (boundedLow) { probes[probes.length] = low; for (let value of boundedSweep(low, step, 1)) { probes[probes.length] = value; } return sampledDomain(probes); }
+  if (boundedHigh) { probes[probes.length] = high; for (let value of boundedSweep(high, step, -1)) { probes[probes.length] = value; } return sampledDomain(probes); }
+  return sampledDomain(probes);
+}
+// The declared result case of one probed value, judged exactly as a published value is.
+function rejectIfOutsideCase(format: string, unit: string, evaluated: formula.Expression, where: string): void {
+  if (evaluated.fault !== "") { s.reject(evaluated.fault); }
+  if (evaluated.type === "boolean") { if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); } return; }
+  if (!Object.hasOwn(evaluated,"number")) { s.reject(where+": the value is not decidable"); }
+  resultCase(format,unit,evaluated.number as number,where);
 }
 function inputOf(plan: plans.Plan, id: string): plans.Input | null {
   for (let input of plan.inputs) { if (input.id === id) { return input; } }
@@ -364,17 +333,18 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
     if (input === null) { continue; }
     let reachable: Domain = reachableDomain(input,source);
     if (reachable.empty) { s.reject("the declared bounds of "+input.id+" admit no value its control can hold"); }
-    for (let boundary of reachable.probes) {
-      let probedOperands: formula.Operand[] = probed(operands,example,input.id,boundary);
-      let evaluated: formula.Expression = formula.compile(source,probedOperands);
-      if (evaluated.fault !== "") { s.reject(evaluated.fault); }
-      let where: string = "the formula at "+input.id+" = "+s.encode(boundary);
-      if (evaluated.type === "boolean") {
-        if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); }
-      } else {
-        if (!Object.hasOwn(evaluated,"number")) { s.reject(where+": the value is not decidable"); }
-        resultCase(format,unit,evaluated.number as number,where);
+    let prepared: formula.Program = formula.program(source,probed(operands,example,"",0));
+    if (reachable.complete) {
+      // Every reachable value of a bounded whole-number domain is judged, folded from one prepared program.
+      let step: number = reachable.low;
+      while (step <= reachable.high) {
+        rejectIfOutsideCase(format,unit,formula.fold(prepared,input.id,step),"the formula at "+input.id+" = "+s.encode(step));
+        step = step+reachable.step;
       }
+      continue;
+    }
+    for (let boundary of reachable.probes) {
+      rejectIfOutsideCase(format,unit,formula.fold(prepared,input.id,boundary),"the formula at "+input.id+" = "+s.encode(boundary));
     }
   }
   // The result case is judged on the value the formula actually computes at the issued example, not on the value the

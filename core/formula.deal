@@ -15,7 +15,11 @@ export class Operand { id: string; expression: string; type: string; dependency:
 // 2; any other measure 0), and `known` says whether that exponent is determined at all: an undeclared money
 // unit determines none. An exponent of -2 and an undetermined one are different answers, so no exponent is a marker.
 export class Expression { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; datum: boolean; measure: string; scale: number; known: boolean; currency: string; fault: string; }
-class Parser { tokens: string[]; index: number; operands: Operand[]; dependencies: string[]; }
+// `compact` parses for a value only: a probe folds the same tokens many times and never reads the source text back, so
+// the per-node spelling is not built for it.
+class Parser { tokens: string[]; index: number; operands: Operand[]; dependencies: string[]; compact: boolean; }
+// The emitted spelling of one node, built only when the caller keeps sources.
+function spelled(parser: Parser, text: string): string { if (parser.compact) { return ""; } return text; }
 // `pow` is the ECMAScript binary64 power of DEAL v1.6's `Math.pow`: the folded value and
 // the emitted call are that one host operator. No hand-written series stands in for it, so an exact
 // comparison such as `pow(x, 0.5) === sqrt(x)` and an infinite operand follow the specified
@@ -68,6 +72,8 @@ function undetermined(measure: string): Dim { return {measure:measure,scale:0,kn
 function contradicted(fault: string): Dim { return {measure:"",scale:0,known:false,currency:"",fault:fault}; }
 function dimensionOf(value: Expression): Dim { return {measure:value.measure,scale:value.scale,known:value.known,currency:value.currency,fault:value.fault}; }
 function measured(source: string, type: string, dimension: Dim): Expression { return {source:source,type:type,dependencies:[],datum:false,measure:dimension.measure,scale:dimension.scale,known:dimension.known,currency:dimension.currency,fault:dimension.fault}; }
+// A node's expression whose spelling is only built when the caller keeps sources.
+function node(parser: Parser, text: string, type: string, dimension: Dim): Expression { return measured(spelled(parser,text),type,dimension); }
 // A measure is dimensionless for arithmetic when it declares no dimension: an undeclared measure (""), an
 // explicit plain number and a percent ratio all scale by a number. Every other measure is dimensional.
 function dimensionless(measure: string): boolean { return measure === "" || measure === "number" || measure === "percent"; }
@@ -254,7 +260,7 @@ function atom(parser: Parser): Expression {
     let inner: Expression = atom(parser); let type: string = "number"; if (token === "!") { type = "boolean"; }
     if (inner.type !== type) { s.reject("Unary formula type"); }
     let dimension: Dim = dimensionOf(inner); if (type === "boolean") { dimension = {measure:"",scale:0,known:true,currency:"",fault:dimension.fault}; }
-    let result: Expression = measured("("+token+inner.source+")",type,dimension);
+    let result: Expression = measured(spelled(parser,"("+token+inner.source+")"),type,dimension);
     if (type === "number" && Object.hasOwn(inner,"number")) { result.number = -(inner.number as number); }
     if (type === "boolean" && Object.hasOwn(inner,"boolean")) { result.boolean = !(inner.boolean as boolean); }
     if (inner.datum) { result.datum = true; }
@@ -267,7 +273,7 @@ function atom(parser: Parser): Expression {
     // throws a host Error that no caller classifies. The literal is checked here and a malformed formula
     // rejects with its located reason instead of aborting the request.
     let number: number = 0; try { number = JSON.parse(token); } catch (unknownError) { s.reject("Invalid formula literal: "+token); } s.finite(number);
-    let literal: Expression = measured(s.encode(number),"number",dim("",literalScale(number))); literal.number = number; return literal;
+    let literal: Expression = measured(spelled(parser,s.encode(number)),"number",dim("",literalScale(number))); literal.number = number; return literal;
   }
   if (peek(parser) === "(") {
     take(parser); let args: Expression[] = [parse(parser,1)]; while (peek(parser) === ",") { take(parser); args[args.length] = parse(parser,1); } expect(parser,")");
@@ -279,7 +285,7 @@ function atom(parser: Parser): Expression {
       let branch: Dim = unified(dimensionOf(args[1]),dimensionOf(args[2]),"choose");
       let chosen: Dim = branch;
       if (guard.fault !== "") { chosen = {measure:branch.measure,scale:branch.scale,known:branch.known,currency:branch.currency,fault:guard.fault}; }
-      let result: Expression = measured("("+args[0].source+" ? "+args[1].source+" : "+args[2].source+")",args[1].type,chosen);
+      let result: Expression = measured(spelled(parser,"("+args[0].source+" ? "+args[1].source+" : "+args[2].source+")"),args[1].type,chosen);
       for (let arg of args) { if (arg.datum) { result.datum = true; } }
       const condition = args[0].boolean;
       if (condition !== undefined) {
@@ -307,7 +313,7 @@ function atom(parser: Parser): Expression {
       }
       dimension = {measure:"",scale:0,known:true,currency:"",fault:recorded};
     }
-    let result: Expression = measured(call+"("+args.map((arg: Expression): string => arg.source).join(",")+")","number",dimension);
+    let result: Expression = measured(spelled(parser,call+"("+args.map((arg: Expression): string => arg.source).join(",")+")"),"number",dimension);
     for (let arg of args) { if (arg.datum) { result.datum = true; } }
     const n = args[0].number;
     if (n !== undefined) {
@@ -348,7 +354,7 @@ function parse(parser: Parser, minimum: number): Expression {
       else if (operator === "*") { dimension = product(dimensionOf(left),dimensionOf(right),factor); }
       else { dimension = quotient(dimensionOf(left),dimensionOf(right),factor); }
     }
-    let result: Expression = measured("("+left.source+" "+operator+" "+right.source+")",type,dimension);
+    let result: Expression = measured(spelled(parser,"("+left.source+" "+operator+" "+right.source+")"),type,dimension);
     if (left.datum || right.datum) { result.datum = true; }
     if (Object.hasOwn(left,"number") && Object.hasOwn(right,"number")) {
       let a: number = left.number as number; let b: number = right.number as number;
@@ -362,7 +368,22 @@ function parse(parser: Parser, minimum: number): Expression {
 }
 export function compile(source: string, operands: Operand[]): Expression {
   if (source.length > 300) { s.reject("Formula length"); }
-  let parser: Parser = {tokens:tokenize(source),index:0,operands:operands,dependencies:[]};
+  let parser: Parser = {tokens:tokenize(source),index:0,operands:operands,dependencies:[],compact:false};
+  let result: Expression = parse(parser,1); if (parser.index !== parser.tokens.length) { s.reject("Trailing formula syntax"); } result.dependencies = parser.dependencies; return result;
+}
+// One formula prepared for a probe: the tokens are the same for every value an operand takes, so a caller folds the
+// program once per value instead of re-tokenizing the source each time. Only the operand named by the probe carries the
+// value; every other operand keeps the data it was issued with.
+export class Program { tokens: string[]; operands: Operand[]; }
+export function program(source: string, operands: Operand[]): Program {
+  if (source.length > 300) { s.reject("Formula length"); }
+  return {tokens:tokenize(source),operands:operands};
+}
+export function fold(prepared: Program, id: string, value: number): Expression {
+  // The prepared operands are this program's own: only the probed operand's data changes between folds, so no operand array
+  // is rebuilt and the tokens are reused.
+  for (let operand of prepared.operands) { if (operand.id === id) { operand.datum = value; } }
+  let parser: Parser = {tokens:prepared.tokens,index:0,operands:prepared.operands,dependencies:[],compact:true};
   let result: Expression = parse(parser,1); if (parser.index !== parser.tokens.length) { s.reject("Trailing formula syntax"); } result.dependencies = parser.dependencies; return result;
 }
 // A written formula is lowered through the same restricted grammar to checked helpers for floor,
