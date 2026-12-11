@@ -32,9 +32,16 @@ function withoutWord(text: string, word: string): string {
   for (let piece of pieces) { result = result+" "+piece; }
   return result;
 }
-// The code a currency name or symbol stands for, so one currency spelled as a name, a symbol and a code compares equal.
+// The code a currency declaration names, so one currency spelled as a qualified name, a bare name, a symbol or a code
+// compares equal. A qualified name keeps its qualifier: "canadian dollars" is cad and never the usd that an unqualified
+// dollar would name. Anything unrecognised stays its own declaration, so two different currencies never compare equal.
 function currencyCode(text: string): string {
-  if (text.includes("eur") || text.includes("€")) { return "eur"; }
+  if (text.includes("cad") || text.includes("canadian dollar")) { return "cad"; }
+  if (text.includes("aud") || text.includes("australian dollar")) { return "aud"; }
+  if (text.includes("nzd") || text.includes("new zealand dollar")) { return "nzd"; }
+  if (text.includes("sgd") || text.includes("singapore dollar")) { return "sgd"; }
+  if (text.includes("hkd") || text.includes("hong kong dollar")) { return "hkd"; }
+  if (text.includes("eur") || text.includes("euro") || text.includes("€")) { return "eur"; }
   if (text.includes("usd") || text.includes("dollar") || text.includes("$")) { return "usd"; }
   if (text.includes("gbp") || text.includes("pound") || text.includes("£")) { return "gbp"; }
   if (text.includes("chf") || text.includes("franc")) { return "chf"; }
@@ -172,6 +179,9 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
     if (Object.hasOwn(example,operand.id)) {
       let value: number = s.finite(example[operand.id]);
       if (input.kind === "count" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the count input "+input.id+", which holds integrals only"); }
+      // Time and date carry their own domain: an integral minute of the shared day, and an integral local day.
+      if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439)) { s.reject("the example uses "+s.encode(value)+" for the time input "+input.id+", which holds an integral minute of day 0-1439"); }
+      if (input.kind === "date" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the date input "+input.id+", which holds an integral day"); }
       if (input.kind === "choice" && (Math.floor(value) !== value || value < 0 || value >= input.options.length)) { s.reject("the example uses "+s.encode(value)+" for the choice input "+input.id+", which holds an issued option index"); }
       if (Object.hasOwn(input,"min")) { if (value < (input.min as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", below its declared minimum "+s.encode(input.min as number)); } }
       if (Object.hasOwn(input,"max")) { if (value > (input.max as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", above its declared maximum "+s.encode(input.max as number)); } }
@@ -182,6 +192,14 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
     if (Object.hasOwn(input,"min")) { boundaries[boundaries.length] = input.min as number; }
     if (Object.hasOwn(input,"max")) { boundaries[boundaries.length] = input.max as number; }
     if (input.kind === "choice") { let index: number = 0; for (let option of input.options) { boundaries[boundaries.length] = index; index = index+1; } }
+    // A time of day owns its whole declared domain, so the formula is probed at both ends of the day (clamped by any
+    // declared bounds): the day a control can always reach is the first and last minute of it.
+    if (input.kind === "time") {
+      let start: number = 0; let end: number = 1439;
+      if (Object.hasOwn(input,"min")) { if ((input.min as number) > start) { start = input.min as number; } }
+      if (Object.hasOwn(input,"max")) { if ((input.max as number) < end) { end = input.max as number; } }
+      boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;
+    }
     for (let boundary of boundaries) {
       let probedOperands: formula.Operand[] = probed(operands,example,input.id,boundary);
       let evaluated: formula.Expression = formula.compile(source,probedOperands);

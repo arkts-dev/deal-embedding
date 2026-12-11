@@ -122,6 +122,11 @@ assert 'if (format === "time_of_day") { return "minutes"; }' in grounding_source
     'a time of day figure declares no dimension, so a monetary or duration expression is published as a clock time'
 assert 'rest = withoutWord(rest,"cent");' in grounding_source and 'function currencyCode(text: string): string' in grounding_source, \
     'a minor-unit declaration or a spelled-out currency name does not decide the currency it names'
+assert 'if (text.includes("cad") || text.includes("canadian dollar")) { return "cad"; }' in grounding_source, \
+    'a qualified currency name is collapsed to the code of a different currency'
+assert 'if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439))' in grounding_source and \
+    'boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;' in grounding_source, \
+    'a time input' + "'" + ' own domain is neither validated nor probed at the ends of the day'
 assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \
     'a percent quotient does not keep its hundredths until they are divided out'
 assert 'Formula mixes declared currencies: ' in formula_source, \
