@@ -184,6 +184,24 @@ SEAMS = [
      'new': 'for (let question of unanswered(first,[])) {',
      'expect': 'the selection-second batch issued',
      'command': ['python3', 'tests/tools/test-construction-contracts.py']},
+    # Settlement's released-kind rule: an obligation no failure touched is offered only a kind a failed
+    # reservation released, so an answer it already gave is never retried with the same candidates.
+    # Admitting every candidate re-offers an answered candidate, which the contract lane's settlement
+    # assertions refuse.
+    {'id': 'settlement-reopen', 'family': 'selection-alignment', 'path': 'core/settlement.deal',
+     'old': 'return s.contains(settlement.freed,kind);',
+     'new': 'return true;',
+     'expect': 'An answered candidate was re-offered to an untouched need',
+     'command': ['python3', 'tests/tools/test-construction-contracts.py']},
+    # The recovery pass forwards the request-quote refusals the ordinary alignment stage settles, so a need
+    # whose quote the frozen request never contains is never offered a kind another obligation's failure
+    # released. Dropping the exclusion reopens the rejected need, which the call-site assertion refuses; the
+    # packaging-path recovery mode observes the same rule end to end.
+    {'id': 'recovery-rejected', 'family': 'selection-alignment', 'path': 'core/construction.deal',
+     'old': 'recoveredCandidates(plan,rejectedIds,bypassed,settledWork)',
+     'new': 'recoveredCandidates(plan,[],bypassed,settledWork)',
+     'expect': 'the recovery pass can offer a request-rejected need a kind a failed reservation released',
+     'command': ['python3', 'tests/tools/test-construction-contracts.py']},
     # The chat projection retains five visible needs. Admitting a sixth consumes a place the omitted
     # behavior keeps and the interaction lane refuses the projection.
     {'id': 'chat-projection', 'family': 'chat-construction', 'path': 'core/chat.deal',

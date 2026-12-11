@@ -12,6 +12,7 @@ import * as bodies from "./catalogue-bodies";
 import * as chat from "./chat";
 import * as bindings from "./bindings";
 import * as mechanisms from "./mechanisms";
+import * as settling from "./settlement";
 import * as composer from "./composer";
 import * as coverage from "./coverage";
 import * as writing from "./custom-writing";
@@ -93,6 +94,12 @@ function provenance(entry: catalogue.Configured, aligned: alignment.Outcome): st
   for (let accepted of aligned.accepted) { if (accepted.need === entry.need && accepted.kind === entry.definition.kind) { return "alignment"; } }
   return "initial";
 }
+// The ownership rule one entry of a pass is judged by: the rule the issuing stage decided, or the one rule
+// the pass itself carries when every entry of it came from the same stage.
+function entryRule(entry: catalogue.Configured, aligned: alignment.Outcome, rule: string): string {
+  if (rule !== "") { return rule; }
+  return provenance(entry,aligned);
+}
 // One authoring ask per accepted catalogue instance with its own counter. Resolution writes the
 // authored bodies onto the instance; a reverted or abandoned author leaves the compiling defaults in
 // place and records the located notice its need carries.
@@ -144,7 +151,7 @@ function reverting(composition: screens.Composition, authored: screens.Instance[
 }
 // The outcome of the Bind stage: the located reasons of bindings that kept their need open, and
 // whether the parts implementation must be placed for the operations that were issued.
-export class Bound { unbound: string[]; placed: boolean; }
+export class Bound { unbound: string[]; placed: boolean; attempted: string[]; }
 // The Bind stage of one candidate, in its required order: the parts owner issues its data sources
 // (inputs, constants, disclosed facts and the frozen request), every plan action need's binding is
 // issued against the frozen contracts, and the parts implementation is placed when a need or an
@@ -198,7 +205,7 @@ export async function issueBindings(composition: screens.Composition, plan: plan
   // dropped operation reaches the caller through `Bound.unbound`, and assembly rejects any event left
   // without its operation.
   for (let slot of composition.screen.slots) { if (Object.hasOwn(slot,"event") && !Object.hasOwn(slot,"action")) { delete slot.event; delete slot.trigger; } }
-  return {unbound:unbound,placed:placed};
+  return {unbound:unbound,placed:placed,attempted:planned.attempted};
 }
 // The located reason a plan action's checked trigger cannot be issued in this candidate, or "" when
 // it can. This is the same predicate assembly applies: the trigger must be raised from a resource
@@ -350,6 +357,81 @@ export function place(composition: screens.Composition, instance: screens.Instan
   if (failure !== "") { for (let need of instance.fragment.covers) { locate(composition,need,failure); } }
   return failure;
 }
+// One filled, judged and placed set of issued catalogue entries. Fill asks once for the set it is given, so
+// the ordinary stage and the recovery pass over a reopened obligation each spend their own issued work and
+// neither reads the other's answer; the located refusals of every entry leave their need visibly missing.
+class Passed { reasons: string[]; }
+async function placeEntries(composition: screens.Composition, plan: plans.Plan, registry: bindings.Registry, context: selecting.Context, answers: selections.Answer[], entries: catalogue.Configured[], aligned: alignment.Outcome, rule: string, computations: composer.Computation[], bodyNotices: BodyNotice[], authoredBodies: screens.Instance[]): Promise<Passed> {
+  let result: Passed = {reasons:[]};
+  await catalogue.fill(context,plan,entries);
+  // The one ownership and disclosure pass, over every issued section after Fill. Each entry is judged by
+  // the rule its issuing stage decided, so an initial selection and an alignment can never be confused
+  // (docs/spec-v0.8.md:283).
+  for (let entry of entries) { disclose(entry,answers,context,entryRule(entry,aligned,rule)); }
+  // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
+  // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
+  // every refusal the stages above recorded, and the same reason joins the candidate diagnostics so a
+  // candidate with nothing placeable still reports why. A filled slot is never demoted: one selected
+  // alternative per need makes that unreachable today, and the guard keeps a future second
+  // implementation from silently losing its coverage.
+  for (let entry of entries) { if (!entry.accepted) { locate(composition,entry.need,entry.reason); result.reasons[result.reasons.length] = entry.need+": "+entry.reason; } }
+  // Every accepted instance reserves its publication sources before any reader is placed: a reader
+  // resolves its publisher's issued source identity, and a kind whose readers are all optional - every
+  // kind with an optional read port is - is deferred here just like a required reader. Reserving only in
+  // the publisher branch made such a kind publish an identity the connection step could never resolve
+  // (docs/spec-v0.8.md:285; catalogue-sections "Catalogue kind contract"). Typed reader resolution
+  // itself stays deterministic and never model-issued.
+  let pending: screens.Instance[] = [];
+  let instances: screens.Instance[] = [];
+  for (let entry of entries) { if (entry.accepted) { let instance: screens.Instance = await catalogue.instantiate(entry,registry); instances[instances.length] = instance; issueSources(registry,instance); } }
+  for (let instance of instances) { let reader: boolean = false; for (let port of instance.fragment.ports) { if (port.direction === "read") { reader = true; } }
+    if (reader) { pending[pending.length] = instance; } else { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); for (let computation of catalogue.computations(instance,[],composition.screen.instances)) { computations[computations.length] = computation; } }
+  }
+  // A reader's bodies are authored only after its ports connect: an instance the composition cannot place
+  // is never emitted, so it carries no body disclosure and spends no authoring ask. Placement runs to a
+  // fixpoint over the accepted composition, so a reader placed in one pass publishes the ports the next
+  // pass resolves and a publisher placed later in the plan still serves an earlier reader. A reader no
+  // publisher serves keeps its located reason and leaves every need it covers visibly missing.
+  let progressed: boolean = true;
+  while (progressed && pending.length > 0) {
+    progressed = false;
+    let remaining: screens.Instance[] = [];
+    for (let instance of pending) {
+      if (connect(composition,instance,registry,plan) !== "") { remaining[remaining.length] = instance; continue; }
+      await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance);
+      for (let computation of catalogue.computations(instance,composition.connections,composition.screen.instances)) { computations[computations.length] = computation; }
+      progressed = true;
+    }
+    pending = remaining;
+  }
+  // A reader the composition cannot place is never emitted, so the publication sources it reserved leave
+  // the registry with it: no issued metadata names a resource no assembled instance declares.
+  for (let instance of pending) { let kept: bindings.Source[] = []; for (let source of registry.sources) { if (source.owner !== instance.id) { kept[kept.length] = source; } } registry.sources = kept; place(composition,instance,registry,plan); }
+  return result;
+}
+// The eligible catalogue candidates one reopened obligation may still take, in the catalogue order the
+// first stage issued them. The recovery pass reads the settlement the checked composition proves, so a
+// kind a placed instance holds, an obligation it implements and a candidate the obligation already
+// answered are never offered again while a kind an unfulfilled reservation suppressed still reaches it
+// (core/settlement.deal). The needs whose request quote the frozen request never contains are passed as
+// settled exactly as the ordinary alignment stage settles them: no later stage implements asserted
+// request wording the user never wrote, so a kind another obligation's failure released is never offered
+// to a rejected need and the recovery pass cannot ship a section for it.
+function recoveredCandidates(plan: plans.Plan, rejected: string[], bypassed: string[], settledWork: settling.Settlement): alignment.Candidate[] {
+  let result: alignment.Candidate[] = [];
+  for (let candidate of alignmentCandidates(plan,rejected,bypassed)) {
+    if (!settling.eligible(settledWork,candidate.need,candidate.kind)) { continue; }
+    result[result.length] = candidate;
+  }
+  return result;
+}
+// A reopened obligation keeps the located reason its own failed implementation recorded. A later answer
+// that leaves it open adds no evidence the failure did not already supply, and the failure is the evidence
+// every later stage reads (spec-v0.9 "Requirements and dependencies": retain revision-local failure
+// evidence across recovery), so a reason is recorded only where no stage recorded one.
+function retain(composition: screens.Composition, need: string, reason: string): void {
+  for (let slot of composition.screen.slots) { if (slot.need === need && slot.status !== "filled" && slot.reason === "") { slot.status = "missing"; slot.reason = reason; } }
+}
 // The kind an accepted alternative declares; it becomes the slot's allowedKinds and never a label.
 function alternativeKind(choice: selecting.Choice): string {
   if (choice.alternative.startsWith("clock_")) { return "clock"; }
@@ -372,9 +454,13 @@ function alternativeKind(choice: selecting.Choice): string {
 // Select batch offered are the plan's own declarations, and the arguments are covered by the sources this
 // composition really issues, so an accepted alternative the composition cannot cover keeps its need open
 // with the located parameter reason instead of rejecting the answer that a Select batch legitimately made.
-export class Planned { bindings: Record<string, unknown>; reasons: string[]; }
+export class Planned { bindings: Record<string, unknown>; reasons: string[]; attempted: string[]; }
 export function planBindings(plan: plans.Plan, registry: bindings.Registry, answers: selections.Answer[], rejected: Unchecked[], implemented: readonly string[], original: string, facts: string): Planned {
   let result: Record<string, unknown> = {}; let reasons: string[] = [];
+  // Every requested operation this stage tried to implement, whether or not a binding was issued. A need
+  // whose operation the frozen contracts cannot bind is a failed implementation of its own obligation, and
+  // the composition decides that from the bindings it really holds (core/settlement.deal).
+  let attempted: string[] = [];
   let needs: mechanisms.Need[] = mechanisms.needs(plan);
   let declared: mechanisms.Source[] = mechanisms.plan(plan,original,facts);
   let emitted: mechanisms.Source[] = mechanisms.issued(registry);
@@ -391,6 +477,7 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
     // (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
     let fabricated: string = needReason(rejected,need.id);
     if (fabricated !== "") { reasons[reasons.length] = need.id+": "+fabricated; continue; }
+    attempted[attempted.length] = need.id;
     let options: decisions.BindingOption[] = decisions.bindingOptions(need,registry.contracts,declared);
     let decided: decisions.BindingOption | null = decisions.bindingChoice(need,options,answers);
     if (decided === null) {
@@ -407,7 +494,7 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
     if (bound.binding === null) { reasons[reasons.length] = need.id+": "+bound.reason; continue; }
     result[need.id] = bound.binding;
   }
-  return {bindings:result,reasons:reasons};
+  return {bindings:result,reasons:reasons,attempted:attempted};
 }
 export async function run(input: writing.Input, context: selecting.Context, plan: plans.Plan, registry: bindings.Registry, lookupSession: lookup.Session, omitted: chat.Omission[]): Promise<Result> {
   // Request-quote evidence for every content and action need, decided once before any stage implements
@@ -502,11 +589,17 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // A need whose request quote is absent carries no exact evidence: the reason is kept here until the
   // coverage ledger exists to carry it. A need with a fabricated quote was already rejected above.
   let uncheckedEvidence: Unchecked[] = quotePass.unchecked;
+  // Every implementation this request selected, in the order the stages selected it. A selection choice
+  // declares the kind its alternative implements and the alignment and lookup stages append the kind they
+  // accepted; the checked composition decides which of them it really implements, so no stage reads a
+  // selection as fulfillment (core/settlement.deal).
+  let attempted: settling.Attempt[] = [];
   // A slot names the kind its implementation has, so the issued slot resource says what may fill it. A
   // choice the once-per-kind rule dropped issues no entry and declares no kind: its slot keeps the
   // reserve default until a lookup or the writer fills it, and a lookup fill declares its own kind.
   for (let choice of second.choices) {
     let kind: string = alternativeKind(choice);
+    attempted[attempted.length] = {need:choice.need,kind:kind};
     let issued: boolean = !choice.alternative.startsWith("cat_");
     for (let entry of entries) { if (entry.need === choice.need && entry.definition.kind === kind) { issued = true; } }
     if (!issued) { continue; }
@@ -516,6 +609,11 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let built: parts.Built = parts.buildWithTextGeneration(plan,definitions,second.choices,registry,scalar.build(plan,scalarCandidates,first,second),{intervalMs:input.clockIntervalMs,toleranceMs:input.clockToleranceMs},textgen.build(plan,textCandidates,first,second,input.clockIntervalMs));
   let bound: Bound = await issueBindings(composition,plan,built,registry,input.original,input.facts,second.answers,quotePass.rejected);
   if (bound.placed) { computations = built.computations; }
+  // A requested operation the Bind stage could not issue is a selected implementation the composition does
+  // not hold, so it is recorded as this request's own attempt and the settlement derives the failure from
+  // the bindings that really exist (core/settlement.deal): a trigger the composition cannot raise and an
+  // operation no frozen function covers both reopen their obligation.
+  for (let id of bound.attempted) { if (!Object.hasOwn(composition.bindings,id)) { attempted[attempted.length] = {need:id,kind:"operation"}; } }
   // The Bind stage's located reasons belong to the result whichever way this candidate goes, so a
   // candidate with nothing placeable still reports why rather than only that nothing was placed.
   let reasons: string = "";
@@ -538,6 +636,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let need of plan.needs) { if (parts.writtenFormula(need.id,second.answers)) { bypassed[bypassed.length] = need.id; } }
   let aligned: alignment.Outcome = await alignment.run(context,plan,alignmentCandidates(plan,alignmentSettled,bypassed),alignmentSettled,usedKinds(entries),published(entries));
   for (let accepted of aligned.accepted) {
+    attempted[attempted.length] = {need:accepted.need,kind:accepted.kind};
     for (let definition of catalogue.definitions()) { if (definition.kind === accepted.kind) { entries[entries.length] = {need:accepted.need,definition:definition,parameters:{},accepted:false,reason:catalogue.notFilled()}; } }
   }
   for (let need of aligned.open) { locate(composition,need,alignment.reason(aligned,need)); }
@@ -598,6 +697,9 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     for (let outcome of outcomes) {
       if (outcome.status === "found") {
         let definition: catalogue.Definition = catalogue.definitionOf(outcome.kind);
+        // A finding is a selected implementation like a selection choice: it fulfils its need only when a
+        // placed instance covers it, so a duplicate kind or a rejected fill is a failed implementation.
+        attempted[attempted.length] = {need:outcome.need,kind:outcome.kind};
         // Two needs of one batch can name the same kind: the first fills its need and the second keeps
         // its own writer with the located reason instead of becoming a duplicate instance.
         if (s.contains(usedKinds(entries),outcome.kind)) {
@@ -637,52 +739,45 @@ export async function run(input: writing.Input, context: selecting.Context, plan
       }
     }
   }
-  await catalogue.fill(context,plan,entries);
-  // The one ownership and disclosure pass, over every issued section after Fill. Each entry is judged by
-  // the rule its issuing stage decided, so an initial selection and an alignment can never be confused
-  // (docs/spec-v0.8.md:283).
-  for (let entry of entries) { disclose(entry,settledAnswers,context,provenance(entry,aligned)); }
-  // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
-  // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
-  // every refusal the stages above recorded, and the same reason joins the candidate diagnostics so a
-  // candidate with nothing placeable still reports why. A filled slot is never demoted: one selected
-  // alternative per need makes that unreachable today, and the guard keeps a future second
-  // implementation from silently losing its coverage.
-  for (let entry of entries) { if (!entry.accepted) { locate(composition,entry.need,entry.reason); reasons = reasons+entry.need+": "+entry.reason+"; "; } }
-  // Every accepted instance reserves its publication sources before any reader is placed: a reader
-  // resolves its publisher's issued source identity, and a kind whose readers are all optional - every
-  // kind with an optional read port is - is deferred here just like a required reader. Reserving only in
-  // the publisher branch made such a kind publish an identity the connection step could never resolve
-  // (docs/spec-v0.8.md:285; catalogue-sections "Catalogue kind contract"). Typed reader resolution
-  // itself stays deterministic and never model-issued.
-  let pending: screens.Instance[] = [];
   let bodyNotices: BodyNotice[] = [];
   let authoredBodies: screens.Instance[] = [];
-  let instances: screens.Instance[] = [];
-  for (let entry of entries) { if (entry.accepted) { let instance: screens.Instance = await catalogue.instantiate(entry,registry); instances[instances.length] = instance; issueSources(registry,instance); } }
-  for (let instance of instances) { let reader: boolean = false; for (let port of instance.fragment.ports) { if (port.direction === "read") { reader = true; } }
-    if (reader) { pending[pending.length] = instance; } else { await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance); for (let computation of catalogue.computations(instance,[],composition.screen.instances)) { computations[computations.length] = computation; } }
+  let filled: Passed = await placeEntries(composition,plan,registry,context,settledAnswers,entries,aligned,"",computations,bodyNotices,authoredBodies);
+  for (let reason of filled.reasons) { reasons = reasons+reason+"; "; }
+  // --- Reopen: derive the settled work from the composition that really exists -----------------------
+  // A selection, an alignment acceptance and a lookup finding are reservations until an instance fills
+  // the obligation they were selected for. The composition derives which obligations are implemented,
+  // which catalogue kinds it holds, which ports it publishes and which obligations an accepted
+  // implementation did not keep, so no stage reads a settled identity, a choice or a placement the
+  // checked composition contradicts and a surviving sibling keeps the owner and the kind it really has
+  // (spec-v0.9 "Mechanism resolution and bindings": only checked implementations fulfill dependencies;
+  // reopen needs after failed implementation or placement).
+  let settledWork: settling.Settlement = settling.derive(attempted,composition.screen.instances);
+  for (let need of settledWork.failed) {
+    // The kind a failed implementation declared is contradictory state on its slot: no instance holds
+    // it, so the slot stops naming it and keeps the located reason instead.
+    for (let slot of composition.screen.slots) { if (slot.need === need) {
+      slot.allowedKinds = [];
+      if (slot.status !== "filled" && slot.reason === "") { slot.status = "missing"; slot.reason = "The accepted implementation did not reach the composition"; }
+    } }
   }
-  // A reader's bodies are authored only after its ports connect: an instance the composition cannot place
-  // is never emitted, so it carries no body disclosure and spends no authoring ask. Placement runs to a
-  // fixpoint over the accepted composition, so a reader placed in one pass publishes the ports the next
-  // pass resolves and a publisher placed later in the plan still serves an earlier reader. A reader no
-  // publisher serves keeps its located reason and leaves every need it covers visibly missing.
-  let progressed: boolean = true;
-  while (progressed && pending.length > 0) {
-    progressed = false;
-    let remaining: screens.Instance[] = [];
-    for (let instance of pending) {
-      if (connect(composition,instance,registry,plan) !== "") { remaining[remaining.length] = instance; continue; }
-      await authorBodies(instance,plan,context.original,context.facts,bodyNotices,authoredBodies); mark(composition.screen,instance);
-      for (let computation of catalogue.computations(instance,composition.connections,composition.screen.instances)) { computations[computations.length] = computation; }
-      progressed = true;
+  let reopened: alignment.Candidate[] = recoveredCandidates(plan,rejectedIds,bypassed,settledWork);
+  if (reopened.length > 0) {
+    // The reopened obligations resolve against the publishers this composition really holds, at the same
+    // rounds and thresholds as the first alignment stage. A kind a placed instance holds, the kind that
+    // failed for the obligation itself and a candidate the obligation already answered are never offered.
+    let recovered: alignment.Outcome = await alignment.run(context,plan,reopened,[],settledWork.kinds,settledWork.publishers);
+    let retried: catalogue.Configured[] = [];
+    for (let accepted of recovered.accepted) { if (!s.contains(settledWork.kinds,accepted.kind)) {
+      for (let definition of catalogue.definitions()) { if (definition.kind === accepted.kind) { retried[retried.length] = {need:accepted.need,definition:definition,parameters:{},accepted:false,reason:catalogue.notFilled()}; } }
+    } }
+    for (let need of recovered.open) { let why: string = alignment.reason(recovered,need); if (why !== "") { retain(composition,need,why); reasons = reasons+need+": "+why+"; "; } }
+    if (retried.length > 0) {
+      let replayed: Passed = await placeEntries(composition,plan,registry,context,settledAnswers,retried,recovered,"alignment",computations,bodyNotices,authoredBodies);
+      for (let reason of replayed.reasons) { reasons = reasons+reason+"; "; }
     }
-    pending = remaining;
+    // The recovery is judged by the composition it produced, never by the alternatives it accepted.
+    settledWork = settling.derive(attempted,composition.screen.instances);
   }
-  // A reader the composition cannot place is never emitted, so the publication sources it reserved leave
-  // the registry with it: no issued metadata names a resource no assembled instance declares.
-  for (let instance of pending) { let kept: bindings.Source[] = []; for (let source of registry.sources) { if (source.owner !== instance.id) { kept[kept.length] = source; } } registry.sources = kept; place(composition,instance,registry,plan); }
   if (composition.screen.instances.length === 0) {
     let diagnostic: string = "No runnable ordinary implementation; "+reasons;
     return {candidateId:"",attempts:0,diagnostics:diagnostic,runnable:false,fallback:{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates}};
@@ -751,7 +846,12 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     let covered: boolean = false;
     for (let need of ledger.needs) { if (need.id === id && need.status === "covered") { covered = true; } }
     if (covered) { continue; }
-    if (!decisions.additionAccepted(id,second.answers)) {
+    // A need an accepted implementation did not reach the composition is a failed implementation of an
+    // existing requirement, not a proposed addition to the requested outcome: the addition question was
+    // issued from the first batch's settled set, so an answer beside an implementation the later batch
+    // selected decides an addition that was never needed and cannot withhold this recovery
+    // (core/settlement.deal; spec-v0.9 "Mechanism resolution and bindings" and "Coverage and recovery").
+    if (!settling.recoverable(settledWork,id,decisions.additionAccepted(id,second.answers))) {
       let refused: string = decisions.additionReason(plan,id,second.answers);
       // The slot and the coverage ledger both carry the located refusal: the ledger already recorded this
       // need's earlier open reason, so the omission is disclosed with the decision that withheld it.

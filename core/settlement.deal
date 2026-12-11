@@ -1,0 +1,73 @@
+import * as screens from "./screen";
+import * as s from "./construction-schema";
+
+// Construction settles its work from the composition it really built, never from the alternatives it
+// selected. A selection choice, an alignment acceptance and a missing-need lookup finding are
+// reservations: only a checked instance placed on the composition fulfils the obligation it was
+// selected for, so owners, placed resources and remaining needs are derived here and no stage has to
+// read a settled identity, a choice or a placement the checked composition contradicts
+// (spec-v0.9 "Mechanism resolution and bindings": only checked implementations fulfill dependencies;
+// reopen needs after failed implementation or placement. "Fragments and deterministic assembly":
+// exclude unplaceable required readers; their needs remain open).
+
+// One implementation this request selected, in the order the stage selected it. `kind` is the kind the
+// issued alternative declared: a catalogue kind the selector accepted, the parts kind a composer part
+// emits, or the kind a missing-need lookup finding returned.
+export class Attempt { need: string; kind: string; }
+
+// What the checked composition holds, and what it does not.
+export class Settlement {
+  needs: string[];      // obligations a placed instance implements, in placement order
+  kinds: string[];      // catalogue kinds a placed instance holds, in placement order
+  publishers: string[]; // name:type of every published port a placed instance declares, in placement order
+  failed: string[];     // obligations an accepted attempt did not implement, in attempt order
+  excluded: string[];   // need|kind of every attempt a placed instance does not implement
+  freed: string[];      // kinds an attempt held that no placed instance holds, in attempt order
+}
+function push(list: string[], value: string): void { if (!s.contains(list,value)) { list[list.length] = value; } }
+// The composition is the only evidence of fulfillment, so every derived fact is read from the instances
+// that were actually placed: a need its fragments cover, the catalogue kind it holds, and the ports it
+// publishes. Everything an accepted attempt named that no placed instance holds is a failed
+// implementation of that obligation, and the kind it claimed becomes available again.
+export function derive(attempts: readonly Attempt[], instances: readonly screens.Instance[]): Settlement {
+  let result: Settlement = {needs:[],kinds:[],publishers:[],failed:[],excluded:[],freed:[]};
+  for (let instance of instances) {
+    for (let need of instance.fragment.covers) { push(result.needs,need); }
+    // Only a catalogue instance holds a catalogue kind: the parts owner's own implementation declares the
+    // kinds of the composer parts it emits, which are not catalogue instances.
+    if (instance.origin === "catalogue") { push(result.kinds,instance.kind); }
+    for (let port of instance.fragment.ports) { if (port.direction === "publish") { push(result.publishers,port.name+":"+port.type); } }
+  }
+  for (let attempt of attempts) {
+    if (s.contains(result.needs,attempt.need)) { continue; }
+    push(result.failed,attempt.need);
+    push(result.excluded,attempt.need+"|"+attempt.kind);
+    if (!s.contains(result.kinds,attempt.kind)) { push(result.freed,attempt.kind); }
+  }
+  return result;
+}
+// Whether one issued catalogue kind is resolution a remaining obligation may still take. A kind a placed
+// instance holds is never offered again (catalogue kinds occur once), an implemented obligation needs no
+// resolution, an obligation whose own implementation failed is offered every kind except the one that
+// failed for it (reopen its obligation and make eligible alternatives available again), and any other
+// unfilled obligation is offered only a kind a failure released. That last rule is what keeps a
+// below-threshold or unavailable answer from being retried with the candidates it already answered while
+// a kind an unfulfilled reservation had suppressed still reaches it.
+export function eligible(settlement: Settlement, need: string, kind: string): boolean {
+  if (s.contains(settlement.kinds,kind)) { return false; }
+  if (s.contains(settlement.needs,need)) { return false; }
+  if (s.contains(settlement.failed,need)) { return !s.contains(settlement.excluded,need+"|"+kind); }
+  return s.contains(settlement.freed,kind);
+}
+// Whether a remaining obligation reaches the writer for recovery. An obligation whose own accepted
+// implementation failed is a failed implementation of an existing requirement: the addition decision was
+// issued from an earlier settled set, so it decides an addition the later stage made unnecessary and
+// cannot withhold this recovery. Any other remaining obligation is uncovered behavior, and only its own
+// accepted addition authorizes the writer to add the resources it needs
+// (spec-v0.9 "Mechanism resolution and bindings": reopen needs after failed implementation or placement;
+// "Coverage and recovery": distinguish workflow coverage from runtime result availability).
+export function recoverable(settlement: Settlement, need: string, additionAccepted: boolean): boolean {
+  if (s.contains(settlement.failed,need)) { return true; }
+  return additionAccepted;
+}
+export function main(): void { return; }

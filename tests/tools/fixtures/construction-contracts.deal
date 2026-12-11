@@ -26,6 +26,7 @@ import * as checking from "./isolated-check";
 import * as classification from "./classification";
 import * as admission from "./admission";
 import * as alignment from "./alignment";
+import * as settlement from "./settlement";
 
 export function repairAdmission(): null {
   // Admission and authority verdicts are never repair evidence; trusted checker feedback is.
@@ -1646,6 +1647,70 @@ export async function alignmentRounds(): Promise<null> {
   insist(repeat.rounds === 3,"Expected three dispatched rounds, saw "+String(repeat.rounds));
   insist(repeat.accepted.length === 1 && repeat.accepted[0].need === "items","The standalone round accepted: "+s.encode(repeat.accepted));
   insist(alignment.reason(repeat,"reader") === "Alignment chose the unavailable option","The reader round reason: "+alignment.reason(repeat,"reader"));
+  return null;
+}
+
+// ---- Settlement: the checked composition decides what is implemented ---------------------------
+// A selection, an alignment acceptance and a lookup finding are reservations; only a placed instance
+// fulfils the obligation it was selected for. The derived settlement is the only input the recovery pass
+// reads, so a failed implementation reopens its obligation, a released kind reaches a need the failed
+// reservation had suppressed, and a sibling that was really implemented keeps its own kind
+// (spec-v0.9 "Mechanism resolution and bindings": only checked implementations fulfill dependencies;
+// reopen needs after failed implementation or placement).
+function settledPort(name: string, type: string, direction: string): screens.Port { return {name:name,type:type,direction:direction,getter:name,optional:false}; }
+function settledInstance(id: string, kind: string, origin: string, covers: string, publishes: string): screens.Instance {
+  let ports: screens.Port[] = [];
+  for (let port of decoded.strings(JSON.parse(publishes))) { let parts: string[] = port.split(":"); ports[ports.length] = settledPort(parts[0],parts[1],"publish"); }
+  return {id:id,kind:kind,origin:origin,parameters:{},fragment:{declarations:"",fields:[],updates:[],effects:[],helpers:"",view:"import * as ui from \"./platform.dealui-pack\"; export view Panel(state: AppState): View {ui.Text(text: \"issued\")}",options:[],content:[],ports:ports,holes:[],covers:decoded.strings(JSON.parse(covers)),owns:[id]},bodies:{}};
+}
+function settledAttempts(raw: string): settlement.Attempt[] {
+  let result: settlement.Attempt[] = [];
+  for (let entry of decoded.records(JSON.parse(raw))) { result[result.length] = {need:s.identifier(entry.need),kind:s.text(entry.kind)}; }
+  return result;
+}
+export function settlementRecovery(): null {
+  // A: fulfillment is derived from the instances the composition really placed. The checklist is
+  // implemented by its instance and publishes the ports its own fragment declares; the spotlight the
+  // selection accepted for another need never reached the composition, so that obligation failed and the
+  // kind it claimed is released, while a composer part's own implementation declares no catalogue kind.
+  let attempts: settlement.Attempt[] = settledAttempts("[{\"need\":\"items\",\"kind\":\"checklist\"},{\"need\":\"note\",\"kind\":\"spotlight\"},{\"need\":\"total\",\"kind\":\"figure\"}]");
+  let placed: screens.Instance[] = [settledInstance("section_items","checklist","catalogue","[\"items\"]","[\"done:number\",\"total:number\"]"),settledInstance("parts","inputs_figures","part","[\"total\"]","[\"value:number\"]")];
+  let derived: settlement.Settlement = settlement.derive(attempts,placed);
+  insist(derived.needs.join(",") === "items,total","Implemented obligations were not derived from the placed instances: "+s.encode(derived.needs));
+  insist(derived.kinds.join(",") === "checklist","Placed catalogue kinds: "+s.encode(derived.kinds));
+  insist(derived.publishers.join(",") === "done:number,total:number,value:number","Placed publications: "+s.encode(derived.publishers));
+  insist(derived.failed.join(",") === "note","A reserved but unimplemented obligation was not derived: "+s.encode(derived.failed));
+  insist(derived.excluded.join(",") === "note|spotlight","The kind that failed for its own obligation: "+s.encode(derived.excluded));
+  insist(derived.freed.join(",") === "spotlight","A kind an unfulfilled reservation held stayed reserved: "+s.encode(derived.freed));
+  // B: an implemented obligation takes no further resolution, the kind a placed instance holds is never
+  // offered again, a failed obligation is not offered the kind that failed for it, and its remaining
+  // eligible alternatives are available again.
+  insist(!settlement.eligible(derived,"items","metrics"),"An implemented obligation kept a candidate");
+  insist(!settlement.eligible(derived,"absent","checklist"),"A kind a placed instance holds was offered again");
+  insist(!settlement.eligible(derived,"note","spotlight"),"The kind that failed for its own obligation was offered again");
+  insist(settlement.eligible(derived,"note","key_facts"),"The failed obligation's other alternatives were suppressed");
+  // C: a kind an unfulfilled reservation released reaches an obligation the reservation had suppressed,
+  // while a candidate that obligation never answered stays out: a below-threshold or unavailable answer
+  // is never retried with the candidates it already answered.
+  insist(settlement.eligible(derived,"absent","spotlight"),"A released kind did not reach the need it was suppressed from");
+  insist(!settlement.eligible(derived,"absent","key_facts"),"An answered candidate was re-offered to an untouched need");
+  // D: an unplaceable publisher and the reader only it enabled both failed, so neither suppresses the
+  // other: each reopens to its own remaining alternatives and the released kinds reach the other unfilled
+  // obligations, which is the resolution the reservation was blocking.
+  let unplacing: settlement.Attempt[] = settledAttempts("[{\"need\":\"publisher\",\"kind\":\"checklist\"},{\"need\":\"reader\",\"kind\":\"list_summary\"},{\"need\":\"sibling\",\"kind\":\"metrics\"}]");
+  let broken: settlement.Settlement = settlement.derive(unplacing,[]);
+  insist(broken.needs.length === 0 && broken.kinds.length === 0,"A reservation was read as an implementation: "+s.encode(broken));
+  insist(broken.publishers.length === 0,"An unplaced reservation was read as a publisher: "+s.encode(broken.publishers));
+  insist(broken.failed.join(",") === "publisher,reader,sibling","Every failed obligation: "+s.encode(broken.failed));
+  insist(!settlement.eligible(broken,"reader","list_summary") && settlement.eligible(broken,"reader","progress_line"),"The reader's own alternatives after an unplaceable publisher");
+  insist(!settlement.eligible(broken,"publisher","checklist") && settlement.eligible(broken,"publisher","note"),"The publisher's own alternatives");
+  insist(settlement.eligible(broken,"other","checklist") && !settlement.eligible(broken,"other","spotlight"),"A released kind reached another obligation");
+  // E: an obligation whose own accepted implementation failed recovers as a failed implementation of an
+  // existing requirement, so the addition decision an earlier settled set produced cannot withhold it;
+  // an obligation no implementation was accepted for is uncovered behavior and keeps its own addition gate.
+  insist(settlement.recoverable(derived,"note",false),"A failed implementation was withheld by an unrelated addition decision");
+  insist(!settlement.recoverable(derived,"absent",false),"An uncovered obligation was written without its addition decision");
+  insist(settlement.recoverable(derived,"absent",true),"An authorized addition could not reach the writer");
   return null;
 }
 

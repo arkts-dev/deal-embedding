@@ -20,7 +20,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'mechanisms', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment']:
+for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'mechanisms', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment', 'settlement']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/construction-contracts.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)
@@ -65,4 +65,22 @@ assert 'decisions.bindingOptions(need,registry.contracts,declared)' in construct
     'a binding decision is not taken over the plan-declared source set'
 assert 'export function bindingOptions(need: mechanisms.Need' in decisions and 'mechanisms.external(need)' in decisions, \
     'the binding decision does not read the one resolution path or distinguish local interactions'
+# Settled construction work is derived from the composition that really exists, never from the identities a
+# selection settled: only a placed instance fulfils an obligation, the reopened obligation resolves against
+# the publishers the composition placed, and a failed implementation of an existing requirement is not
+# withheld by an addition decision that was issued from the first batch's settled set.
+assert 'settling.derive(attempted,composition.screen.instances)' in construction, \
+    'construction does not derive its settled work from the checked composition'
+assert 'alignment.run(context,plan,reopened,[],settledWork.kinds,settledWork.publishers)' in construction, \
+    'a reopened obligation does not resolve against the publishers the composition placed'
+assert 'recoveredCandidates(plan,rejectedIds,bypassed,settledWork)' in construction and \
+    'alignmentCandidates(plan,rejected,bypassed)' in construction, \
+    'the recovery pass can offer a request-rejected need a kind a failed reservation released'
+assert 'settling.recoverable(settledWork,id,decisions.additionAccepted(id,second.answers))' in construction, \
+    'a failed implementation of an existing requirement is gated by an unrelated addition decision'
+assert 'for (let id of bound.attempted) { if (!Object.hasOwn(composition.bindings,id))' in construction and \
+    'return {bindings:result,reasons:reasons,attempted:attempted};' in construction, \
+    'a requested operation the Bind stage could not issue is not recorded as a failed implementation'
+assert 'export function recoverable(settlement: Settlement, need: string, additionAccepted: boolean)' in (ROOT / 'core/settlement.deal').read_text(), \
+    'settlement does not distinguish a failed implementation from a proposed addition'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)
