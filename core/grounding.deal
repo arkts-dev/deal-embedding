@@ -24,6 +24,15 @@ export function unitScale(unit: string): number {
   return 0;
 }
 export function declaresUnit(unit: string): boolean { return unit.trim() !== ""; }
+// The currency a declared money unit names. Minor units are a scale of an amount rather than a currency of their own,
+// so a value expressed in minor units declares none and decides no currency comparison; a named currency is carried
+// normalised so two spellings of the same declaration compare equal.
+export function declaredCurrency(unit: string): string {
+  let text: string = unit.trim().toLowerCase();
+  if (text === "") { return ""; }
+  if (text.includes("cent") || text.includes("minor units")) { return ""; }
+  return text;
+}
 // The exponent the figure's published value must be representable at. A declared fixed `decimals` is
 // authoritative; otherwise money keeps its declared unit's own smallest increment, which is one whole minor unit of
 // a value expressed in minor units and its hundredth for a value in major units.
@@ -107,6 +116,14 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
   }
   if (format === "money" && declaresUnit(unit) && expression.known && unitScale(unit) !== expression.scale) {
     s.reject("the figure displays "+unit+" ("+String(unitScale(unit))+" decimal places) but the formula computes values expressed in "+String(expression.scale)+" decimal places; cents are not major units and the conversion must be explicit");
+  }
+  // Money keeps its currency: a figure that displays one currency never publishes amounts computed in another, and the
+  // conversion has to be explicit rather than assumed from the plan's own declarations.
+  if (format === "money") {
+    let declared: string = declaredCurrency(unit);
+    if (declared !== "" && expression.currency !== "" && declared !== expression.currency) {
+      s.reject("the figure displays "+unit+" but the formula computes values in "+expression.currency+"; a currency conversion must be explicit");
+    }
   }
   for (let operand of operands) {
     // A supplied constant is authoritative: an example may not restate it as another value, because the

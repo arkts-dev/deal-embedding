@@ -70,7 +70,7 @@ export function admitted(candidate: Candidate, first: selecting.Result, second: 
 }
 export function operands(candidates: Candidate[]): formula.Operand[] {
   let result: formula.Operand[] = []; let ids: string[] = [];
-  for (let candidate of candidates) { if (!s.contains(ids,candidate.need)) { ids[ids.length] = candidate.need; let scale: number = 0; if (candidate.measure === "money") { scale = grounding.unitScale(candidate.unit); } if (candidate.measure === "percent") { scale = 2; } let known: boolean = true; if (candidate.measure === "money") { known = grounding.declaresUnit(candidate.unit); } result[result.length] = {id:candidate.need,expression:"(state."+candidate.need+" as number)",type:"number",dependency:"f_parts_"+candidate.need,measure:candidate.measure,scale:scale,known:known}; } }
+  for (let candidate of candidates) { if (!s.contains(ids,candidate.need)) { ids[ids.length] = candidate.need; let scale: number = 0; if (candidate.measure === "money") { scale = grounding.unitScale(candidate.unit); } if (candidate.measure === "percent") { scale = 2; } let known: boolean = true; if (candidate.measure === "money") { known = grounding.declaresUnit(candidate.unit); } let currency: string = ""; if (candidate.measure === "money") { currency = grounding.declaredCurrency(candidate.unit); } result[result.length] = {id:candidate.need,expression:"(state."+candidate.need+" as number)",type:"number",dependency:"f_parts_"+candidate.need,measure:candidate.measure,scale:scale,known:known,currency:currency}; } }
   return result;
 }
 function field(name: string, type: string, initial: string, role: string): screens.Field { return {name:name,type:type,initial:initial,role:role,dependencies:[],owner:"parts"}; }

@@ -99,8 +99,14 @@ assert 'function quotient(left: Dim, right: Dim, factor: number): Dim' in formul
     'the formula grammar does not carry the declared measures that ground units and operand order'
 assert 'function timeConverted(measure: string, factor: number, divided: boolean): string' in formula_source, \
     'the formula grammar does not record the declared seconds-to-minutes conversion'
-assert 'return dim("money",left.scale-right.scale);' in formula_source, \
+assert 'return money(left.scale-right.scale,"");' in formula_source, \
     'a money quotient does not shift by the divisor' + "'" + ' declared exponent'
-assert 'measure: string; scale: number; known: boolean; fault: string;' in formula_source, \
-    'a formula expression does not carry its declared measure, scale, determinedness and recorded contradiction'
+assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \
+    'a percent quotient does not keep its hundredths until they are divided out'
+assert 'Formula mixes declared currencies: ' in formula_source, \
+    'the grammar does not compare the currencies its money operands declare'
+assert 'fault:guard.fault' in formula_source and 'if (reported === "") { reported = right.fault; }' in formula_source, \
+    'a recorded contradiction is not carried through a conditional condition or a boolean conjunction'
+assert 'measure: string; scale: number; known: boolean; currency: string; fault: string;' in formula_source, \
+    'a formula expression does not carry its declared measure, scale, determinedness, currency and recorded contradiction'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)

@@ -1782,7 +1782,16 @@ export async function selectionFallback(): Promise<null> {
 // result case - and every pair below is internally consistent while contradicting it. The expected verdicts are
 // derived from that declared data, never read back from the formula or from the implementation under test.
 function figureOperand(id: string, measure: string, scale: number): formula.Operand {
-  return {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id,measure:measure,scale:scale,known:true};
+  return {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id,measure:measure,scale:scale,known:true,currency:""};
+}
+// A money operand of one declared currency, as the parts owner issues one from a declared unit.
+function pricedOperand(id: string, scale: number, currency: string): formula.Operand {
+  return {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id,measure:"money",scale:scale,known:true,currency:currency};
+}
+// A constant operand, as the parts owner issues one: the declared value is folded into the grammar because the
+// emitted source is that same literal.
+function constantOperand(id: string, measure: string, scale: number, currency: string, value: number): formula.Operand {
+  return {id:id,expression:s.encode(value),type:"number",dependency:"",measure:measure,scale:scale,known:true,currency:currency,value:value};
 }
 function groundingFailure(plan: plans.Plan, source: string, issued: formula.Operand[], example: string, result: number): string {
   let need: plans.Need = plan.needs[0];
@@ -1870,5 +1879,37 @@ export function groundingCases(): null {
   refusesGrounding(rollover,"at + 120",[figureOperand("at","number",0)],"{\"at\":1400}",1520,"never wrapped");
   let sameDay: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[{\"id\":\"at\",\"label\":\"At\",\"measure\":\"number\",\"value\":510}],\"requirements\":[],\"needs\":[{\"id\":\"later\",\"type\":\"figure\",\"words\":\"Later\",\"reads\":[\"at\"],\"spec\":{\"label\":\"Later\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"at + 90\",\"example\":{\"inputs\":{\"at\":510},\"result\":600}}}],\"questions\":[]}",[],[],"","");
   admitsGrounding(sameDay,"at + 90",[figureOperand("at","number",0)],"{\"at\":510}",600,"a minute of the same day");
+  // A comparison that mixes monetary scales records its contradiction on the boolean value, and a conditional or a
+  // conjunction never swallows it: the figure is contradicted even though its result is a plain literal.
+  let choosePlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"budget\",\"label\":\"Budget\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":3,\"min\":0,\"max\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"charge\",\"type\":\"figure\",\"words\":\"Charge\",\"reads\":[\"price\",\"budget\"],\"spec\":{\"label\":\"Charge\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"choose(price < budget, 1, 100)\",\"example\":{\"inputs\":{\"price\":250,\"budget\":3},\"result\":100}}}],\"questions\":[]}",[],[],"","");
+  let chooseOperands: formula.Operand[] = [pricedOperand("price",2,""),pricedOperand("budget",0,"eur")];
+  refusesGrounding(choosePlan,"choose(price < budget, 1, 100)",chooseOperands,"{\"price\":250,\"budget\":3}",100,"mixes monetary scales");
+  let conjunctionPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"budget\",\"label\":\"Budget\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":3,\"min\":0,\"max\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"over\",\"type\":\"figure\",\"words\":\"Within budget\",\"reads\":[\"price\",\"budget\"],\"spec\":{\"label\":\"Within budget\",\"format\":\"yes_no\",\"unit\":\"\",\"formula\":\"(price < budget) && true\",\"example\":{\"inputs\":{\"price\":250,\"budget\":3},\"result\":0}}}],\"questions\":[]}",[],[],"","");
+  refusesGrounding(conjunctionPlan,"(price < budget) && true",chooseOperands,"{\"price\":250,\"budget\":3}",0,"mixes monetary scales");
+  // Money keeps its currency: a figure that displays EUR never publishes an amount the plan declares in USD, and two
+  // currencies are never added or compared.
+  let currencyPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"USD\",\"value\":100,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price\",\"example\":{\"inputs\":{\"price\":100},\"result\":100}}}],\"questions\":[]}",[],[],"","");
+  refusesGrounding(currencyPlan,"price",[pricedOperand("price",0,"usd")],"{\"price\":100}",100,"a currency conversion must be explicit");
+  let mixedCurrencyPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"usd\",\"label\":\"USD\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"USD\",\"value\":100,\"min\":0,\"max\":1000},{\"id\":\"eur\",\"label\":\"EUR\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"usd\",\"eur\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"usd + eur\",\"example\":{\"inputs\":{\"usd\":100,\"eur\":100},\"result\":200}}}],\"questions\":[]}",[],[],"","");
+  refusesGrounding(mixedCurrencyPlan,"usd + eur",[pricedOperand("usd",0,"usd"),pricedOperand("eur",0,"eur")],"{\"usd\":100,\"eur\":100}",200,"mixes declared currencies");
+  // The ratio of two money values is a plain ratio only when both declare the same scale and currency: 250 cents over
+  // 5 EUR is 0.5 after the explicit conversion, not the raw digit ratio.
+  let ratioPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"budget\",\"label\":\"Budget\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":5,\"min\":1,\"max\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"share\",\"type\":\"figure\",\"words\":\"Share\",\"reads\":[\"price\",\"budget\"],\"spec\":{\"label\":\"Share\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"price / budget\",\"example\":{\"inputs\":{\"price\":250,\"budget\":5},\"result\":50}}}],\"questions\":[]}",[],[],"","");
+  let ratioOperands: formula.Operand[] = [pricedOperand("price",2,""),pricedOperand("budget",0,"eur")];
+  refusesGrounding(ratioPlan,"price / budget",ratioOperands,"{\"price\":250,\"budget\":5}",50,"mixes monetary scales");
+  admitsGrounding(ratioPlan,"price / 100 / budget",ratioOperands,"{\"price\":250,\"budget\":5}",0.5,"the converted ratio");
+  // A percent value is hundredths of the ratio it names: a parenthesised division by a hundred is the plain ratio, so
+  // the natural spellings of the same calculation are grounded and only the un-divided product is refused.
+  let percentPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"net\",\"label\":\"Net\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100,\"min\":0,\"max\":1000}],\"constants\":[{\"id\":\"vat\",\"label\":\"VAT\",\"measure\":\"percent\",\"value\":20}],\"requirements\":[],\"needs\":[{\"id\":\"gross\",\"type\":\"figure\",\"words\":\"Gross\",\"reads\":[\"net\",\"vat\"],\"spec\":{\"label\":\"Gross\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"net * (vat / 100)\",\"example\":{\"inputs\":{\"net\":100,\"vat\":20},\"result\":20}}}],\"questions\":[]}",[],[],"","");
+  let percentOperands: formula.Operand[] = [figureOperand("net","money",0),constantOperand("vat","percent",2,"",20)];
+  admitsGrounding(percentPlan,"net * (vat / 100)",percentOperands,"{\"net\":100,\"vat\":20}",20,"the parenthesised ratio");
+  admitsGrounding(percentPlan,"net * (1 - vat / 100)",percentOperands,"{\"net\":100,\"vat\":20}",80,"the net of the ratio");
+  refusesGrounding(percentPlan,"net * vat",percentOperands,"{\"net\":100,\"vat\":20}",2000,"cents are not major units");
+  // An explicit conversion expressed through a declared constant is the same literal the emitted source contains, so
+  // the grammar sees its factor instead of refusing a correct calculation.
+  let foldedTime: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"seconds\",\"label\":\"Seconds\",\"kind\":\"amount\",\"measure\":\"seconds\",\"value\":90,\"min\":0,\"max\":600}],\"constants\":[{\"id\":\"sixty\",\"label\":\"Sixty\",\"measure\":\"number\",\"value\":60}],\"requirements\":[],\"needs\":[{\"id\":\"span\",\"type\":\"figure\",\"words\":\"Span\",\"reads\":[\"seconds\",\"sixty\"],\"spec\":{\"label\":\"Span\",\"format\":\"minutes\",\"unit\":\"min\",\"formula\":\"seconds / sixty\",\"example\":{\"inputs\":{\"seconds\":90,\"sixty\":60},\"result\":1.5}}}],\"questions\":[]}",[],[],"","");
+  admitsGrounding(foldedTime,"seconds / sixty",[figureOperand("seconds","seconds",0),constantOperand("sixty","number",0,"",60)],"{\"seconds\":90,\"sixty\":60}",1.5,"the constant conversion factor");
+  let foldedMoney: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000}],\"constants\":[{\"id\":\"hundred\",\"label\":\"Hundred\",\"measure\":\"number\",\"value\":100}],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\",\"hundred\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price / hundred\",\"example\":{\"inputs\":{\"price\":250,\"hundred\":100},\"result\":2.5}}}],\"questions\":[]}",[],[],"","");
+  admitsGrounding(foldedMoney,"price / hundred",[pricedOperand("price",2,""),constantOperand("hundred","number",formula.literalScale(100),"",100)],"{\"price\":250,\"hundred\":100}",2.5,"the constant money conversion factor");
   return null;
 }
