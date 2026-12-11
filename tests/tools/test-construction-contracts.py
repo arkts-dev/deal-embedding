@@ -107,8 +107,12 @@ assert 'if (left.measure === "percent" && !dimensionless(right.measure))' in for
     'a declared percent unifies additively with a declared dimensional measure'
 assert 'Formula multiplies two declared money values: ' in formula_source, \
     'a product of two money values drops its currency instead of recording the contradiction'
-assert 'if (Object.hasOwn(right,"number") && !right.datum)' in formula_source and 'result.datum = true;' in formula_source, \
+assert 'function conversionFactor(value: Expression): number' in formula_source and 'if (value.datum) { return -1; }' in formula_source, \
     'an example datum is folded into the conversion factor the grammar reads as a declaration'
+assert 'let factor: number = conversionFactor(right);' in formula_source and 'if (operator === "*" && factor < 0) { factor = conversionFactor(left); }' in formula_source, \
+    'a commutative product reads its declared conversion factor from one operand order only'
+assert 'if (recorded === "" && arg.fault !== "") { recorded = arg.fault; }' in formula_source, \
+    'a recorded contradiction in a call argument is dropped instead of becoming the call own contradiction'
 assert 'function factorScale(value: Dim): number { return value.scale; }' in formula_source, \
     'a product does not shift the money scale by the factor' + "'" + ' declared exponent'
 grounding_source = (ROOT / 'core/grounding.deal').read_text()

@@ -138,6 +138,15 @@ function timeConverted(measure: string, factor: number, divided: boolean): Dim {
   }
   return dim(measure,0);
 }
+// The numeric factor an operand declares for an explicit conversion: only a plain dimensionless declaration converts, so
+// a literal or a supplied constant whose measure is "" or "number". Example data never converts, and a quantity or a
+// percent keeps its own measure while its exponent still feeds the product's scale.
+function conversionFactor(value: Expression): number {
+  if (!Object.hasOwn(value,"number")) { return -1; }
+  if (value.datum) { return -1; }
+  if (value.measure !== "" && value.measure !== "number") { return -1; }
+  return value.number as number;
+}
 // The exponent a literal contributes: a literal that is not an exact power of ten is a plain multiplier and
 // shifts no scale. The exponent is found by scaling the magnitude one decade at a time, which needs no
 // logarithm the language does not provide.
@@ -275,8 +284,13 @@ function atom(parser: Parser): Expression {
     let dimension: Dim = dimensionOf(args[0]);
     if (token === "min" || token === "max") { dimension = unified(dimensionOf(args[0]),dimensionOf(args[1]),token); }
     if (token === "sqrt" || token === "pow") {
-      for (let arg of args) { if (dimension.fault === "") { if (!dimensionless(arg.measure)) { dimension = contradicted("Formula takes a root or power of the declared measure: "+arg.measure); } } }
-      if (dimension.fault === "") { dimension = dim("",0); }
+      // A recorded contradiction anywhere in the call is the expression's own; only then is a declared measure tested.
+      let recorded: string = dimension.fault;
+      for (let arg of args) {
+        if (recorded === "" && arg.fault !== "") { recorded = arg.fault; }
+        if (recorded === "" && !dimensionless(arg.measure)) { recorded = "Formula takes a root or power of the declared measure: "+arg.measure; }
+      }
+      dimension = {measure:"",scale:0,known:true,currency:"",fault:recorded};
     }
     let result: Expression = measured(call+"("+args.map((arg: Expression): string => arg.source).join(",")+")","number",dimension);
     for (let arg of args) { if (arg.datum) { result.datum = true; } }
@@ -309,9 +323,11 @@ function parse(parser: Parser, minimum: number): Expression {
     }
     else {
       if (left.type !== "number" || right.type !== "number") { s.reject("Numeric formula operands"); }
-      // The right operand's folded value is the explicit conversion factor a product or quotient carries: the
-      // grammar names the converted time measure from it, and a money scale shifts by its decimal exponent.
-      let factor: number = -1; if (Object.hasOwn(right,"number") && !right.datum) { factor = right.number as number; }
+      // A plain dimensionless declaration is the explicit conversion factor a product or quotient carries: the grammar
+      // names the converted time measure from it, and a money scale shifts by its decimal exponent. A product is
+      // commutative, so either operand supplies it; a quotient keeps it on the divisor.
+      let factor: number = conversionFactor(right);
+      if (operator === "*" && factor < 0) { factor = conversionFactor(left); }
       if (precedence === 4) { type = "boolean"; let compared: Dim = unified(dimensionOf(left),dimensionOf(right),operator); dimension = {measure:"",scale:0,known:true,currency:"",fault:compared.fault}; }
       else if (operator === "+" || operator === "-") { dimension = unified(dimensionOf(left),dimensionOf(right),operator); }
       else if (operator === "*") { dimension = product(dimensionOf(left),dimensionOf(right),factor); }
