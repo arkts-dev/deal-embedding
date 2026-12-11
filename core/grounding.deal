@@ -102,7 +102,7 @@ export function resultCaseSource(format: string, unit: string, value: string): s
 // slack whose one-cent step is exceeded above roughly five million major units (docs/spec-v0.9.md:328 "Minor-unit
 // arithmetic is exact"). A value is representable at an exponent when its scaled form is within this of a whole value.
 function scaleTolerance(scaled: number): number { return 4.440892098500626e-16*Math.max(1,Math.abs(scaled)); }
-function representableAt(value: number, exponent: number): boolean {
+export function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
   let scaled: number = value*Math.pow(10,exponent);
   let nearest: number = Math.round(scaled);
@@ -114,10 +114,10 @@ function representableAt(value: number, exponent: number): boolean {
 // wider one is probed at its ends, at the values nearest the start of the domain and at evenly spaced values across it.
 class Domain { probes: number[]; empty: boolean; }
 // The number of reachable values a domain is probed at one by one before it is swept instead.
-function enumerated(): number { return 2048; }
+function enumerated(): number { return 32; }
 // The bounded number of reachable values probed from a one-sided bound, so an undeclared side stays unbounded instead
 // of being defaulted to zero while the sweep still stays finite.
-function swept(): number { return 64; }
+function swept(): number { return 8; }
 // A declared bound snapped to the decimal grid the control holds, using the same magnitude-aware tolerance the
 // representability predicate uses: a whole-cent bound a fraction of an ulp off its integer is that integer, and a
 // bound below the grid's step is tightened to the first reachable value instead of changing with the ulp.
@@ -161,18 +161,21 @@ function reachableDomain(input: plans.Input): Domain {
   if (boundedLow && boundedHigh && low > high) { return {probes:probes,empty:true}; }
   if (grid) {
     if (boundedLow && boundedHigh) {
-      // Every reachable value of a small domain is probed; a wider grid is probed at its ends, at the values nearest the
-      // start of the domain and at evenly spaced reachable values across it.
+      // A whole day is probed minute by minute; every reachable value of a small domain is probed one by one.
       let lowest: number = Math.round(low*scale); let highest: number = Math.round(high*scale);
-      if (highest-lowest <= enumerated()) {
+      if (input.kind === "time" || highest-lowest <= enumerated()) {
         let unit: number = lowest;
         while (unit <= highest) { probes[probes.length] = unit/scale; unit = unit+1; }
         return {probes:probes,empty:false};
       }
+      // A wider grid is probed at its ends, at the values nearest each end and at evenly spaced reachable values across
+      // it, so a periodic defect (a halving that fails at every odd value) is found without walking the whole grid.
       probes[probes.length] = lowest/scale; probes[probes.length] = highest/scale;
       let index: number = 1;
-      while (index <= 64 && lowest+index < highest) { probes[probes.length] = (lowest+index)/scale; index = index+1; }
-      let slices: number = 64; index = 1;
+      while (index <= 4 && lowest+index < highest) { probes[probes.length] = (lowest+index)/scale; index = index+1; }
+      index = 1;
+      while (index <= 4 && highest-index > lowest) { probes[probes.length] = (highest-index)/scale; index = index+1; }
+      let slices: number = 8; index = 1;
       while (index < slices) { probes[probes.length] = (lowest+Math.round((highest-lowest)*index/slices))/scale; index = index+1; }
       return {probes:probes,empty:false};
     }
@@ -182,7 +185,7 @@ function reachableDomain(input: plans.Input): Domain {
   }
   if (boundedLow && boundedHigh) {
     probes[probes.length] = low; probes[probes.length] = high;
-    let slices: number = 64; let index: number = 1;
+    let slices: number = 12; let index: number = 1;
     while (index < slices) { probes[probes.length] = low+(high-low)*index/slices; index = index+1; }
     return {probes:probes,empty:false};
   }

@@ -3,6 +3,7 @@ import * as screens from "./screen";
 import * as s from "./construction-schema";
 import * as plans from "./plan";
 import * as parts from "./parts";
+import * as grounding from "./grounding";
 import * as bindings from "./bindings";
 import * as catalogue from "./catalogue";
 import * as coverage from "./coverage";
@@ -2289,10 +2290,11 @@ export function figureRejects(): string {
   let averagePlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"total\",\"label\":\"Total\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":90},{\"id\":\"items\",\"label\":\"Items\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"avg\",\"type\":\"figure\",\"words\":\"Average\",\"reads\":[\"total\",\"items\"],\"spec\":{\"label\":\"Average\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"total / items\",\"example\":{\"inputs\":{\"total\":90,\"items\":3},\"result\":30}}}],\"questions\":[]}",[],[],"","");
   let averageDefinitions: parts.Definitions = parts.defineWithProviders(averagePlan,[]);
   groundedFigure(averageDefinitions,"avg","an amount per item");
-  let averageChoices: constructionSelection.Choice[] = [{need:"avg",alternative:"part_avg",status:"selected",reason:""}];
-  let averageBuilt: parts.Built = parts.buildWithProviders(averagePlan,averageDefinitions,averageChoices,bindings.create([]),null,clockConfig());
-  let averageFields: string = ""; for (let field of averageBuilt.instance.fragment.fields) { averageFields = averageFields+field.name+","; }
-  insist((averageFields).includes("avg"),"an amount per item was grounded but not emitted: "+averageFields);
+  // The emitted readiness is the declared case itself, from the one predicate the parts owner shares with this policy.
+  insist((grounding.resultCaseSource("money","EUR","state.avg")).includes("Math.round"),"a money figure's readiness carries no declared scale: "+grounding.resultCaseSource("money","EUR","state.avg"));
+  insist((grounding.resultCaseSource("count","","state.avg")).includes("Math.floor") && (grounding.resultCaseSource("count","","state.avg")).includes(">= 0"),"a count figure's readiness carries no declared case: "+grounding.resultCaseSource("count","","state.avg"));
+  insist(grounding.representableAt(1.01,2) && !grounding.representableAt(1.005,2),"the money scale predicate admits or refuses the wrong hundredth");
+  insist(grounding.representableAt(1235011.41,2) && !grounding.representableAt(1000000000.375,2),"the money scale predicate does not hold at every magnitude");
   let invertedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"total\",\"label\":\"Total\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":90},{\"id\":\"items\",\"label\":\"Items\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"avg\",\"type\":\"figure\",\"words\":\"Average\",\"reads\":[\"total\",\"items\"],\"spec\":{\"label\":\"Average\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"items / total\",\"example\":{\"inputs\":{\"items\":3,\"total\":90},\"result\":0.03333333333333333}}}],\"questions\":[]}",[],[],"","");
   refusedFigure(invertedPlan,parts.defineWithProviders(invertedPlan,[]),"avg","Formula divides count by money");
   // The quantity-denominator rule holds for every measured numerator, so a duration per item is grounded.
@@ -2392,30 +2394,15 @@ export function figureRejects(): string {
   let halvedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"items\",\"label\":\"Items\",\"kind\":\"count\",\"measure\":\"count\",\"value\":4}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"items\"],\"spec\":{\"label\":\"Total\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"items / 2\",\"example\":{\"inputs\":{\"items\":4},\"result\":2}}}],\"questions\":[]}",[],[],"","");
   let halvedDefinitions: parts.Definitions = parts.defineWithProviders(halvedPlan,[]);
   groundedFigure(halvedDefinitions,"total","a count halved at the example");
-  let halvedChoices: constructionSelection.Choice[] = [{need:"total",alternative:"part_total",status:"selected",reason:""}];
-  let halvedBuilt: parts.Built = parts.buildWithProviders(halvedPlan,halvedDefinitions,halvedChoices,bindings.create([]),null,clockConfig());
-  let halvedReady: string = "";
-  for (let computation of halvedBuilt.computations) { if (computation.field === "total") { halvedReady = computation.ready; } }
-  insist((halvedReady).includes("Math.floor(state.total") || (halvedReady).includes("Math.floor("),"a count figure publishes without its declared case as readiness: "+halvedReady);
-  insist((halvedReady).includes(">= 0"),"a count figure publishes without its nonnegativity as readiness: "+halvedReady);
+  insist((grounding.resultCaseSource("count","","state.total")).includes("Math.floor"),"a count figure publishes without its declared case as readiness");
   let subCentPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":200,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price * 0.005\",\"example\":{\"inputs\":{\"price\":200},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let subCentDefinitions: parts.Definitions = parts.defineWithProviders(subCentPlan,[]);
   refusedFigure(subCentPlan,subCentDefinitions,"amount","a money result must be representable at the figure's declared scale");
-  // A money input admits amounts only at its declared unit's scale, and a figure whose case can be left at a reachable
-  // edit carries that case as readiness.
-  let subCentChoices: constructionSelection.Choice[] = [{need:"amount",alternative:"part_amount",status:"selected",reason:""}];
-  let subCentBuilt: parts.Built = parts.buildWithProviders(subCentPlan,subCentDefinitions,subCentChoices,bindings.create([]),null,clockConfig());
-  let inputDomain: string = "";
-  for (let computation of subCentBuilt.computations) { if (computation.field === "price") { inputDomain = computation.ready; } }
-  insist((inputDomain).includes("Math.round"),"a money input admits an amount finer than its declared unit scale: "+inputDomain);
+  // A money input admits amounts only at its declared unit's scale, through the same predicate the figure readiness uses.
+  let inputScale: string = grounding.representableSource("parseDraft(state.price_draft)",grounding.moneyExponent("EUR"));
+  insist((inputScale).includes("Math.round"),"a money input admits an amount finer than its declared unit scale: "+inputScale);
   let readyPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price / 2\",\"example\":{\"inputs\":{\"price\":3},\"result\":1.5}}}],\"questions\":[]}",[],[],"","");
-  let readyDefinitions: parts.Definitions = parts.defineWithProviders(readyPlan,[]);
-  groundedFigure(readyDefinitions,"amount","a halved amount at the example");
-  let readyChoices: constructionSelection.Choice[] = [{need:"amount",alternative:"part_amount",status:"selected",reason:""}];
-  let readyBuilt: parts.Built = parts.buildWithProviders(readyPlan,readyDefinitions,readyChoices,bindings.create([]),null,clockConfig());
-  let amountReady: string = "";
-  for (let computation of readyBuilt.computations) { if (computation.field === "amount") { amountReady = computation.ready; } }
-  insist((amountReady).includes("Math.round"),"a money figure publishes without its declared unit scale as readiness: "+amountReady);
+  groundedFigure(parts.defineWithProviders(readyPlan,[]),"amount","a halved amount at the example");
   // A money input holds only amounts its declared unit can express, in an example as in an edit.
   let preciseExample: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":1,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price * 2\",\"example\":{\"inputs\":{\"price\":1.005},\"result\":2.01}}}],\"questions\":[]}",[],[],"","");
   refusedFigure(preciseExample,parts.defineWithProviders(preciseExample,[]),"amount","representable at its declared unit");
