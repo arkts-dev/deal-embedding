@@ -476,6 +476,23 @@ current=s();
 assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[0]),'a three-metre cable satisfied a 3.05 m request: '+current.f_hire_choice_display);
 assert.strictEqual(current.f_hire_hireFeasible_display,true,'the whole package no longer satisfies 3.05 m');
 assert(new RegExp(labelOf(SHORT[1])+': excluded, a required item does not meet the requirement').test(current.f_hire_hireSummary_display),'the 3.05 m exclusion is not explained: '+current.f_hire_hireSummary_display);
+// ---- the metre-to-millimetre conversion is a checked rounding, not an exactness test: valid in-domain lengths whose
+// binary64 product is not exactly integral (8.05, 16.15, 1.005) stay decidable and are compared in millimetres.
+app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'8.05');
+current=s();
+assert.strictEqual(current.f_hire_hireSummary_ready,true,'8.05 m was reported as an invalid request: '+current.f_hire_hireSummary_reason);
+assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[0]),'8.05 m did not select the package: '+current.f_hire_choice_display);
+assert.strictEqual(current.f_hire_hireFeasible_display,true,'8.05 m was reported unusable');
+app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'16.15');
+current=s();
+assert.strictEqual(current.f_hire_hireSummary_ready,true,'16.15 m was reported as an invalid request: '+current.f_hire_hireSummary_reason);
+assert.strictEqual(current.f_hire_hireFeasible_display,false,'a 10 m cable satisfied a 16.15 m request');
+assert(new RegExp(labelOf(SHORT[0])+': excluded, a required item does not meet the requirement').test(current.f_hire_hireSummary_display),'the 16.15 m exclusion is not explained: '+current.f_hire_hireSummary_display);
+app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'1.005');
+current=s();
+assert.strictEqual(current.f_hire_hireSummary_ready,true,'1.005 m was reported as an invalid request: '+current.f_hire_hireSummary_reason);
+assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[1]),'a 1.005 m request did not select the 3 m cable: '+current.f_hire_choice_display);
+
 // ---- an edit outside the control's declared domain is not a usable request: the outcome is unknown, never a
 // feasibility claim about a length the control cannot hold.
 app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'40');

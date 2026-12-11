@@ -101,8 +101,10 @@ assert 'function timeConverted(measure: string, factor: number, divided: boolean
     'the formula grammar does not record the declared seconds-to-minutes conversion or its unmatched direction'
 assert 'return money(left.scale-right.scale,left.currency);' in formula_source, \
     'a money quotient does not shift by the divisor' + "'" + ' declared exponent and keep its currency'
-assert 'if (left.measure === "money" && right.measure === "count")' in formula_source, \
-    'a count denominator is not treated as a quantity, so an amount per item has no measure'
+assert 'if (right.measure === "count" && !dimensionless(left.measure))' in formula_source, \
+    'a count denominator is not treated as a quantity, so an amount or duration per item has no measure'
+assert 'if (left.measure === "percent" && !dimensionless(right.measure))' in formula_source, \
+    'a declared percent unifies additively with a declared dimensional measure'
 assert 'Formula multiplies two declared money values: ' in formula_source, \
     'a product of two money values drops its currency instead of recording the contradiction'
 assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \

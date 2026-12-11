@@ -68,7 +68,6 @@ function measured(source: string, type: string, dimension: Dim): Expression { re
 // A measure is dimensionless for arithmetic when it declares no dimension: an undeclared measure (""), an
 // explicit plain number and a percent ratio all scale by a number. Every other measure is dimensional.
 function dimensionless(measure: string): boolean { return measure === "" || measure === "number" || measure === "percent"; }
-function dimensionRank(measure: string): number { if (measure === "money") { return 4; } if (measure === "seconds" || measure === "minutes") { return 3; } if (measure === "count") { return 2; } return 1; }
 // The one dimension an additive, comparative or conditional use of two values is expressed in. Two distinct
 // declared measures are a unit error, and two declared money values are compared by scale and currency: minor units
 // are not major units, and money keeps its currency with explicit conversion only, so no addition, subtraction or
@@ -76,11 +75,28 @@ function dimensionRank(measure: string): number { if (measure === "money") { ret
 function unified(left: Dim, right: Dim, operator: string): Dim {
   if (left.fault !== "") { return left; }
   if (right.fault !== "") { return right; }
+  // A declared percent is hundredths of a ratio, not a quantity of another measure: it never combines additively or
+  // comparatively with a declared dimensional value, and only a plain literal is expressed in that value's own unit.
+  if (left.measure === "percent" && !dimensionless(right.measure)) { return contradicted("Formula mixes declared measures: percent "+operator+" "+right.measure); }
+  if (right.measure === "percent" && !dimensionless(left.measure)) { return contradicted("Formula mixes declared measures: "+left.measure+" "+operator+" percent"); }
   let measure: string = "";
   if (left.measure === right.measure) { measure = left.measure; }
+  else if (dimensionless(left.measure) && dimensionless(right.measure)) {
+    // Two dimensionless values: a percent keeps its hundredths beside a plain number, and two plain numbers stay plain.
+    measure = ""; if (left.measure === "percent" || right.measure === "percent") { measure = "percent"; }
+  }
   else if (dimensionless(left.measure)) { measure = right.measure; }
   else if (dimensionless(right.measure)) { measure = left.measure; }
   else { return contradicted("Formula mixes declared measures: "+left.measure+" "+operator+" "+right.measure); }
+  // A percent keeps the hundredths it is expressed in through an addition, a comparison or a conditional branch, so an
+  // un-divided percent is still hundredths when it reaches a money product.
+  if (measure === "percent") {
+    if (!left.known || !right.known) { return undetermined("percent"); }
+    let hundredths: number = 0;
+    if (left.measure === "percent") { hundredths = left.scale; }
+    if (right.measure === "percent") { if (left.measure !== "percent") { hundredths = right.scale; } else if (hundredths !== right.scale) { return contradicted("Formula mixes percent scales: "+String(hundredths)+" and "+String(right.scale)+" decimal places in "+operator); } }
+    return dim("percent",hundredths);
+  }
   if (measure !== "money") { return dim(measure,0); }
   // Only the declared money operands decide a money expression's currency and scale. A plain literal inside a money
   // expression is expressed in that expression's own unit, so it decides neither.
@@ -132,13 +148,29 @@ export function literalScale(value: number): number {
 function product(left: Dim, right: Dim, factor: number): Dim {
   if (left.fault !== "") { return left; }
   if (right.fault !== "") { return right; }
+  // A product's measure is a dimensionless operand's, a quantity's, or the one measure both operands share: two distinct
+  // measured operands have no presentable product, whether they are money or not (a money value times a duration is not
+  // money, and seconds times minutes are neither).
   let measure: string = "";
-  if (dimensionless(left.measure)) { measure = right.measure; }
+  if (dimensionless(left.measure) && dimensionless(right.measure)) {
+    // Two dimensionless values: a percent keeps its hundredths beside a plain number, and two plain numbers stay plain.
+    measure = ""; if (left.measure === "percent" || right.measure === "percent") { measure = "percent"; }
+  }
+  else if (dimensionless(left.measure)) { measure = right.measure; }
   else if (dimensionless(right.measure)) { measure = left.measure; }
   else if (left.measure === right.measure) { measure = left.measure; }
-  else if (dimensionRank(left.measure) > dimensionRank(right.measure)) { measure = left.measure; }
-  else { measure = right.measure; }
-  if (measure !== "money") { return timeConverted(measure,factor,false); }
+  else if (right.measure === "count") { measure = left.measure; }
+  else if (left.measure === "count") { measure = right.measure; }
+  else { return contradicted("Formula multiplies two declared measures: "+left.measure+" * "+right.measure+" has no presentable measure"); }
+  if (measure !== "money") {
+    let converted: Dim = timeConverted(measure,factor,false);
+    if (converted.fault !== "") { return converted; }
+    if (converted.measure === "percent") {
+      if (!left.known || !right.known) { return undetermined("percent"); }
+      return dim("percent",factorScale(left)+factorScale(right));
+    }
+    return converted;
+  }
   // A product of one money value and a quantity is expressed in that money value's currency, and a product of two
   // money values has no presentable currency at all: the contradiction is recorded instead of dropping it.
   if (left.measure === "money" && right.measure === "money") {
@@ -155,9 +187,9 @@ function quotient(left: Dim, right: Dim, factor: number): Dim {
   if (left.fault !== "") { return left; }
   if (right.fault !== "") { return right; }
   if (!dimensionless(right.measure)) {
-    // A count denominator is a quantity, so an amount per item keeps the numerator's money measure, scale and
+    // A count denominator is a quantity, so an amount or a duration per item keeps the numerator's measure, scale and
     // currency. Every other differing order has no presentable measure: a count over an amount is not a rate.
-    if (left.measure === "money" && right.measure === "count") { return {measure:"money",scale:left.scale,known:left.known,currency:left.currency,fault:""}; }
+    if (right.measure === "count" && !dimensionless(left.measure)) { return {measure:left.measure,scale:left.scale,known:left.known,currency:left.currency,fault:""}; }
     if (dimensionless(left.measure)) { return contradicted("Formula divides by the declared measure: "+right.measure); }
     if (left.measure !== right.measure) { return contradicted("Formula divides "+left.measure+" by "+right.measure); }
     // The ratio of two values of one measure is a plain ratio, and two money values must agree on scale and currency
