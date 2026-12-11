@@ -2152,6 +2152,24 @@ export function seedDefaults(): string {
   return s.encode({initial:initial,rows:rows});
 }
 
+// The located refusal one issued figure carries, or the reason no figure was issued for the need at all.
+function figureRefusal(definitions: parts.Definitions, need: string): string {
+  for (let figure of definitions.figures) { if (figure.need === need) { return figure.refusal; } }
+  return "no figure was issued for "+need;
+}
+// A figure the plan's own data contradicts keeps its issued alternative and its issued questions, and the
+// composition refuses to build it: the located reason is reported against the need and no resource is emitted.
+function refusedFigure(plan: plans.Plan, definitions: parts.Definitions, need: string, located: string): void {
+  let refusal: string = figureRefusal(definitions,need);
+  insist((refusal).includes(located),"the issued figure kept no located refusal: "+refusal);
+  let offered: boolean = false; for (let alternative of definitions.alternatives) { if (alternative.id === "part_"+need) { offered = true; } }
+  insist(offered,"the contradicted figure was not offered its implementation choice, so no units decision could be asked about it");
+  let choices: constructionSelection.Choice[] = [{need:need,alternative:"part_"+need,status:"selected",reason:""}];
+  let built: parts.Built = parts.buildWithProviders(plan,definitions,choices,bindings.create([]),null,clockConfig());
+  let reported: string = ""; for (let reason of built.unavailable) { reported = reported+reason+"|"; }
+  insist((reported).includes(need+": "+refusal),"the build lost the located refusal: "+reported);
+  for (let field of built.instance.fragment.fields) { insist(field.name !== need,"a contradicted figure was emitted: "+need); }
+}
 // A figure value type follows its format in both directions, and a formula that fails its issued
 // example keeps its need open with the located reason instead of disappearing from the alternative set.
 export function figureRejects(): string {
@@ -2192,32 +2210,28 @@ export function figureRejects(): string {
   // reason that declaration supplies.
   let scalePlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"quantity\",\"label\":\"Quantity\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":6}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"price\",\"quantity\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price * quantity\",\"example\":{\"inputs\":{\"price\":250,\"quantity\":3},\"result\":750}}}],\"questions\":[]}",[],[],"","");
   let scaleDefinitions: parts.Definitions = parts.defineWithProviders(scalePlan,[]);
-  insist(scaleDefinitions.figures.length === 0,"a self-consistent cents/major formula was issued: "+s.encode(scaleDefinitions.figures));
-  insist(scaleDefinitions.unavailable.length === 1 && scaleDefinitions.unavailable[0].need === "total" && (scaleDefinitions.unavailable[0].reason).includes("cents are not major units"),"a cents/major formula kept no located scale reason: "+s.encode(scaleDefinitions.unavailable));
+  refusedFigure(scalePlan,scaleDefinitions,"total","cents are not major units");
   let convertedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"quantity\",\"label\":\"Quantity\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":6}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"price\",\"quantity\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price / 100 * quantity\",\"example\":{\"inputs\":{\"price\":250,\"quantity\":3},\"result\":7.5}}}],\"questions\":[]}",[],[],"","");
   let convertedDefinitions: parts.Definitions = parts.defineWithProviders(convertedPlan,[]);
-  insist(convertedDefinitions.figures.length === 1,"an explicit cents conversion was refused: "+s.encode(convertedDefinitions.unavailable));
+  insist(convertedDefinitions.figures.length === 1 && convertedDefinitions.figures[0].refusal === "","an explicit cents conversion was refused: "+figureRefusal(convertedDefinitions,"total"));
   // The editable input's own declared domain: the pair holds at the example's point and leaves the declared
   // count result case at the input's boundary.
   let boundaryPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"guests\",\"label\":\"Guests\",\"kind\":\"count\",\"measure\":\"count\",\"value\":4,\"min\":1,\"max\":10}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"spare\",\"type\":\"figure\",\"words\":\"Spare seats\",\"reads\":[\"guests\"],\"spec\":{\"label\":\"Spare\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"guests - 5\",\"example\":{\"inputs\":{\"guests\":6},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let boundaryDefinitions: parts.Definitions = parts.defineWithProviders(boundaryPlan,[]);
-  insist(boundaryDefinitions.figures.length === 0,"a formula that leaves its count result case at a declared boundary was issued");
-  insist(boundaryDefinitions.unavailable.length === 1 && (boundaryDefinitions.unavailable[0].reason).includes("the formula at guests = 1"),"a boundary contradiction kept no located reason: "+s.encode(boundaryDefinitions.unavailable));
+  refusedFigure(boundaryPlan,boundaryDefinitions,"spare","the formula at guests = 1");
   // A supplied constant value is authoritative on this route too.
   let suppliedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"net\",\"label\":\"Net\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100,\"min\":0,\"max\":1000}],\"constants\":[{\"id\":\"vat\",\"label\":\"VAT\",\"measure\":\"percent\",\"value\":20}],\"requirements\":[],\"needs\":[{\"id\":\"gross\",\"type\":\"figure\",\"words\":\"Gross\",\"reads\":[\"net\",\"vat\"],\"spec\":{\"label\":\"Gross\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"net * vat\",\"example\":{\"inputs\":{\"net\":100,\"vat\":10},\"result\":1000}}}],\"questions\":[]}",[],[],"","");
   let suppliedDefinitions: parts.Definitions = parts.defineWithProviders(suppliedPlan,[]);
-  insist(suppliedDefinitions.figures.length === 0,"an example that substitutes a supplied constant was issued");
-  insist(suppliedDefinitions.unavailable.length === 1 && (suppliedDefinitions.unavailable[0].reason).includes("substitutes the supplied value of vat"),"a substituted constant kept no located reason: "+s.encode(suppliedDefinitions.unavailable));
+  refusedFigure(suppliedPlan,suppliedDefinitions,"gross","substitutes the supplied value of vat");
   // A signed remainder is grounded: a negative minimum is a declared domain, and the emitted figure keeps it.
   let signedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"balance\",\"label\":\"Balance\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":10,\"min\":-1000,\"max\":1000},{\"id\":\"charge\",\"label\":\"Charge\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":5,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"remaining\",\"type\":\"figure\",\"words\":\"Remaining\",\"reads\":[\"balance\",\"charge\"],\"spec\":{\"label\":\"Remaining\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"balance - charge\",\"example\":{\"inputs\":{\"balance\":10,\"charge\":12},\"result\":-2}}}],\"questions\":[]}",[],[],"","");
   let signedDefinitions: parts.Definitions = parts.defineWithProviders(signedPlan,[]);
-  insist(signedDefinitions.figures.length === 1,"a grounded signed remainder was refused: "+s.encode(signedDefinitions.unavailable));
+  insist(signedDefinitions.figures.length === 1 && signedDefinitions.figures[0].refusal === "","a grounded signed remainder was refused: "+figureRefusal(signedDefinitions,"remaining"));
   // A time of day is never silently wrapped: a minute outside the shared 0-1439 domain is a contradiction of the
   // declared result case even when the example folds to that same minute.
   let rolloverPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[{\"id\":\"at\",\"label\":\"At\",\"measure\":\"number\",\"value\":1400}],\"requirements\":[],\"needs\":[{\"id\":\"later\",\"type\":\"figure\",\"words\":\"Later\",\"reads\":[\"at\"],\"spec\":{\"label\":\"Later\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"at + 120\",\"example\":{\"inputs\":{\"at\":1400},\"result\":1520}}}],\"questions\":[]}",[],[],"","");
   let rolloverDefinitions: parts.Definitions = parts.defineWithProviders(rolloverPlan,[]);
-  insist(rolloverDefinitions.figures.length === 0,"a wrapped time of day was issued");
-  insist(rolloverDefinitions.unavailable.length === 1 && (rolloverDefinitions.unavailable[0].reason).includes("never wrapped"),"a wrapped time of day kept no located reason: "+s.encode(rolloverDefinitions.unavailable));
+  refusedFigure(rolloverPlan,rolloverDefinitions,"later","never wrapped");
   return s.encode(failingDefinitions.unavailable);
 }
 

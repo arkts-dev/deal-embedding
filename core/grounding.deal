@@ -97,20 +97,23 @@ function probed(operands: formula.Operand[], example: Record<string, unknown>, i
   }
   return result;
 }
-// Ground one figure's example and reject the first determinable contradiction. `measure` and `scale` are the
-// measures the formula grammar derived for the issued formula, `source` is the formula, and `example`/`result`
-// are the issued example values and the result it claims.
-export function example(plan: plans.Plan, need: plans.Need, operands: formula.Operand[], measure: string, scale: number, source: string, example: Record<string, unknown>, result: number): void {
+// Ground one figure's example and reject the first determinable contradiction. `expression` is the issued formula
+// with the dimension and monetary scale the grammar derived for it, `source` is that formula's text, and
+// `example`/`result` are the issued example values and the result the example claims.
+export function example(plan: plans.Plan, need: plans.Need, operands: formula.Operand[], expression: formula.Expression, source: string, example: Record<string, unknown>, result: number): void {
+  // A use of a value that contradicts its declared unit, monetary scale or operand order is the first located
+  // contradiction: the grammar reports it and this policy decides it.
+  if (expression.fault !== "") { s.reject(expression.fault); }
   let format: string = s.text(need.spec.format);
   let unit: string = s.text(need.spec.unit);
   let decimals: number = -1; if (Object.hasOwn(need.spec,"decimals")) { decimals = need.spec.decimals as number; }
   // The presentation's own dimension: an implicit unit conversion is never grounded by a matching example.
   let required: string = dimensionClass(presentationMeasure(format));
-  if (required !== "" && measure !== "" && dimensionClass(measure) !== required) {
-    s.reject("a "+format+" figure publishes "+required+" but the formula computes "+measure+"; the conversion must be explicit in checked arithmetic");
+  if (required !== "" && expression.measure !== "" && dimensionClass(expression.measure) !== required) {
+    s.reject("a "+format+" figure publishes "+required+" but the formula computes "+expression.measure+"; the conversion must be explicit in checked arithmetic");
   }
-  if (format === "money" && unitScale(unit) >= 0 && scale >= 0 && unitScale(unit) !== scale) {
-    s.reject("the figure displays "+unit+" ("+String(unitScale(unit))+" decimal places) but the formula computes values expressed in "+String(scale)+" decimal places; cents are not major units and the conversion must be explicit");
+  if (format === "money" && unitScale(unit) >= 0 && expression.scale >= 0 && unitScale(unit) !== expression.scale) {
+    s.reject("the figure displays "+unit+" ("+String(unitScale(unit))+" decimal places) but the formula computes values expressed in "+String(expression.scale)+" decimal places; cents are not major units and the conversion must be explicit");
   }
   for (let operand of operands) {
     // A supplied constant is authoritative: an example may not restate it as another value, because the
@@ -140,6 +143,7 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
     for (let boundary of boundaries) {
       let probedOperands: formula.Operand[] = probed(operands,example,input.id,boundary);
       let evaluated: formula.Expression = formula.compile(source,probedOperands);
+      if (evaluated.fault !== "") { s.reject(evaluated.fault); }
       let where: string = "the formula at "+input.id+" = "+s.encode(boundary);
       if (evaluated.type === "boolean") {
         if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); }

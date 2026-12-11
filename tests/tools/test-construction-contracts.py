@@ -87,14 +87,16 @@ assert 'export function recoverable(settlement: Settlement, need: string, additi
 # written replacement: a formula and the example written with it are not evidence for each other, so removing
 # either call site leaves a self-consistent but incorrect pair issuable and fails this item.
 parts_source = (ROOT / 'core/parts.deal').read_text()
-assert 'grounding.example(plan,need,available,expression.measure,expression.scale' in parts_source, \
+assert 'grounding.example(plan,need,available,expression,s.text(need.spec.formula)' in parts_source, \
     'the issued figure formula is not grounded on the plan data independently of its example'
-assert 'grounding.example(plan,writtenNeed as plans.Need,figure.operands,lowered.measure,lowered.scale' in parts_source, \
+assert 'grounding.example(plan,writtenNeed as plans.Need,figure.operands,replacement,written' in parts_source, \
     'a written formula replacement is not grounded on the plan data independently of its example'
+assert 'if (figure.refusal !== "") {' in parts_source, \
+    'a figure the plan data contradicts is emitted instead of keeping its located refusal'
 formula_source = (ROOT / 'core/formula.deal').read_text()
-assert 'function quotientMeasure(left: Expression, right: Expression): string' in formula_source and \
-    'function unified(left: Expression, right: Expression, operator: string): string' in formula_source, \
+assert 'function quotient(left: Dim, right: Dim): Dim' in formula_source and \
+    'function unified(left: Dim, right: Dim, operator: string): Dim' in formula_source, \
     'the formula grammar does not carry the declared measures that ground units and operand order'
-assert 'measure: string; scale: number;' in formula_source, \
-    'a formula expression does not carry its declared measure and monetary scale'
+assert 'measure: string; scale: number; fault: string;' in formula_source, \
+    'a formula expression does not carry its declared measure, monetary scale and recorded contradiction'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)

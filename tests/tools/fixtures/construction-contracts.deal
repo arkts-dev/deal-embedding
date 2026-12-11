@@ -1789,7 +1789,7 @@ function groundingFailure(plan: plans.Plan, source: string, issued: formula.Oper
   let values: Record<string, unknown> = JSON.parse(example);
   try {
     let expression: formula.Expression = formula.compile(source,issued);
-    grounding.example(plan,need,issued,expression.measure,expression.scale,source,values,result);
+    grounding.example(plan,need,issued,expression,source,values,result);
   }
   catch (unknownError) {
     let error: Error = unknownError as Error;
