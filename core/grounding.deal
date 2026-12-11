@@ -1,0 +1,154 @@
+import * as plans from "./plan";
+import * as formula from "./formula";
+import * as s from "./construction-schema";
+
+// Independent grounding of one figure's worked example. A formula and the example it was issued with are
+// written together, so agreeing with each other proves nothing: this module derives what the authoritative
+// plan data determinably requires and rejects an example that contradicts it, whatever the formula folds to.
+// It reads the declared measures and monetary scales of the issued operands, the supplied constant values,
+// the declared editable-input domains and the declared result case of the figure's format - never the
+// proposed formula's own result. A relation a request states without determinable values is not decided here:
+// it remains the judgement asked at the issued formula and units thresholds (docs/spec-v0.9.md:233).
+//
+// A measure is the dimensional kind a source declares; it is carried by the formula grammar, so an implicit
+// unit conversion, a cents/major mix or an inverted non-commutative operand is already a grammar rejection.
+// The measures below are the ones this module compares against the figure's own declared presentation.
+
+// The monetary scale one declared unit is expressed in, as the decimal exponent its numbers carry: a number
+// of minor units is two exponents above the same amount in major units (250 cents is 2.50), a named major
+// currency is expressed in its own units (0), and an undeclared unit decides no scale at all (-1).
+export function unitScale(unit: string): number {
+  let text: string = unit.trim().toLowerCase();
+  if (text === "") { return -1; }
+  if (text.includes("cent") || text.includes("minor units")) { return 2; }
+  return 0;
+}
+// The exponent the figure's published value must be representable at. A declared fixed `decimals` is
+// authoritative; otherwise money keeps its declared unit's own smallest increment, which is one whole minor
+// unit of a value expressed in minor units and its hundredth for a value in major units.
+function representable(decimals: number, unit: string): number {
+  if (decimals >= 0) { return decimals; }
+  let scale: number = unitScale(unit);
+  if (scale < 0) { return -1; }
+  return 2-scale;
+}
+function representableAt(value: number, exponent: number): boolean {
+  if (exponent < 0) { return true; }
+  let scaled: number = value*Math.pow(10,exponent);
+  let nearest: number = Math.round(scaled);
+  return Math.abs(scaled-nearest) <= 0.000000001*Math.max(1,Math.abs(scaled));
+}
+function inputOf(plan: plans.Plan, id: string): plans.Input | null {
+  for (let input of plan.inputs) { if (input.id === id) { return input; } }
+  return null;
+}
+function constantOf(plan: plans.Plan, id: string): plans.Constant | null {
+  for (let constant of plan.constants) { if (constant.id === id) { return constant; } }
+  return null;
+}
+// The dimension class a declared measure belongs to. A minute and a second are both time, so a figure that
+// publishes minutes may be computed from seconds through an explicit conversion; money, counts and percentages
+// never convert into one another implicitly.
+function dimensionClass(measure: string): string {
+  if (measure === "money") { return "money"; }
+  if (measure === "seconds" || measure === "minutes") { return "time"; }
+  if (measure === "count") { return "count"; }
+  if (measure === "percent") { return "percent"; }
+  return "";
+}
+// The measure a figure's presentation declares: a money figure publishes money, a count publishes counts, and
+// the remaining formats either carry their own dimensional kind or, for a plain value, a time of day, a
+// fraction and a yes/no comparison, declare no dimension of their own.
+export function presentationMeasure(format: string): string {
+  if (format === "money") { return "money"; }
+  if (format === "count") { return "count"; }
+  if (format === "percent") { return "percent"; }
+  if (format === "seconds") { return "seconds"; }
+  if (format === "minutes") { return "minutes"; }
+  return "";
+}
+// The declared result case of one value: a count is a whole nonnegative quantity, a duration is nonnegative,
+// a time of day is an integral minute of the shared 0-1439 domain and is never wrapped, and a money value is
+// representable at the figure's own scale (docs/spec-v0.9.md:233,263).
+function resultCase(format: string, decimals: number, unit: string, value: number, located: string): void {
+  if (!Number.isFinite(value)) { s.reject(located+": the result is not finite"); }
+  if (format === "count") {
+    if (Math.floor(value) !== value) { s.reject(located+": a count result must be integral, this one is "+s.encode(value)); }
+    if (value < 0) { s.reject(located+": a count result must be nonnegative, this one is "+s.encode(value)); }
+  }
+  if (format === "seconds" || format === "minutes") { if (value < 0) { s.reject(located+": a "+format+" result must be nonnegative, this one is "+s.encode(value)); } }
+  if (format === "time_of_day") {
+    if (Math.floor(value) !== value || value < 0 || value > 1439) { s.reject(located+": a time_of_day result must be an integral minute of the shared 0-1439 domain and is never wrapped, this one is "+s.encode(value)); }
+  }
+  if (format === "money") { if (!representableAt(value,representable(decimals,unit))) { s.reject(located+": a money result must be representable at the figure's declared scale and this one is "+s.encode(value)); } }
+  if (format !== "money" && decimals >= 0) { if (!representableAt(value,decimals)) { s.reject(located+": the result is not representable at the figure's declared "+String(decimals)+" decimals and this one is "+s.encode(value)); } }
+}
+// One test operand list: the issued operands with the values the example supplies and, where a boundary is
+// being probed, that one editable operand moved to the boundary value.
+function probed(operands: formula.Operand[], example: Record<string, unknown>, id: string, value: number): formula.Operand[] {
+  let result: formula.Operand[] = [];
+  for (let operand of operands) {
+    let entry: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency};
+    if (Object.hasOwn(operand,"measure")) { entry.measure = operand.measure as string; }
+    if (Object.hasOwn(operand,"scale")) { entry.scale = operand.scale as number; }
+    if (operand.id === id) { entry.value = value; }
+    else if (Object.hasOwn(example,operand.id)) { entry.value = s.finite(example[operand.id]); }
+    result[result.length] = entry;
+  }
+  return result;
+}
+// Ground one figure's example and reject the first determinable contradiction. `measure` and `scale` are the
+// measures the formula grammar derived for the issued formula, `source` is the formula, and `example`/`result`
+// are the issued example values and the result it claims.
+export function example(plan: plans.Plan, need: plans.Need, operands: formula.Operand[], measure: string, scale: number, source: string, example: Record<string, unknown>, result: number): void {
+  let format: string = s.text(need.spec.format);
+  let unit: string = s.text(need.spec.unit);
+  let decimals: number = -1; if (Object.hasOwn(need.spec,"decimals")) { decimals = need.spec.decimals as number; }
+  // The presentation's own dimension: an implicit unit conversion is never grounded by a matching example.
+  let required: string = dimensionClass(presentationMeasure(format));
+  if (required !== "" && measure !== "" && dimensionClass(measure) !== required) {
+    s.reject("a "+format+" figure publishes "+required+" but the formula computes "+measure+"; the conversion must be explicit in checked arithmetic");
+  }
+  if (format === "money" && unitScale(unit) >= 0 && scale >= 0 && unitScale(unit) !== scale) {
+    s.reject("the figure displays "+unit+" ("+String(unitScale(unit))+" decimal places) but the formula computes values expressed in "+String(scale)+" decimal places; cents are not major units and the conversion must be explicit");
+  }
+  for (let operand of operands) {
+    // A supplied constant is authoritative: an example may not restate it as another value, because the
+    // emitted figure reads the supplied one and the worked example would then describe another formula.
+    let constant: plans.Constant | null = constantOf(plan,operand.id);
+    if (constant !== null && Object.hasOwn(example,operand.id)) {
+      let supplied: number = s.finite(example[operand.id]);
+      if (supplied !== constant.value) { s.reject("the example substitutes the supplied value of "+operand.id+": the plan supplies "+s.encode(constant.value)+" and the example uses "+s.encode(supplied)); }
+    }
+    let input: plans.Input | null = inputOf(plan,operand.id);
+    if (input === null) { continue; }
+    // An editable input holds only values in its declared domain, so an example value outside it describes a
+    // value the emitted control can never produce.
+    if (Object.hasOwn(example,operand.id)) {
+      let value: number = s.finite(example[operand.id]);
+      if (input.kind === "count" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the count input "+input.id+", which holds integrals only"); }
+      if (input.kind === "choice" && (Math.floor(value) !== value || value < 0 || value >= input.options.length)) { s.reject("the example uses "+s.encode(value)+" for the choice input "+input.id+", which holds an issued option index"); }
+      if (Object.hasOwn(input,"min")) { if (value < (input.min as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", below its declared minimum "+s.encode(input.min as number)); } }
+      if (Object.hasOwn(input,"max")) { if (value > (input.max as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", above its declared maximum "+s.encode(input.max as number)); } }
+    }
+    // Changes to the editable input: the formula must stay in the declared result case across the whole
+    // declared domain of that control, so an example that only holds at one point is a contradiction.
+    let boundaries: number[] = [];
+    if (Object.hasOwn(input,"min")) { boundaries[boundaries.length] = input.min as number; }
+    if (Object.hasOwn(input,"max")) { boundaries[boundaries.length] = input.max as number; }
+    if (input.kind === "choice") { let index: number = 0; for (let option of input.options) { boundaries[boundaries.length] = index; index = index+1; } }
+    for (let boundary of boundaries) {
+      let probedOperands: formula.Operand[] = probed(operands,example,input.id,boundary);
+      let evaluated: formula.Expression = formula.compile(source,probedOperands);
+      let where: string = "the formula at "+input.id+" = "+s.encode(boundary);
+      if (evaluated.type === "boolean") {
+        if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); }
+      } else {
+        if (!Object.hasOwn(evaluated,"number")) { s.reject(where+": the value is not decidable"); }
+        resultCase(format,decimals,unit,evaluated.number as number,where);
+      }
+    }
+  }
+  resultCase(format,decimals,unit,result,"the example result");
+}
+export function main(): void { return; }

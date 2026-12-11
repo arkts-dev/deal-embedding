@@ -5,13 +5,14 @@ import * as selections from "./selection";
 import * as screens from "./screen";
 import * as composer from "./composer";
 import * as formula from "./formula";
+import * as grounding from "./grounding";
 import * as s from "./construction-schema";
 import * as literals from "./source-literals";
 import * as execution from "./execution";
 
 // Generic numeric provider part. Every binding is issued from frozen contracts and
 // separately selected for requested authority and argument semantics. No provider names.
-export class Candidate { id: string; need: string; module: string; function: string; description: string; label: string; unit: string; argument: string; minimum: number; maximum: number; resultMinimum: number; resultMaximum: number; }
+export class Candidate { id: string; need: string; module: string; function: string; description: string; label: string; unit: string; measure: string; argument: string; minimum: number; maximum: number; resultMinimum: number; resultMaximum: number; }
 export class Invalidation { input: string; prefix: string; }
 export class Built { fields: screens.Field[]; updates: screens.Handler[]; effects: screens.Handler[]; imports: string; declarations: string; helpers: string; view: string; computations: composer.Computation[]; covers: string[]; invalidations: Invalidation[]; deadlines: screens.Deadline[]; }
 export function candidates(plan: plans.Plan, contracts: embedding.CapabilityContract[]): Candidate[] {
@@ -20,12 +21,12 @@ export function candidates(plan: plans.Plan, contracts: embedding.CapabilityCont
     for (let contract of contracts) { for (let fn of contract.functions) {
       if (fn.result.kind !== "number" || fn.parameters.length > 1) { continue; }
       if (fn.parameters.length === 0) {
-        result[result.length] = {id:"scalar_"+s.encode(result.length),need:need.id,module:contract.module,function:fn.name,description:contract.description+" / "+fn.description,label:s.nonblank(need.spec.label),unit:s.text(need.spec.unit),argument:"",minimum:0,maximum:0,resultMinimum:fn.result.minimumNumber,resultMaximum:fn.result.maximumNumber};
+        result[result.length] = {id:"scalar_"+s.encode(result.length),need:need.id,module:contract.module,function:fn.name,description:contract.description+" / "+fn.description,label:s.nonblank(need.spec.label),unit:s.text(need.spec.unit),measure:s.text(need.spec.measure),argument:"",minimum:0,maximum:0,resultMinimum:fn.result.minimumNumber,resultMaximum:fn.result.maximumNumber};
       } else if (fn.parameters[0].type.kind === "number") {
         for (let input of plan.inputs) {
           if (!s.contains(need.reads,input.id) || !s.contains(["amount","percent","count","time","date"],input.kind)) { continue; }
           let parameter: embedding.Parameter = fn.parameters[0];
-          result[result.length] = {id:"scalar_"+s.encode(result.length),need:need.id,module:contract.module,function:fn.name,description:contract.description+" / "+fn.description+" parameter "+parameter.name,label:s.nonblank(need.spec.label),unit:s.text(need.spec.unit),argument:input.id,minimum:parameter.type.minimumNumber,maximum:parameter.type.maximumNumber,resultMinimum:fn.result.minimumNumber,resultMaximum:fn.result.maximumNumber};
+          result[result.length] = {id:"scalar_"+s.encode(result.length),need:need.id,module:contract.module,function:fn.name,description:contract.description+" / "+fn.description+" parameter "+parameter.name,label:s.nonblank(need.spec.label),unit:s.text(need.spec.unit),measure:s.text(need.spec.measure),argument:input.id,minimum:parameter.type.minimumNumber,maximum:parameter.type.maximumNumber,resultMinimum:fn.result.minimumNumber,resultMaximum:fn.result.maximumNumber};
         }
       }
     } }
@@ -69,7 +70,7 @@ export function admitted(candidate: Candidate, first: selecting.Result, second: 
 }
 export function operands(candidates: Candidate[]): formula.Operand[] {
   let result: formula.Operand[] = []; let ids: string[] = [];
-  for (let candidate of candidates) { if (!s.contains(ids,candidate.need)) { ids[ids.length] = candidate.need; result[result.length] = {id:candidate.need,expression:"(state."+candidate.need+" as number)",type:"number",dependency:"f_parts_"+candidate.need}; } }
+  for (let candidate of candidates) { if (!s.contains(ids,candidate.need)) { ids[ids.length] = candidate.need; let scale: number = 0; if (candidate.measure === "money") { scale = grounding.unitScale(candidate.unit); } result[result.length] = {id:candidate.need,expression:"(state."+candidate.need+" as number)",type:"number",dependency:"f_parts_"+candidate.need,measure:candidate.measure,scale:scale}; } }
   return result;
 }
 function field(name: string, type: string, initial: string, role: string): screens.Field { return {name:name,type:type,initial:initial,role:role,dependencies:[],owner:"parts"}; }

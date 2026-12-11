@@ -464,6 +464,29 @@ assert.strictEqual(current.f_hire_hireSummary_ready,true,'a disclosed catalogue 
 assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[0]),'the cheaper basket with a 3 m cable displaced the usable package: '+current.f_hire_choice_display);
 assert(new RegExp(labelOf(SHORT[1])+': excluded, a required item does not meet the requirement').test(current.f_hire_hireSummary_display),'the attribute exclusion is not explained: '+current.f_hire_hireSummary_display);
 
+// ---- the requested length is the request's own metres converted with checked arithmetic into the millimetres
+// the catalogue declares: three metres satisfies a three-metre request, and three metres does not meet 3.05 m.
+app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'3');
+current=s();
+assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[1]),'three metres did not satisfy a three-metre request: '+current.f_hire_choice_display);
+assert.strictEqual(current.f_hire_hireCents_display,SHORT[1].cents,'the converted requirement did not price the shorter basket: '+String(current.f_hire_hireCents_display));
+assert.strictEqual(current.f_hire_depositCents_display,SHORT[1].depositCents,'the converted requirement changed the refundable deposit');
+app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'3.05');
+current=s();
+assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[0]),'a three-metre cable satisfied a 3.05 m request: '+current.f_hire_choice_display);
+assert.strictEqual(current.f_hire_hireFeasible_display,true,'the whole package no longer satisfies 3.05 m');
+assert(new RegExp(labelOf(SHORT[1])+': excluded, a required item does not meet the requirement').test(current.f_hire_hireSummary_display),'the 3.05 m exclusion is not explained: '+current.f_hire_hireSummary_display);
+// ---- an edit outside the control's declared domain is not a usable request: the outcome is unknown, never a
+// feasibility claim about a length the control cannot hold.
+app.dispatch(must(app.labelled('NumberField','Required metres','onChange'),'the required length stays editable'),'40');
+current=s();
+assert.strictEqual(current.f_hire_hireSummary_ready,false,'an out-of-domain length still established an outcome');
+assert(/availability is unknown/.test(current.f_hire_hireSummary_reason),'an out-of-domain length is reported as unusable: '+current.f_hire_hireSummary_reason);
+app.dispatch(app.labelled('NumberField','Required metres','onChange'),'3.5');
+current=s();
+assert.strictEqual(current.f_hire_hireSummary_ready,true,'the restored requirement is undecidable');
+assert.strictEqual(current.f_hire_choice_display,labelOf(SHORT[0]),'the restored requirement changed the selected basket');
+
 // ---- a quote reply that reports the basket unavailable excludes it even when its items and stock fit.
 app.dispatch(must(app.slot('Button','Load an unavailable quote','onClick'),'the Equipment calculation binds its quote control'),'1');
 current=s();
@@ -476,6 +499,19 @@ app.dispatch(must(app.slot('Button','Load a quote without availability','onClick
 current=s();
 assert.strictEqual(current.f_hire_hireSummary_ready,false,'a quote reply without available was decided');
 assert(/availability is unknown/.test(current.f_hire_hireSummary_reason),'a missing quote available flag is reported as unusable: '+current.f_hire_hireSummary_reason);
+
+// ---- stale provider evidence establishes no feasibility: the retained result stays displayed while its
+// replies are retired, so no calculation and no outcome satisfies the request any more.
+app.dispatch(must(app.slot('Button','Load rental catalogue','onClick'),'the Equipment calculation binds its provider load'),'1');
+current=s();
+assert.strictEqual(current.f_hire_hireFeasible_display,true,'the refreshed quote evidence is not usable');
+app.dispatch(must(app.slot('Button','Expire hire quotes','onClick'),'the Equipment calculation binds the expiry transition'),'1');
+current=s();
+assert.strictEqual(current.f_hire_hireFeasible_ready,false,'expired quote evidence still established feasibility');
+assert.strictEqual(current.f_hire_hireSummary_ready,false,'expired quote evidence still established an outcome');
+assert(/Expired provider evidence/.test(current.f_hire_hireSummary_reason),'expired quote evidence kept no located stale reason: '+current.f_hire_hireSummary_reason);
+assert.strictEqual(current.f_hire_hireCents_ready,false,'expired quote evidence still published a hire total');
+assert.strictEqual(current.f_hire_depositCents_ready,false,'expired quote evidence still published a refundable deposit');
 
 // ---- cleared records return the comparison to unknown, not to "unusable".
 app.dispatch(must(app.slot('Button','Clear rental quotes','onClick'),'the Equipment calculation binds its clear control'),'1');

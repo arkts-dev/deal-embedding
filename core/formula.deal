@@ -4,8 +4,13 @@ import * as s from "./construction-schema";
 // An operand is an issued readable value. An entry aggregate names the entries need it belongs to in
 // `aggregate`, so the enumeration and the undeclared-read check attribute it to that need instead of to
 // its emitted field spelling.
-export class Operand { id: string; expression: string; type: string; dependency: string; value?: number; aggregate?: string; }
-export class Expression { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; }
+export class Operand { id: string; expression: string; type: string; dependency: string; value?: number; aggregate?: string; measure?: string; scale?: number; }
+// A value carries the measure and money scale its source declares, so unit, monetary-scale and operand-order
+// relations are checked by the grammar itself rather than asserted by a matching example. `measure` is the
+// declared dimensional kind ("money", "count", "seconds", "minutes", "percent", "number", or "" where
+// nothing declares one); `scale` is the decimal exponent a money value is expressed in (2 for minor units,
+// 0 for major units, -1 where nothing declares one), and 0 on every non-money measure.
+export class Expression { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; measure: string; scale: number; }
 class Parser { tokens: string[]; index: number; operands: Operand[]; dependencies: string[]; }
 // `pow` is the ECMAScript binary64 power of DEAL v1.6's `Math.pow`: the folded value and
 // the emitted call are that one host operator. No hand-written series stands in for it, so an exact
@@ -48,24 +53,80 @@ function power(token: string): number {
   if (s.contains(["<","<=",">",">="],token)) { return 4; }
   if (token === "+" || token === "-") { return 5; } if (token === "*" || token === "/") { return 6; } return 0;
 }
+// A measure is dimensionless for arithmetic when it declares no dimension: an undeclared measure (""), an
+// explicit plain number and a percent ratio all scale by a number. Every other measure is dimensional.
+function dimensionless(measure: string): boolean { return measure === "" || measure === "number" || measure === "percent"; }
+function dimensionRank(measure: string): number { if (measure === "money") { return 4; } if (measure === "seconds" || measure === "minutes") { return 3; } if (measure === "count") { return 2; } return 1; }
+// The one measure an additive, comparative or conditional use of two values is expressed in. Two distinct
+// declared dimensions are a unit error, and so are two monetary scales: minor units are not major units and
+// no addition, subtraction or comparison may mix them (docs/spec-v0.9.md:233,328).
+function unified(left: Expression, right: Expression, operator: string): string {
+  if (left.measure === right.measure) { return left.measure; }
+  if (dimensionless(left.measure)) { return right.measure; }
+  if (dimensionless(right.measure)) { return left.measure; }
+  return s.reject("Formula mixes declared measures: "+left.measure+" "+operator+" "+right.measure);
+}
+// Additive scale: an unknown scale stays unknown, two known scales must agree, and a known scale beside an
+// unknown one is not a determinable mismatch.
+function additiveScale(left: Expression, right: Expression, operator: string): number {
+  if (left.scale >= 0 && right.scale >= 0 && left.scale !== right.scale) { return s.reject("Formula mixes monetary scales: "+String(left.scale)+" and "+String(right.scale)+" decimal places in "+operator); }
+  if (left.scale >= 0 && right.scale >= 0) { return left.scale; }
+  return -1;
+}
+// Multiplicative scale: a known product of exponents is the resulting scale and one unknown factor leaves it
+// unknown. A factor of ten shifts the scale, so a cents value multiplied by a plain count stays in minor units
+// while the same value multiplied by a hundred is expressed in cents.
+function multiplyScale(left: number, right: number): number { if (left < 0 || right < 0) { return -1; } return left+right; }
+// Division scale: a division may be a currency conversion or a ratio and nothing in the grammar decides which,
+// so a divisor carrying a power-of-ten scale leaves the resulting monetary scale undetermined instead of
+// asserting one. A divisor of an ordinary magnitude divides the amount without changing what it is expressed in.
+function divideScale(left: number, right: number): number { if (left < 0 || right < 0) { return -1; } if (right > 0) { return -1; } return left-right; }
+// The exponent a literal contributes: a literal that is not an exact power of ten is a plain multiplier and
+// shifts no scale. The exponent is found by scaling the magnitude one decade at a time, which needs no
+// logarithm the language does not provide.
+function literalScale(value: number): number {
+  if (!(value > 0)) { return 0; }
+  let scale: number = 0; let probe: number = value;
+  while (probe >= 10 && scale < 20) { probe = probe/10; scale = scale+1; }
+  while (probe < 1 && scale > -20) { probe = probe*10; scale = scale-1; }
+  if (Math.abs(probe-1) <= 0.000000001) { return scale; }
+  return 0;
+}
+function productMeasure(left: Expression, right: Expression): string {
+  if (dimensionless(left.measure)) { return right.measure; }
+  if (dimensionless(right.measure)) { return left.measure; }
+  if (left.measure === right.measure) { return left.measure; }
+  if (dimensionRank(left.measure) > dimensionRank(right.measure)) { return left.measure; }
+  return right.measure;
+}
+// The one measure a quotient is expressed in. A dimensionless denominator keeps the numerator's measure, a
+// declared denominator of the same measure yields a plain ratio, and every other division is a unit or an
+// operand-order error: a count divided by a money value has no presentable measure at all.
+function quotientMeasure(left: Expression, right: Expression): string {
+  if (dimensionless(right.measure)) { return left.measure; }
+  if (dimensionless(left.measure)) { return s.reject("Formula divides by the declared measure: "+right.measure); }
+  if (left.measure === right.measure) { return "number"; }
+  return s.reject("Formula divides "+left.measure+" by "+right.measure);
+}
 function atom(parser: Parser): Expression {
   let token: string = take(parser);
   if (token === "(" ) { let value: Expression = parse(parser,1); expect(parser,")"); return value; }
-  if (token === "-" || token === "!") { let value: Expression = atom(parser); let type: string = "number"; if (token === "!") { type = "boolean"; } if (value.type !== type) { s.reject("Unary formula type"); } let result: Expression = {source:"("+token+value.source+")",type:type,dependencies:[]}; if (type === "number" && Object.hasOwn(value,"number")) { result.number = -(value.number as number); } if (type === "boolean" && Object.hasOwn(value,"boolean")) { result.boolean = !(value.boolean as boolean); } return result; }
-  if (token === "true" || token === "false") { return {source:token,type:"boolean",dependencies:[],boolean:token === "true"}; }
+  if (token === "-" || token === "!") { let value: Expression = atom(parser); let type: string = "number"; if (token === "!") { type = "boolean"; } if (value.type !== type) { s.reject("Unary formula type"); } let measure: string = value.measure; let scale: number = value.scale; if (type === "boolean") { measure = ""; scale = 0; } let result: Expression = {source:"("+token+value.source+")",type:type,dependencies:[],measure:measure,scale:scale}; if (type === "number" && Object.hasOwn(value,"number")) { result.number = -(value.number as number); } if (type === "boolean" && Object.hasOwn(value,"boolean")) { result.boolean = !(value.boolean as boolean); } return result; }
+  if (token === "true" || token === "false") { return {source:token,type:"boolean",dependencies:[],boolean:token === "true",measure:"",scale:0}; }
   if ("0123456789.".includes(token.substring(0,1))) {
     // The host parser is a mechanism, not the grammar: the literal form is the JSON number the folded
     // value and the emitted spelling use, so a token such as `2.`, `.` or `1..5` reaches the parser and
     // throws a host Error that no caller classifies. The literal is checked here and a malformed formula
     // rejects with its located reason instead of aborting the request.
     let number: number = 0; try { number = JSON.parse(token); } catch (unknownError) { s.reject("Invalid formula literal: "+token); } s.finite(number);
-    return {source:s.encode(number),type:"number",dependencies:[],number:number};
+    return {source:s.encode(number),type:"number",dependencies:[],number:number,measure:"",scale:literalScale(number)};
   }
   if (peek(parser) === "(") {
     take(parser); let args: Expression[] = [parse(parser,1)]; while (peek(parser) === ",") { take(parser); args[args.length] = parse(parser,1); } expect(parser,")");
     if (token === "choose") {
       if (args.length !== 3 || args[0].type !== "boolean" || args[1].type !== args[2].type) { s.reject("choose formula types"); }
-      let result: Expression = {source:"("+args[0].source+" ? "+args[1].source+" : "+args[2].source+")",type:args[1].type,dependencies:[]};
+      let branch: string = unified(args[1],args[2],"choose");
+      let result: Expression = {source:"("+args[0].source+" ? "+args[1].source+" : "+args[2].source+")",type:args[1].type,dependencies:[],measure:branch,scale:additiveScale(args[1],args[2],"choose")};
       const condition = args[0].boolean;
       if (condition !== undefined) {
         const chosen = condition ? args[1] : args[2];
@@ -77,8 +138,17 @@ function atom(parser: Parser): Expression {
     if (!["floor","ceil","sqrt","abs","round","min","max","pow"].includes(token) || !args.every((arg: Expression): boolean => arg.type === "number")) { s.reject("Unissued formula call"); }
     const binary = token === "min" || token === "max" || token === "pow";
     if (args.length !== (binary ? 2 : 1)) { s.reject("Formula call arity"); }
+    // A rounded, truncated, absolute or chosen extreme keeps the measure it was computed from; a root or a
+    // power of a declared dimension has no measure this grammar can present, so it stays a plain number over
+    // dimensionless operands only.
     let call: string = "Math."+token;
-    let result: Expression = {source:call+"("+args.map((arg: Expression): string => arg.source).join(",")+")",type:"number",dependencies:[]};
+    let measure: string = args[0].measure; let scale: number = args[0].scale;
+    if (token === "min" || token === "max") { measure = unified(args[0],args[1],token); scale = additiveScale(args[0],args[1],token); }
+    if (token === "sqrt" || token === "pow") {
+      for (let arg of args) { if (!dimensionless(arg.measure)) { s.reject("Formula takes a root or power of the declared measure: "+arg.measure); } }
+      measure = ""; scale = 0;
+    }
+    let result: Expression = {source:call+"("+args.map((arg: Expression): string => arg.source).join(",")+")",type:"number",dependencies:[],measure:measure,scale:scale};
     const n = args[0].number;
     if (n !== undefined) {
       if (token === "floor") { result.number = Math.floor(n); } else if (token === "ceil") { result.number = Math.ceil(n); } else if (token === "sqrt") { result.number = Math.sqrt(n); } else if (token === "abs") { result.number = Math.abs(n); } else if (token === "round") { result.number = Math.round(n); }
@@ -86,17 +156,25 @@ function atom(parser: Parser): Expression {
     }
     return result;
   }
-  for (let operand of parser.operands) { if (operand.id === token) { if (operand.dependency !== "" && !s.contains(parser.dependencies,operand.dependency)) { parser.dependencies[parser.dependencies.length] = operand.dependency; } let result: Expression = {source:operand.expression,type:operand.type,dependencies:[]}; if (Object.hasOwn(operand,"value")) { result.number = operand.value as number; } return result; } }
+  for (let operand of parser.operands) { if (operand.id === token) { if (operand.dependency !== "" && !s.contains(parser.dependencies,operand.dependency)) { parser.dependencies[parser.dependencies.length] = operand.dependency; } let measure: string = ""; if (Object.hasOwn(operand,"measure")) { measure = operand.measure as string; } let scale: number = 0; if (Object.hasOwn(operand,"scale")) { scale = operand.scale as number; } let result: Expression = {source:operand.expression,type:operand.type,dependencies:[],measure:measure,scale:scale}; if (Object.hasOwn(operand,"value")) { result.number = operand.value as number; } return result; } }
   return s.reject("Unissued formula operand: "+token);
 }
 function parse(parser: Parser, minimum: number): Expression {
   let left: Expression = atom(parser); let precedence: number = power(peek(parser));
   while (precedence >= minimum && precedence > 0) {
     let operator: string = take(parser); let right: Expression = parse(parser,precedence+1); let type: string = "number";
+    let measure: string = ""; let scale: number = 0;
     if (operator === "&&" || operator === "||") { if (left.type !== "boolean" || right.type !== "boolean") { s.reject("Boolean formula operands"); } type = "boolean"; }
-    else if (operator === "===" || operator === "!==") { if (left.type !== right.type) { s.reject("Equality formula operands"); } type = "boolean"; }
-    else { if (left.type !== "number" || right.type !== "number") { s.reject("Numeric formula operands"); } if (precedence === 4) { type = "boolean"; } }
-    let result: Expression = {source:"("+left.source+" "+operator+" "+right.source+")",type:type,dependencies:[]};
+    else if (operator === "===" || operator === "!==") { if (left.type !== right.type) { s.reject("Equality formula operands"); } type = "boolean"; measure = unified(left,right,operator); }
+    else {
+      if (left.type !== "number" || right.type !== "number") { s.reject("Numeric formula operands"); }
+      if (precedence === 4) { type = "boolean"; measure = unified(left,right,operator); }
+      else if (operator === "+" || operator === "-") { measure = unified(left,right,operator); scale = additiveScale(left,right,operator); }
+      else if (operator === "*") { measure = productMeasure(left,right); scale = multiplyScale(left.scale,right.scale); }
+      else { measure = quotientMeasure(left,right); scale = divideScale(left.scale,right.scale); }
+    }
+    if (type === "boolean") { measure = ""; scale = 0; }
+    let result: Expression = {source:"("+left.source+" "+operator+" "+right.source+")",type:type,dependencies:[],measure:measure,scale:scale};
     if (Object.hasOwn(left,"number") && Object.hasOwn(right,"number")) {
       let a: number = left.number as number; let b: number = right.number as number;
       if (operator === "+") { result.number = a+b; } else if (operator === "-") { result.number = a-b; } else if (operator === "*") { result.number = a*b; } else if (operator === "/") { result.number = a/b; }
@@ -117,12 +195,12 @@ export function compile(source: string, operands: Operand[]): Expression {
 // operands; an unknown operand or an over-bound text rejects. Round ties follow ECMAScript
 // (toward positive infinity, keeping negative zero for [-0.5, 0)) and abs(-0) is +0.
 // This is the 300-unit written-formula bound, never the 255-alternative enumeration bound.
-export class Lowered { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; }
+export class Lowered { source: string; type: string; dependencies: string[]; measure: string; scale: number; number?: number; boolean?: boolean; }
 export function lower(written: string, operands: Operand[]): Lowered {
   if (written.trim() === "") { s.reject("Empty written formula"); }
   if (written.length > 300) { s.reject("Written formula over 300 UTF-16 code units"); }
   let expression: Expression = compile(written,operands);
-  let result: Lowered = {source:expression.source,type:expression.type,dependencies:expression.dependencies};
+  let result: Lowered = {source:expression.source,type:expression.type,dependencies:expression.dependencies,measure:expression.measure,scale:expression.scale};
   if (Object.hasOwn(expression,"number")) { result.number = expression.number as number; }
   if (Object.hasOwn(expression,"boolean")) { result.boolean = expression.boolean as boolean; }
   return result;

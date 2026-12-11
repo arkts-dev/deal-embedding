@@ -15,6 +15,7 @@ import * as stage from "./stage-schema";
 import * as coverage from "./coverage";
 import * as constructionSelection from "./construction-selection";
 import * as formula from "./formula";
+import * as grounding from "./grounding";
 import * as decoded from "./decoded";
 import * as disclosure from "./disclosure";
 import * as literals from "./source-literals";
@@ -1773,5 +1774,90 @@ export async function selectionFallback(): Promise<null> {
   insist(authored.usable && authored.answers.length === 2 && s.text(authored.answers[1].text) === "a-b","An authored formula did not survive the complete batch");
   let malformed: constructionSelection.Result = await constructionSelection.second(context,plan,alternatives,answered,ownership,[written]);
   insist(!malformed.usable && malformed.answers.length === 0,"A written batch without its formula settled decisions");
+  return null;
+}
+// A formula and the example it was issued with are written together, so an example that reproduces its own
+// formula proves nothing about the requirement. Every plan below declares the authoritative data the example
+// has to agree with - the kinds, measures, monetary scale, supplied constant values, editable-input domains and
+// result case - and every pair below is internally consistent while contradicting it. The expected verdicts are
+// derived from that declared data, never read back from the formula or from the implementation under test.
+function figureOperand(id: string, measure: string, scale: number): formula.Operand {
+  return {id:id,expression:"(state."+id+" as number)",type:"number",dependency:"f_parts_"+id,measure:measure,scale:scale};
+}
+function groundingFailure(plan: plans.Plan, source: string, issued: formula.Operand[], example: string, result: number): string {
+  let need: plans.Need = plan.needs[0];
+  let values: Record<string, unknown> = JSON.parse(example);
+  try {
+    let expression: formula.Expression = formula.compile(source,issued);
+    grounding.example(plan,need,issued,expression.measure,expression.scale,source,values,result);
+  }
+  catch (unknownError) {
+    let error: Error = unknownError as Error;
+    if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; }
+    return error.message;
+  }
+  return "";
+}
+function refusesGrounding(plan: plans.Plan, source: string, issued: formula.Operand[], example: string, result: number, located: string): void {
+  let message: string = groundingFailure(plan,source,issued,example,result);
+  insist(message !== "","A figure example the plan's own data contradicts was admitted: "+located);
+  insist((message).includes(located),"Grounding reason "+located+" missing, got: "+message);
+}
+function admitsGrounding(plan: plans.Plan, source: string, issued: formula.Operand[], example: string, result: number, located: string): void {
+  let message: string = groundingFailure(plan,source,issued,example,result);
+  insist(message === "","A grounded figure example was refused: "+located+": "+message);
+}
+export function groundingCases(): null {
+  // Money keeps its currency and scale: 250 cents times three is 750, which agrees with the formula and with
+  // the example while displaying minor units as major ones. The plan's own unit declarations decide it.
+  let cents: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000},{\"id\":\"quantity\",\"label\":\"Quantity\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":6}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"price\",\"quantity\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price * quantity\",\"example\":{\"inputs\":{\"price\":250,\"quantity\":3},\"result\":750}}}],\"questions\":[]}",[],[],"","");
+  let centsOperands: formula.Operand[] = [figureOperand("price","money",2),figureOperand("quantity","count",0)];
+  refusesGrounding(cents,"price * quantity",centsOperands,"{\"price\":250,\"quantity\":3}",750,"cents are not major units");
+  // The same relation with its conversion explicit in checked arithmetic is grounded.
+  admitsGrounding(cents,"price / 100 * quantity",centsOperands,"{\"price\":250,\"quantity\":3}",7.5,"cents converted explicitly");
+  // Operand order: a count divided by a money value has no presentable measure, while the money value multiplied
+  // by the count is the total the figure's format publishes.
+  let order: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"quantity\",\"label\":\"Quantity\",\"kind\":\"count\",\"measure\":\"count\",\"value\":6,\"min\":1,\"max\":12},{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":2,\"min\":0,\"max\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"quantity\",\"price\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"quantity / price\",\"example\":{\"inputs\":{\"quantity\":6,\"price\":2},\"result\":3}}}],\"questions\":[]}",[],[],"","");
+  let orderOperands: formula.Operand[] = [figureOperand("quantity","count",0),figureOperand("price","money",0)];
+  refusesGrounding(order,"quantity / price",orderOperands,"{\"quantity\":6,\"price\":2}",3,"divides count by money");
+  admitsGrounding(order,"price * quantity",orderOperands,"{\"price\":2,\"quantity\":6}",12,"money multiplied by a count");
+  // A supplied constant value is authoritative: the example may not restate it as another value, because the
+  // emitted figure reads the supplied one and the example would describe a different calculation.
+  let supplied: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"net\",\"label\":\"Net\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100,\"min\":0,\"max\":1000}],\"constants\":[{\"id\":\"vat\",\"label\":\"VAT\",\"measure\":\"percent\",\"value\":20}],\"requirements\":[],\"needs\":[{\"id\":\"gross\",\"type\":\"figure\",\"words\":\"Gross\",\"reads\":[\"net\",\"vat\"],\"spec\":{\"label\":\"Gross\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"net * vat\",\"example\":{\"inputs\":{\"net\":100,\"vat\":10},\"result\":1000}}}],\"questions\":[]}",[],[],"","");
+  let suppliedOperands: formula.Operand[] = [figureOperand("net","money",0),figureOperand("vat","percent",0)];
+  refusesGrounding(supplied,"net * vat",suppliedOperands,"{\"net\":100,\"vat\":10}",1000,"substitutes the supplied value of vat");
+  admitsGrounding(supplied,"net * vat / 100",suppliedOperands,"{\"net\":100,\"vat\":20}",20,"uses the supplied constant");
+  // An editable input holds only its declared domain, so an example value outside it describes a value the
+  // emitted control can never produce.
+  let domain: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"slices\",\"label\":\"Slices\",\"kind\":\"count\",\"measure\":\"count\",\"value\":4,\"min\":0,\"max\":12}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"counted\",\"type\":\"figure\",\"words\":\"Slices\",\"reads\":[\"slices\"],\"spec\":{\"label\":\"Slices\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"slices\",\"example\":{\"inputs\":{\"slices\":20},\"result\":20}}}],\"questions\":[]}",[],[],"","");
+  let domainOperands: formula.Operand[] = [figureOperand("slices","count",0)];
+  refusesGrounding(domain,"slices",domainOperands,"{\"slices\":20}",20,"above its declared maximum");
+  admitsGrounding(domain,"slices",domainOperands,"{\"slices\":12}",12,"inside its declared domain");
+  // Changes to the editable input: the formula holds at the example's point and leaves the figure's declared
+  // count result case at the input's own boundary, so the example describes an outcome the control cannot
+  // reach without breaking the published case.
+  let boundary: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"guests\",\"label\":\"Guests\",\"kind\":\"count\",\"measure\":\"count\",\"value\":4,\"min\":1,\"max\":10}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"spare\",\"type\":\"figure\",\"words\":\"Spare seats\",\"reads\":[\"guests\"],\"spec\":{\"label\":\"Spare\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"guests - 5\",\"example\":{\"inputs\":{\"guests\":6},\"result\":1}}}],\"questions\":[]}",[],[],"","");
+  let boundaryOperands: formula.Operand[] = [figureOperand("guests","count",0)];
+  refusesGrounding(boundary,"guests - 5",boundaryOperands,"{\"guests\":6}",1,"the formula at guests = 1");
+  // Signed arithmetic is a declared domain, not a defect: a balance with a negative minimum is grounded, and a
+  // charge subtracted from it publishes the signed remainder of the delivered amounts.
+  let signed: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"balance\",\"label\":\"Balance\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":10,\"min\":-1000,\"max\":1000},{\"id\":\"charge\",\"label\":\"Charge\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":5,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"remaining\",\"type\":\"figure\",\"words\":\"Remaining\",\"reads\":[\"balance\",\"charge\"],\"spec\":{\"label\":\"Remaining\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"balance - charge\",\"example\":{\"inputs\":{\"balance\":10,\"charge\":12},\"result\":-2}}}],\"questions\":[]}",[],[],"","");
+  let signedOperands: formula.Operand[] = [figureOperand("balance","money",0),figureOperand("charge","money",0)];
+  admitsGrounding(signed,"balance - charge",signedOperands,"{\"balance\":10,\"charge\":12}",-2,"the signed remainder");
+  // Unit conversion is explicit checked arithmetic: seconds divided by sixty are the minutes the figure
+  // publishes, while adding seconds to minutes is an implicit conversion the grammar refuses.
+  let converted: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"seconds\",\"label\":\"Seconds\",\"kind\":\"amount\",\"measure\":\"seconds\",\"value\":90,\"min\":0,\"max\":600}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"span\",\"type\":\"figure\",\"words\":\"Span\",\"reads\":[\"seconds\"],\"spec\":{\"label\":\"Span\",\"format\":\"minutes\",\"unit\":\"min\",\"formula\":\"seconds / 60\",\"example\":{\"inputs\":{\"seconds\":120},\"result\":2}}}],\"questions\":[]}",[],[],"","");
+  admitsGrounding(converted,"seconds / 60",[figureOperand("seconds","seconds",0)],"{\"seconds\":120}",2,"seconds converted to minutes");
+  let mixed: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"seconds\",\"label\":\"Seconds\",\"kind\":\"amount\",\"measure\":\"seconds\",\"value\":30,\"min\":0,\"max\":600},{\"id\":\"minutes\",\"label\":\"Minutes\",\"kind\":\"amount\",\"measure\":\"minutes\",\"value\":1,\"min\":0,\"max\":60}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"span\",\"type\":\"figure\",\"words\":\"Span\",\"reads\":[\"seconds\",\"minutes\"],\"spec\":{\"label\":\"Span\",\"format\":\"minutes\",\"unit\":\"min\",\"formula\":\"seconds + minutes\",\"example\":{\"inputs\":{\"seconds\":30,\"minutes\":1},\"result\":31}}}],\"questions\":[]}",[],[],"","");
+  refusesGrounding(mixed,"seconds + minutes",[figureOperand("seconds","seconds",0),figureOperand("minutes","minutes",0)],"{\"seconds\":30,\"minutes\":1}",31,"mixes declared measures");
+  // A figure publishes its own dimension: a count of items is never a money value, whatever the example folds to.
+  let dimension: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"cents\",\"label\":\"Cents\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":250,\"min\":0,\"max\":100000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"items\",\"type\":\"figure\",\"words\":\"Items\",\"reads\":[\"cents\"],\"spec\":{\"label\":\"Items\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"cents\",\"example\":{\"inputs\":{\"cents\":250},\"result\":250}}}],\"questions\":[]}",[],[],"","");
+  refusesGrounding(dimension,"cents",[figureOperand("cents","money",2)],"{\"cents\":250}",250,"publishes count but the formula computes money");
+  // A time of day is an integral minute of the shared 0-1439 domain: it is never silently wrapped, so a formula
+  // whose result leaves that domain is contradicted by the declared case even when the example agrees with it.
+  let rollover: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[{\"id\":\"at\",\"label\":\"At\",\"measure\":\"number\",\"value\":1400}],\"requirements\":[],\"needs\":[{\"id\":\"later\",\"type\":\"figure\",\"words\":\"Later\",\"reads\":[\"at\"],\"spec\":{\"label\":\"Later\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"at + 120\",\"example\":{\"inputs\":{\"at\":1400},\"result\":1520}}}],\"questions\":[]}",[],[],"","");
+  refusesGrounding(rollover,"at + 120",[figureOperand("at","number",0)],"{\"at\":1400}",1520,"never wrapped");
+  let sameDay: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[],\"constants\":[{\"id\":\"at\",\"label\":\"At\",\"measure\":\"number\",\"value\":510}],\"requirements\":[],\"needs\":[{\"id\":\"later\",\"type\":\"figure\",\"words\":\"Later\",\"reads\":[\"at\"],\"spec\":{\"label\":\"Later\",\"format\":\"time_of_day\",\"unit\":\"\",\"formula\":\"at + 90\",\"example\":{\"inputs\":{\"at\":510},\"result\":600}}}],\"questions\":[]}",[],[],"","");
+  admitsGrounding(sameDay,"at + 90",[figureOperand("at","number",0)],"{\"at\":510}",600,"a minute of the same day");
   return null;
 }

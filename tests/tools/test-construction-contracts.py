@@ -20,7 +20,7 @@ STAGE.mkdir(parents=True, exist_ok=True)
 source = STAGE / 'src'
 shutil.rmtree(source, ignore_errors=True)
 source.mkdir(exist_ok=True)
-for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'mechanisms', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment', 'settlement']:
+for name in ['decoded', 'construction-schema', 'stage-schema', 'requirements', 'disclosure', 'plan', 'selection', 'screen', 'custom-fragment', 'source-revisions', 'source-literals', 'inference', 'questions', 'bindings', 'mechanisms', 'operations', 'embedding-policy', 'planning', 'coverage', 'construction-selection', 'formula', 'grounding', 'graphics', 'events', 'select-decisions', 'classification', 'isolated-check', 'admission', 'alignment', 'settlement']:
     shutil.copyfile(EMBEDDING / f'core/{name}.deal', source / f'{name}.deal')
 shutil.copyfile(ROOT / 'tests/tools/fixtures/construction-contracts.deal', source / 'checks.deal')
 shutil.rmtree(STAGE / 'ui', ignore_errors=True)
@@ -83,4 +83,18 @@ assert 'for (let id of bound.attempted) { if (!Object.hasOwn(composition.binding
     'a requested operation the Bind stage could not issue is not recorded as a failed implementation'
 assert 'export function recoverable(settlement: Settlement, need: string, additionAccepted: boolean)' in (ROOT / 'core/settlement.deal').read_text(), \
     'settlement does not distinguish a failed implementation from a proposed addition'
+# Independent grounding is one production predicate the figure part reaches for both the issued formula and the
+# written replacement: a formula and the example written with it are not evidence for each other, so removing
+# either call site leaves a self-consistent but incorrect pair issuable and fails this item.
+parts_source = (ROOT / 'core/parts.deal').read_text()
+assert 'grounding.example(plan,need,available,expression.measure,expression.scale' in parts_source, \
+    'the issued figure formula is not grounded on the plan data independently of its example'
+assert 'grounding.example(plan,writtenNeed as plans.Need,figure.operands,lowered.measure,lowered.scale' in parts_source, \
+    'a written formula replacement is not grounded on the plan data independently of its example'
+formula_source = (ROOT / 'core/formula.deal').read_text()
+assert 'function quotientMeasure(left: Expression, right: Expression): string' in formula_source and \
+    'function unified(left: Expression, right: Expression, operator: string): string' in formula_source, \
+    'the formula grammar does not carry the declared measures that ground units and operand order'
+assert 'measure: string; scale: number;' in formula_source, \
+    'a formula expression does not carry its declared measure and monetary scale'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)
