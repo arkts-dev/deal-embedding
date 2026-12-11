@@ -196,7 +196,11 @@ function product(left: Dim, right: Dim, factor: number): Dim {
   }
   let carried: string = right.currency; if (left.measure === "money") { carried = left.currency; }
   if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:carried,fault:""}; }
-  return money(factorScale(left)+factorScale(right),carried);
+  // A scale below the major unit is still a major amount: a hundredth of euros is euros, so the exponent never goes
+  // below the declared major scale. Multiplying a major amount by a hundred does reach minor units.
+  let productScale: number = factorScale(left)+factorScale(right);
+  if (productScale < 0) { productScale = 0; }
+  return money(productScale,carried);
 }
 // The one dimension a quotient is expressed in. A dimensionless denominator divides the amount without changing
 // what it is expressed in, a declared denominator of the same measure yields a plain ratio, and every other
@@ -235,7 +239,13 @@ function quotient(left: Dim, right: Dim, factor: number): Dim {
   // major units and cents divided by ten are still cents, so the divisor's own exponent is subtracted. The divisor is
   // a quantity, so the quotient keeps the numerator's currency.
   if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:left.currency,fault:""}; }
-  return money(left.scale-factorScale(right),left.currency);
+  // A division leaves a major amount major: euros divided by a hundred are still euros, and only a minor-unit amount
+  // divided by an exact hundred reaches the major unit. Any other divisor is ordinary magnitude within the operand's own
+  // scale, so cents divided by ten or by a thousand stay cents.
+  if (left.scale === 0) { return money(0,left.currency); }
+  let quotientScale: number = left.scale-factorScale(right);
+  if (quotientScale < 0) { quotientScale = 0; }
+  return money(quotientScale,left.currency);
 }
 function atom(parser: Parser): Expression {
   let token: string = take(parser);

@@ -2290,11 +2290,16 @@ export function figureRejects(): string {
   let averagePlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"total\",\"label\":\"Total\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":90},{\"id\":\"items\",\"label\":\"Items\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"avg\",\"type\":\"figure\",\"words\":\"Average\",\"reads\":[\"total\",\"items\"],\"spec\":{\"label\":\"Average\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"total / items\",\"example\":{\"inputs\":{\"total\":90,\"items\":3},\"result\":30}}}],\"questions\":[]}",[],[],"","");
   let averageDefinitions: parts.Definitions = parts.defineWithProviders(averagePlan,[]);
   groundedFigure(averageDefinitions,"avg","an amount per item");
-  // The emitted readiness is the declared case itself, from the one predicate the parts owner shares with this policy.
-  insist((grounding.resultCaseSource("money","EUR","state.avg")).includes("Math.round"),"a money figure's readiness carries no declared scale: "+grounding.resultCaseSource("money","EUR","state.avg"));
-  insist((grounding.resultCaseSource("count","","state.avg")).includes("Math.floor") && (grounding.resultCaseSource("count","","state.avg")).includes(">= 0"),"a count figure's readiness carries no declared case: "+grounding.resultCaseSource("count","","state.avg"));
+  // The assembled part emits the declared case as the figure readiness and the declared unit's scale as the money draft
+  // domain, evaluated here on the emitted computations rather than on the policy alone.
+  let averageChoices: constructionSelection.Choice[] = [{need:"avg",alternative:"part_avg",status:"selected",reason:""}];
+  let averageBuilt: parts.Built = parts.buildWithProviders(averagePlan,averageDefinitions,averageChoices,bindings.create([]),null,clockConfig());
+  let averageReady: string = ""; let averageDomain: string = "";
+  for (let computation of averageBuilt.computations) { if (computation.field === "avg") { averageReady = computation.ready; } if (computation.field === "total") { averageDomain = computation.ready; } }
+  insist((averageReady).includes("Math.round"),"the emitted money figure readiness carries no declared scale: "+averageReady);
+  insist((averageDomain).includes("Math.round"),"the emitted money draft domain carries no declared unit scale: "+averageDomain);
   insist(grounding.representableAt(1.01,2) && !grounding.representableAt(1.005,2),"the money scale predicate admits or refuses the wrong hundredth");
-  insist(grounding.representableAt(1235011.41,2) && !grounding.representableAt(1000000000.375,2),"the money scale predicate does not hold at every magnitude");
+  insist(grounding.representableAt(1235011.41,2) && !grounding.representableAt(1000000000.375,2) && !grounding.representableAt(1000000000.0000005,2),"the money scale predicate does not hold at every magnitude");
   let invertedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"total\",\"label\":\"Total\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":90},{\"id\":\"items\",\"label\":\"Items\",\"kind\":\"count\",\"measure\":\"count\",\"value\":3,\"min\":1,\"max\":3}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"avg\",\"type\":\"figure\",\"words\":\"Average\",\"reads\":[\"total\",\"items\"],\"spec\":{\"label\":\"Average\",\"format\":\"plain\",\"unit\":\"\",\"formula\":\"items / total\",\"example\":{\"inputs\":{\"items\":3,\"total\":90},\"result\":0.03333333333333333}}}],\"questions\":[]}",[],[],"","");
   refusedFigure(invertedPlan,parts.defineWithProviders(invertedPlan,[]),"avg","Formula divides count by money");
   // The quantity-denominator rule holds for every measured numerator, so a duration per item is grounded.
@@ -2313,8 +2318,8 @@ export function figureRejects(): string {
   // A product shifts the money scale by the factor's own exponent exactly as the quotient of the same pair shifts it back.
   let minorProduct: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":2.5,\"min\":0,\"max\":1000}],\"constants\":[{\"id\":\"hundred\",\"label\":\"Hundred\",\"measure\":\"number\",\"value\":100}],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\",\"hundred\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"cents\",\"formula\":\"price * hundred\",\"example\":{\"inputs\":{\"price\":2.5,\"hundred\":100},\"result\":250}}}],\"questions\":[]}",[],[],"","");
   groundedFigure(parts.defineWithProviders(minorProduct,[]),"amount","the major-to-minor product");
-  let roundTripPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"net\",\"label\":\"Net\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"net\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"net / 100 * 100\",\"example\":{\"inputs\":{\"net\":100},\"result\":100}}}],\"questions\":[]}",[],[],"","");
-  groundedFigure(parts.defineWithProviders(roundTripPlan,[]),"amount","the converted round trip");
+  let roundTripPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"net\",\"label\":\"Net\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":100}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"net\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"net / 100\",\"example\":{\"inputs\":{\"net\":100},\"result\":1}}}],\"questions\":[]}",[],[],"","");
+  groundedFigure(parts.defineWithProviders(roundTripPlan,[]),"amount","a hundredth of a major amount");
   // A minor-unit spelling names the currency it is written in, and one currency spelled as a name is the same currency.
   let minorCurrencyPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"USD cents\",\"value\":250,\"min\":0,\"max\":100000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR cents\",\"formula\":\"price\",\"example\":{\"inputs\":{\"price\":250},\"result\":250}}}],\"questions\":[]}",[],[],"","");
   refusedFigure(minorCurrencyPlan,parts.defineWithProviders(minorCurrencyPlan,[]),"amount","a currency conversion must be explicit");
@@ -2394,7 +2399,12 @@ export function figureRejects(): string {
   let halvedPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"items\",\"label\":\"Items\",\"kind\":\"count\",\"measure\":\"count\",\"value\":4}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"items\"],\"spec\":{\"label\":\"Total\",\"format\":\"count\",\"unit\":\"\",\"formula\":\"items / 2\",\"example\":{\"inputs\":{\"items\":4},\"result\":2}}}],\"questions\":[]}",[],[],"","");
   let halvedDefinitions: parts.Definitions = parts.defineWithProviders(halvedPlan,[]);
   groundedFigure(halvedDefinitions,"total","a count halved at the example");
-  insist((grounding.resultCaseSource("count","","state.total")).includes("Math.floor"),"a count figure publishes without its declared case as readiness");
+  let countChoices: constructionSelection.Choice[] = [{need:"total",alternative:"part_total",status:"selected",reason:""}];
+  let countBuilt: parts.Built = parts.buildWithProviders(halvedPlan,halvedDefinitions,countChoices,bindings.create([]),null,clockConfig());
+  let countReady: string = "";
+  for (let computation of countBuilt.computations) { if (computation.field === "total") { countReady = computation.ready; } }
+  insist((countReady).includes("Math.floor"),"the emitted count figure readiness carries no declared case: "+countReady);
+  insist((countReady).includes(">= 0"),"the emitted count figure readiness carries no nonnegativity: "+countReady);
   let subCentPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR\",\"value\":200,\"min\":0,\"max\":1000}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"price * 0.005\",\"example\":{\"inputs\":{\"price\":200},\"result\":1}}}],\"questions\":[]}",[],[],"","");
   let subCentDefinitions: parts.Definitions = parts.defineWithProviders(subCentPlan,[]);
   refusedFigure(subCentPlan,subCentDefinitions,"amount","a money result must be representable at the figure's declared scale");

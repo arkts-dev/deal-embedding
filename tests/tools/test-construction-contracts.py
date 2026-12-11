@@ -99,8 +99,10 @@ assert 'function quotient(left: Dim, right: Dim, factor: number): Dim' in formul
     'the formula grammar does not carry the declared measures that ground units and operand order'
 assert 'function timeConverted(measure: string, factor: number, divided: boolean): Dim' in formula_source, \
     'the formula grammar does not record the declared seconds-to-minutes conversion or its unmatched direction'
-assert 'return money(left.scale-factorScale(right),left.currency);' in formula_source, \
-    'a money quotient does not shift by the divisor' + "'" + ' conversion exponent and keep its currency'
+assert 'if (left.scale === 0) { return money(0,left.currency); }' in formula_source, \
+    'a money quotient shifts a major amount out of its unit instead of leaving it major'
+assert 'if (productScale < 0) { productScale = 0; }' in formula_source, \
+    'a money product leaves a below-major scale instead of the major amount it is'
 assert 'if (right.measure === "count" && !dimensionless(left.measure))' in formula_source, \
     'a count denominator is not treated as a quantity, so an amount or duration per item has no measure'
 assert 'if (left.measure === "percent" && !dimensionless(right.measure))' in formula_source, \
