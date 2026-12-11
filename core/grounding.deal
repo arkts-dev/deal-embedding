@@ -33,19 +33,22 @@ function withoutWord(text: string, word: string): string {
   return result;
 }
 // The code a currency declaration names, so one currency spelled as a qualified name, a bare name, a symbol or a code
-// compares equal. A qualified name keeps its qualifier: "canadian dollars" is cad and never the usd that an unqualified
-// dollar would name. Anything unrecognised stays its own declaration, so two different currencies never compare equal.
+// compares equal. A qualified name keeps its qualifier: "canadian dollars" and "canadian cents" are cad and never the usd
+// an unqualified dollar would name. Anything unrecognised stays its own declaration, so two different currencies never
+// compare equal and no qualified name is guessed to be another currency.
 function currencyCode(text: string): string {
-  if (text.includes("cad") || text.includes("canadian dollar")) { return "cad"; }
-  if (text.includes("aud") || text.includes("australian dollar")) { return "aud"; }
-  if (text.includes("nzd") || text.includes("new zealand dollar")) { return "nzd"; }
-  if (text.includes("sgd") || text.includes("singapore dollar")) { return "sgd"; }
-  if (text.includes("hkd") || text.includes("hong kong dollar")) { return "hkd"; }
-  if (text.includes("eur") || text.includes("euro") || text.includes("€")) { return "eur"; }
-  if (text.includes("usd") || text.includes("dollar") || text.includes("$")) { return "usd"; }
-  if (text.includes("gbp") || text.includes("pound") || text.includes("£")) { return "gbp"; }
-  if (text.includes("chf") || text.includes("franc")) { return "chf"; }
-  if (text.includes("jpy") || text.includes("yen") || text.includes("¥")) { return "jpy"; }
+  if (text.includes("canadian")) { return "cad"; }
+  if (text.includes("australian")) { return "aud"; }
+  if (text.includes("new zealand")) { return "nzd"; }
+  if (text.includes("singapore")) { return "sgd"; }
+  if (text.includes("hong kong")) { return "hkd"; }
+  if (text.includes("jamaican")) { return "jmd"; }
+  if (text.includes("taiwan")) { return "twd"; }
+  if (text === "usd" || text === "us dollar" || text === "us dollars" || text === "united states dollar" || text === "united states dollars" || text === "american dollars" || text === "dollar" || text === "dollars" || text === "$") { return "usd"; }
+  if (text === "eur" || text === "euro" || text === "euros" || text === "€") { return "eur"; }
+  if (text === "gbp" || text === "pound" || text === "pounds" || text === "sterling" || text === "£") { return "gbp"; }
+  if (text === "chf" || text === "franc" || text === "francs") { return "chf"; }
+  if (text === "jpy" || text === "yen" || text === "¥") { return "jpy"; }
   return text;
 }
 // The currency a declared money unit names. The scale words of a minor-unit spelling are stripped rather than the whole
@@ -61,14 +64,15 @@ export function declaredCurrency(unit: string): string {
   if (rest === "") { return ""; }
   return currencyCode(rest);
 }
-// The exponent the figure's published value must be representable at. A declared fixed `decimals` is
-// authoritative; otherwise money keeps its declared unit's own smallest increment, which is one whole minor unit of
-// a value expressed in minor units and its hundredth for a value in major units.
-function representable(decimals: number, unit: string): number {
-  if (decimals >= 0) { return decimals; }
+// The exponent a money value is expressed in, derived from its declared unit alone: one whole minor unit for a value
+// expressed in minor units and its hundredth for a value in major units. A declared `decimals` count is the
+// presentation's rounding, not the amount's scale, and an undeclared unit decides no exponent at all.
+export function moneyExponent(unit: string): number {
   if (!declaresUnit(unit)) { return -1; }
   return 2-unitScale(unit);
 }
+// The emitted control of a money input spelled in minor units admits whole minor units only; the same rule holds here.
+export function minorUnits(unit: string): boolean { return unit.endsWith("cents") || unit.endsWith("minor units"); }
 function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
   let scaled: number = value*Math.pow(10,exponent);
@@ -100,7 +104,7 @@ function declaredMeasure(measure: string): string { if (measure === "number") { 
 // The declared result case of one value: a count is a whole nonnegative quantity, a duration is nonnegative,
 // a time of day is an integral minute of the shared 0-1439 domain and is never wrapped, and a money value is
 // representable at the figure's own scale (docs/spec-v0.9.md:233,263).
-function resultCase(format: string, decimals: number, unit: string, value: number, located: string, exact: boolean): void {
+function resultCase(format: string, unit: string, value: number, located: string): void {
   if (!Number.isFinite(value)) { s.reject(located+": the result is not finite"); }
   if (format === "count") {
     if (Math.floor(value) !== value) { s.reject(located+": a count result must be integral, this one is "+s.encode(value)); }
@@ -110,13 +114,9 @@ function resultCase(format: string, decimals: number, unit: string, value: numbe
   if (format === "time_of_day") {
     if (Math.floor(value) !== value || value < 0 || value > 1439) { s.reject(located+": a time_of_day result must be an integral minute of the shared 0-1439 domain and is never wrapped, this one is "+s.encode(value)); }
   }
-  // Representability at the declared scale is judged on the issued example, the one value the plan claims as its
-  // worked result. A declared input boundary is a domain check - a count stays whole, a duration nonnegative, a time of
-  // day inside the shared day - and a presentation's rounding is not a contradiction of the calculation itself.
-  if (exact) {
-    if (format === "money") { if (!representableAt(value,representable(decimals,unit))) { s.reject(located+": a money result must be representable at the figure's declared scale and this one is "+s.encode(value)); } }
-    if (format !== "money" && decimals >= 0) { if (!representableAt(value,decimals)) { s.reject(located+": the result is not representable at the figure's declared "+String(decimals)+" decimals and this one is "+s.encode(value)); } }
-  }
+  // Money keeps its declared scale, and minor-unit arithmetic is exact: a fractional minor unit is not a money value,
+  // whatever the presentation rounds it to.
+  if (format === "money") { if (!representableAt(value,moneyExponent(unit))) { s.reject(located+": a money result must be representable at the figure's declared scale and this one is "+s.encode(value)); } }
 }
 // One test operand list: the issued operands with the values the example supplies and, where a boundary is
 // being probed, that one editable operand moved to the boundary value.
@@ -145,7 +145,6 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
   if (expression.fault !== "") { s.reject(expression.fault); }
   let format: string = s.text(need.spec.format);
   let unit: string = s.text(need.spec.unit);
-  let decimals: number = -1; if (Object.hasOwn(need.spec,"decimals")) { decimals = need.spec.decimals as number; }
   // The presentation's own measure: an implicit unit conversion is never grounded by a matching example, so the
   // computed measure must equal what the figure publishes - an unconverted seconds value is not minutes, and a
   // percent figure is not a count.
@@ -181,6 +180,8 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
       if (input.kind === "count" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the count input "+input.id+", which holds integrals only"); }
       // Time and date carry their own domain: an integral minute of the shared day, and an integral local day.
       if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439)) { s.reject("the example uses "+s.encode(value)+" for the time input "+input.id+", which holds an integral minute of day 0-1439"); }
+      // A money input spelled in minor units admits whole minor units only, exactly as its emitted control does.
+      if (input.measure === "money" && minorUnits(input.unit) && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the minor-unit money input "+input.id+", which holds whole minor units"); }
       if (input.kind === "date" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the date input "+input.id+", which holds an integral day"); }
       if (input.kind === "choice" && (Math.floor(value) !== value || value < 0 || value >= input.options.length)) { s.reject("the example uses "+s.encode(value)+" for the choice input "+input.id+", which holds an issued option index"); }
       if (Object.hasOwn(input,"min")) { if (value < (input.min as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", below its declared minimum "+s.encode(input.min as number)); } }
@@ -209,10 +210,10 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
         if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); }
       } else {
         if (!Object.hasOwn(evaluated,"number")) { s.reject(where+": the value is not decidable"); }
-        resultCase(format,decimals,unit,evaluated.number as number,where,false);
+        resultCase(format,unit,evaluated.number as number,where);
       }
     }
   }
-  resultCase(format,decimals,unit,result,"the example result",true);
+  resultCase(format,unit,result,"the example result");
 }
 export function main(): void { return; }

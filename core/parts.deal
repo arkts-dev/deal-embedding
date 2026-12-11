@@ -125,7 +125,9 @@ export function clockHelpers(): string {
   source = source+"export function clockRemaining(duration: number, elapsed: number): number { if (duration - elapsed < 0) { return 0; } return duration - elapsed; }";
   return source;
 }
-function minorUnits(unit: string): boolean { return unit.endsWith("cents") || unit.endsWith("minor units"); }
+// One rule for a minor-unit spelling, shared with the figure grounder: the emitted draft domain and the example
+// grounder both read it from here.
+function minorUnits(unit: string): boolean { return grounding.minorUnits(unit); }
 // The checked decimal domain of one numeric draft input, as emitted source over the buffer read the
 // caller names: the committed draft reads its state field, and an edit admits the action's value
 // through this same grammar, integrality, money and bound rule. One expression serves both, so an

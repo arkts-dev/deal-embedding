@@ -122,8 +122,12 @@ assert 'if (format === "time_of_day") { return "minutes"; }' in grounding_source
     'a time of day figure declares no dimension, so a monetary or duration expression is published as a clock time'
 assert 'rest = withoutWord(rest,"cent");' in grounding_source and 'function currencyCode(text: string): string' in grounding_source, \
     'a minor-unit declaration or a spelled-out currency name does not decide the currency it names'
-assert 'if (text.includes("cad") || text.includes("canadian dollar")) { return "cad"; }' in grounding_source, \
+assert 'if (text.includes("canadian")) { return "cad"; }' in grounding_source and 'if (text === "usd" || text === "us dollar"' in grounding_source, \
     'a qualified currency name is collapsed to the code of a different currency'
+assert 'export function moneyExponent(unit: string): number' in grounding_source and 'if (format === "money") { if (!representableAt(value,moneyExponent(unit)))' in grounding_source, \
+    'a declared display count is treated as the money value scale instead of the declared unit'
+assert 'export function minorUnits(unit: string): boolean' in grounding_source and 'which holds whole minor units' in grounding_source, \
+    'a minor-unit money input admits a fractional example the emitted control can never hold'
 assert 'if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439))' in grounding_source and \
     'boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;' in grounding_source, \
     'a time input' + "'" + ' own domain is neither validated nor probed at the ends of the day'
