@@ -149,10 +149,9 @@ assert 'low = quantizeLow(input.min as number, scale);' in grounding_source and 
 assert 'return "(Math.abs("+scaled+") <= 9007199254740991 && Math.abs("+scaled+" - Math.round("+scaled+")) <= 4.440892098500626e-16 * Math.max(1, Math.abs("+scaled+")))";' in grounding_source and \
     'if (!(Math.abs(scaled) <= 9007199254740991)) { return false; }' in grounding_source, \
     'the emitted scale readiness and the grounder use different bounds or tolerances, so they decide different values'
-assert 'function exhausted(): number { return 4096; }' in grounding_source and \
-    'return wholeDomain(low,high,step);' in grounding_source and \
-    'rejectIfOutsideCase(format,unit,formula.fold(prepared,input.id,step)' in grounding_source, \
-    'a bounded whole-number domain is sampled instead of judged at every value it can hold'
+assert 'function exhausted' not in grounding_source and 'formula.evaluate(prepared,input.id,step)' in grounding_source and \
+    'return wholeDomain(low,high,step);' in grounding_source, \
+    'a bounded whole-number domain is sampled or compiled per value instead of judged at every value it can hold'
 assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \
     'a percent quotient does not keep its hundredths until they are divided out'
 assert 'Formula mixes declared currencies: ' in formula_source, \

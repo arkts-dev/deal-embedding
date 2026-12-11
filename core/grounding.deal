@@ -85,7 +85,9 @@ export function minorUnits(unit: string): boolean {
 // The emitted form of the exponent test, so the shipped readiness and the grounder apply one rule: scaling a value by
 // the exponent's decades leaves no fraction, tolerating the binary64 error of the scaling itself.
 export function representableSource(value: string, exponent: number): string {
-  if (exponent < 0) { return ""; }
+  // With no declared scale only the exactness bound applies, which is the term the emitted money draft and figure
+  // readiness state.
+  if (exponent < 0) { return "(Math.abs("+value+") <= 9007199254740991)"; }
   let scaled: string = "("+value+" * "+String(Math.pow(10,exponent))+")";
   // The exactness bound and the two-ulp tolerance are the ones the grounder's own comparison applies, so the shipped
   // readiness and this policy accept and reject the same amounts at every size.
@@ -109,7 +111,9 @@ function scaleTolerance(scaled: number): number { return 4.440892098500626e-16*M
 // Minor-unit arithmetic is exact within the safe integer range, and the shipped readiness states the same bound on the
 // scaled magnitude, so a value beyond it is representable at no exponent.
 export function representableAt(value: number, exponent: number): boolean {
-  if (exponent < 0) { return true; }
+  // A value whose unit declares no scale is still bounded by exact minor-unit arithmetic, exactly as the emitted
+  // readiness states it.
+  if (exponent < 0) { return Math.abs(value) <= 9007199254740991; }
   let scaled: number = value*Math.pow(10,exponent);
   if (!(Math.abs(scaled) <= 9007199254740991)) { return false; }
   let nearest: number = Math.round(scaled);
@@ -125,9 +129,7 @@ function wholeDomain(low: number, high: number, step: number): Domain {
   return {probes:probes,empty:false,complete:true,low:low,high:high,step:step};
 }
 function sampledDomain(probes: number[]): Domain { return {probes:probes,empty:false,complete:false,low:0,high:0,step:1}; }
-// The number of reachable values a bounded whole-number domain is judged at one by one. It is above every domain the plan
-// schema declares for a count, a time of day, a date or a minor-unit amount in the shipped fixtures and plans.
-function exhausted(): number { return 4096; }
+
 function emptyDomain(): Domain { let probes: number[] = []; return {probes:probes,empty:true,complete:false,low:0,high:0,step:1}; }
 // The bounded number of reachable values probed from a one-sided bound, so an undeclared side stays unbounded instead
 // of being defaulted to zero while the sweep still stays finite.
@@ -178,7 +180,7 @@ function reachableDomain(input: plans.Input, source: string): Domain {
   // breakpoints are computed rather than spelled. A grid far wider than any plan declares is probed at its ends, near
   // each end and at evenly spaced values, and the emitted readiness carries the same case for the rest.
   let whole: boolean = input.kind === "count" || input.kind === "time" || input.kind === "date" || places === 0;
-  if (grid && whole && boundedLow && boundedHigh && (high-low)/step <= exhausted()) { return wholeDomain(low,high,step); }
+  if (grid && whole && boundedLow && boundedHigh) { return wholeDomain(low,high,step); }
   let probes: number[] = [];
   if (boundedLow && boundedHigh) {
     probes[probes.length] = low; probes[probes.length] = high;
@@ -338,7 +340,10 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
       // Every reachable value of a bounded whole-number domain is judged, folded from one prepared program.
       let step: number = reachable.low;
       while (step <= reachable.high) {
-        rejectIfOutsideCase(format,unit,formula.fold(prepared,input.id,step),"the formula at "+input.id+" = "+s.encode(step));
+        let computed: number = formula.evaluate(prepared,input.id,step);
+        let where: string = "the formula at "+input.id+" = "+s.encode(step);
+        if (computed !== computed) { s.reject(where+": the value is not decidable"); }
+        resultCase(format,unit,computed,where);
         step = step+reachable.step;
       }
       continue;

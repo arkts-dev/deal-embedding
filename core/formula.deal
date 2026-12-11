@@ -17,7 +17,29 @@ export class Operand { id: string; expression: string; type: string; dependency:
 export class Expression { source: string; type: string; dependencies: string[]; number?: number; boolean?: boolean; datum: boolean; measure: string; scale: number; known: boolean; currency: string; fault: string; }
 // `compact` parses for a value only: a probe folds the same tokens many times and never reads the source text back, so
 // the per-node spelling is not built for it.
-class Parser { tokens: string[]; index: number; operands: Operand[]; dependencies: string[]; compact: boolean; }
+class Parser { tokens: string[]; index: number; operands: Operand[]; dependencies: string[]; compact: boolean; recording: boolean; ops: number[]; args: number[]; literals: number[]; }
+// A prepared program also records the value-only operator list the probe evaluates, so one non-compiling pass judges
+// every reachable value of a bounded domain. Nothing else reads it.
+function emit(parser: Parser, code: number, data: number): void {
+  if (!parser.recording) { return; }
+  parser.ops[parser.ops.length] = code; parser.args[parser.args.length] = data;
+}
+// The operator codes the probe's single-pass evaluation uses: a literal, an operand, the unary and binary operators,
+// the conditional and the listed calls.
+function binaryCode(operator: string): number {
+  if (operator === "+") { return 10; } if (operator === "-") { return 11; }
+  if (operator === "*") { return 12; } if (operator === "/") { return 13; }
+  if (operator === "<") { return 14; } if (operator === "<=") { return 15; }
+  if (operator === ">") { return 16; } if (operator === ">=") { return 17; }
+  if (operator === "===") { return 18; } if (operator === "!==") { return 19; }
+  if (operator === "&&") { return 20; } return 21;
+}
+function callCode(name: string): number {
+  if (name === "floor") { return 30; } if (name === "ceil") { return 31; }
+  if (name === "round") { return 32; } if (name === "abs") { return 33; }
+  if (name === "sqrt") { return 34; } if (name === "min") { return 35; }
+  if (name === "max") { return 36; } return 37;
+}
 // The emitted spelling of one node, built only when the caller keeps sources.
 function spelled(parser: Parser, text: string): string { if (parser.compact) { return ""; } return text; }
 // `pow` is the ECMAScript binary64 power of DEAL v1.6's `Math.pow`: the folded value and
@@ -260,6 +282,7 @@ function atom(parser: Parser): Expression {
     let inner: Expression = atom(parser); let type: string = "number"; if (token === "!") { type = "boolean"; }
     if (inner.type !== type) { s.reject("Unary formula type"); }
     let dimension: Dim = dimensionOf(inner); if (type === "boolean") { dimension = {measure:"",scale:0,known:true,currency:"",fault:dimension.fault}; }
+    emit(parser,token === "!" ? 4 : 3, 0);
     let result: Expression = measured(spelled(parser,"("+token+inner.source+")"),type,dimension);
     if (type === "number" && Object.hasOwn(inner,"number")) { result.number = -(inner.number as number); }
     if (type === "boolean" && Object.hasOwn(inner,"boolean")) { result.boolean = !(inner.boolean as boolean); }
@@ -273,7 +296,9 @@ function atom(parser: Parser): Expression {
     // throws a host Error that no caller classifies. The literal is checked here and a malformed formula
     // rejects with its located reason instead of aborting the request.
     let number: number = 0; try { number = JSON.parse(token); } catch (unknownError) { s.reject("Invalid formula literal: "+token); } s.finite(number);
-    let literal: Expression = measured(spelled(parser,s.encode(number)),"number",dim("",literalScale(number))); literal.number = number; return literal;
+    let literal: Expression = measured(spelled(parser,s.encode(number)),"number",dim("",literalScale(number))); literal.number = number;
+    if (parser.recording) { parser.literals[parser.literals.length] = number; emit(parser,1,parser.literals.length-1); }
+    return literal;
   }
   if (peek(parser) === "(") {
     take(parser); let args: Expression[] = [parse(parser,1)]; while (peek(parser) === ",") { take(parser); args[args.length] = parse(parser,1); } expect(parser,")");
@@ -285,6 +310,7 @@ function atom(parser: Parser): Expression {
       let branch: Dim = unified(dimensionOf(args[1]),dimensionOf(args[2]),"choose");
       let chosen: Dim = branch;
       if (guard.fault !== "") { chosen = {measure:branch.measure,scale:branch.scale,known:branch.known,currency:branch.currency,fault:guard.fault}; }
+      emit(parser,5,0);
       let result: Expression = measured(spelled(parser,"("+args[0].source+" ? "+args[1].source+" : "+args[2].source+")"),args[1].type,chosen);
       for (let arg of args) { if (arg.datum) { result.datum = true; } }
       const condition = args[0].boolean;
@@ -313,6 +339,7 @@ function atom(parser: Parser): Expression {
       }
       dimension = {measure:"",scale:0,known:true,currency:"",fault:recorded};
     }
+    emit(parser,callCode(token),args.length);
     let result: Expression = measured(spelled(parser,call+"("+args.map((arg: Expression): string => arg.source).join(",")+")"),"number",dimension);
     for (let arg of args) { if (arg.datum) { result.datum = true; } }
     const n = args[0].number;
@@ -322,7 +349,8 @@ function atom(parser: Parser): Expression {
     }
     return result;
   }
-  for (let operand of parser.operands) { if (operand.id === token) { if (operand.dependency !== "" && !s.contains(parser.dependencies,operand.dependency)) { parser.dependencies[parser.dependencies.length] = operand.dependency; } let measure: string = ""; let scale: number = 0; let known: boolean = true; let currency: string = ""; if (Object.hasOwn(operand,"measure")) { measure = operand.measure as string; } if (Object.hasOwn(operand,"scale")) { scale = operand.scale as number; } if (Object.hasOwn(operand,"known")) { known = operand.known as boolean; } if (Object.hasOwn(operand,"currency")) { currency = operand.currency as string; } let result: Expression = measured(operand.expression,operand.type,{measure:measure,scale:scale,known:known,currency:currency,fault:""}); if (Object.hasOwn(operand,"value")) { result.number = operand.value as number; } else if (Object.hasOwn(operand,"datum")) { result.number = operand.datum as number; result.datum = true; } return result; } }
+  for (let operand of parser.operands) { if (operand.id === token) { if (operand.dependency !== "" && !s.contains(parser.dependencies,operand.dependency)) { parser.dependencies[parser.dependencies.length] = operand.dependency; } let measure: string = ""; let scale: number = 0; let known: boolean = true; let currency: string = ""; if (Object.hasOwn(operand,"measure")) { measure = operand.measure as string; } if (Object.hasOwn(operand,"scale")) { scale = operand.scale as number; } if (Object.hasOwn(operand,"known")) { known = operand.known as boolean; } if (Object.hasOwn(operand,"currency")) { currency = operand.currency as string; } if (parser.recording) { let position: number = 0; let found: number = -1; for (let candidate of parser.operands) { if (candidate.id === operand.id) { found = position; } position = position+1; } emit(parser,2,found); }
+    let result: Expression = measured(operand.expression,operand.type,{measure:measure,scale:scale,known:known,currency:currency,fault:""}); if (Object.hasOwn(operand,"value")) { result.number = operand.value as number; } else if (Object.hasOwn(operand,"datum")) { result.number = operand.datum as number; result.datum = true; } return result; } }
   return s.reject("Unissued formula operand: "+token);
 }
 function parse(parser: Parser, minimum: number): Expression {
@@ -354,6 +382,7 @@ function parse(parser: Parser, minimum: number): Expression {
       else if (operator === "*") { dimension = product(dimensionOf(left),dimensionOf(right),factor); }
       else { dimension = quotient(dimensionOf(left),dimensionOf(right),factor); }
     }
+    emit(parser,binaryCode(operator),0);
     let result: Expression = measured(spelled(parser,"("+left.source+" "+operator+" "+right.source+")"),type,dimension);
     if (left.datum || right.datum) { result.datum = true; }
     if (Object.hasOwn(left,"number") && Object.hasOwn(right,"number")) {
@@ -368,22 +397,72 @@ function parse(parser: Parser, minimum: number): Expression {
 }
 export function compile(source: string, operands: Operand[]): Expression {
   if (source.length > 300) { s.reject("Formula length"); }
-  let parser: Parser = {tokens:tokenize(source),index:0,operands:operands,dependencies:[],compact:false};
+  let parser: Parser = {tokens:tokenize(source),index:0,operands:operands,dependencies:[],compact:false,recording:false,ops:[],args:[],literals:[]};
   let result: Expression = parse(parser,1); if (parser.index !== parser.tokens.length) { s.reject("Trailing formula syntax"); } result.dependencies = parser.dependencies; return result;
 }
 // One formula prepared for a probe: the tokens are the same for every value an operand takes, so a caller folds the
 // program once per value instead of re-tokenizing the source each time. Only the operand named by the probe carries the
 // value; every other operand keeps the data it was issued with.
-export class Program { tokens: string[]; operands: Operand[]; }
+export class Program { tokens: string[]; operands: Operand[]; ops: number[]; args: number[]; literals: number[]; }
 export function program(source: string, operands: Operand[]): Program {
   if (source.length > 300) { s.reject("Formula length"); }
-  return {tokens:tokenize(source),operands:operands};
+  let prepared: Program = {tokens:tokenize(source),operands:operands,ops:[],args:[],literals:[]};
+  let parser: Parser = {tokens:prepared.tokens,index:0,operands:operands,dependencies:[],compact:true,recording:true,ops:prepared.ops,args:prepared.args,literals:prepared.literals};
+  let checked: Expression = parse(parser,1);
+  if (parser.index !== parser.tokens.length) { s.reject("Trailing formula syntax"); }
+  prepared.ops = parser.ops; prepared.args = parser.args; prepared.literals = parser.literals;
+  return prepared;
+}
+// One value the prepared program computes, without compiling anything: the recorded operator codes are evaluated on a
+// numeric stack. A boolean sub-value is 1 or 0, a conditional selects one of its two branches, and an operand without
+// data makes the value undecidable.
+function undecided(): number { return 0/0; }
+function applyBinary(code: number, left: number, right: number): number {
+  if (code === 10) { return left+right; } if (code === 11) { return left-right; }
+  if (code === 12) { return left*right; } if (code === 13) { return left/right; }
+  if (code === 14) { return left < right ? 1 : 0; } if (code === 15) { return left <= right ? 1 : 0; }
+  if (code === 16) { return left > right ? 1 : 0; } if (code === 17) { return left >= right ? 1 : 0; }
+  if (code === 18) { return left === right ? 1 : 0; } if (code === 19) { return left !== right ? 1 : 0; }
+  if (code === 20) { return left !== 0 && right !== 0 ? 1 : 0; } return left !== 0 || right !== 0 ? 1 : 0;
+}
+function applyCall(code: number, first: number, second: number): number {
+  if (code === 30) { return Math.floor(first); } if (code === 31) { return Math.ceil(first); }
+  if (code === 32) { return Math.round(first); } if (code === 33) { return Math.abs(first); }
+  if (code === 34) { return Math.sqrt(first); }
+  if (code === 35) { return Math.min(first,second); } if (code === 36) { return Math.max(first,second); }
+  return Math.pow(first,second);
+}
+export function evaluate(prepared: Program, id: string, value: number): number {
+  let stack: number[] = []; let top: number = 0; let index: number = 0;
+  while (index < prepared.ops.length) {
+    let code: number = prepared.ops[index]; let data: number = prepared.args[index]; index = index+1;
+    if (code === 1) { stack[top] = prepared.literals[data]; top = top+1; continue; }
+    if (code === 2) {
+      let operand: Operand = prepared.operands[data];
+      if (operand.id === id) { stack[top] = value; top = top+1; continue; }
+      if (Object.hasOwn(operand,"datum")) { stack[top] = operand.datum as number; top = top+1; continue; }
+      if (Object.hasOwn(operand,"value")) { stack[top] = operand.value as number; top = top+1; continue; }
+      return undecided();
+    }
+    if (code === 3) { top = top-1; stack[top] = -stack[top]; top = top+1; continue; }
+    if (code === 4) { top = top-1; stack[top] = stack[top] === 0 ? 1 : 0; top = top+1; continue; }
+    if (code === 5) { let alternate: number = stack[top-1]; let consequent: number = stack[top-2]; let test: number = stack[top-3]; top = top-3; stack[top] = test !== 0 ? consequent : alternate; top = top+1; continue; }
+    if (code >= 10 && code <= 21) { let right: number = stack[top-1]; let left: number = stack[top-2]; top = top-2; stack[top] = applyBinary(code,left,right); top = top+1; continue; }
+    if (code >= 30 && code <= 37) {
+      if (data === 2) { let second: number = stack[top-1]; let first: number = stack[top-2]; top = top-2; stack[top] = applyCall(code,first,second); top = top+1; }
+      else { top = top-1; stack[top] = applyCall(code,stack[top],0); top = top+1; }
+      continue;
+    }
+    return undecided();
+  }
+  if (top !== 1) { return undecided(); }
+  return stack[0];
 }
 export function fold(prepared: Program, id: string, value: number): Expression {
   // The prepared operands are this program's own: only the probed operand's data changes between folds, so no operand array
   // is rebuilt and the tokens are reused.
   for (let operand of prepared.operands) { if (operand.id === id) { operand.datum = value; } }
-  let parser: Parser = {tokens:prepared.tokens,index:0,operands:prepared.operands,dependencies:[],compact:true};
+  let parser: Parser = {tokens:prepared.tokens,index:0,operands:prepared.operands,dependencies:[],compact:true,recording:false,ops:[],args:[],literals:[]};
   let result: Expression = parse(parser,1); if (parser.index !== parser.tokens.length) { s.reject("Trailing formula syntax"); } result.dependencies = parser.dependencies; return result;
 }
 // A written formula is lowered through the same restricted grammar to checked helpers for floor,
