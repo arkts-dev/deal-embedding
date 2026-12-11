@@ -97,10 +97,14 @@ formula_source = (ROOT / 'core/formula.deal').read_text()
 assert 'function quotient(left: Dim, right: Dim, factor: number): Dim' in formula_source and \
     'function unified(left: Dim, right: Dim, operator: string): Dim' in formula_source, \
     'the formula grammar does not carry the declared measures that ground units and operand order'
-assert 'function timeConverted(measure: string, factor: number, divided: boolean): string' in formula_source, \
-    'the formula grammar does not record the declared seconds-to-minutes conversion'
-assert 'return money(left.scale-right.scale,"");' in formula_source, \
-    'a money quotient does not shift by the divisor' + "'" + ' declared exponent'
+assert 'function timeConverted(measure: string, factor: number, divided: boolean): Dim' in formula_source, \
+    'the formula grammar does not record the declared seconds-to-minutes conversion or its unmatched direction'
+assert 'return money(left.scale-right.scale,left.currency);' in formula_source, \
+    'a money quotient does not shift by the divisor' + "'" + ' declared exponent and keep its currency'
+assert 'if (left.measure === "money" && right.measure === "count")' in formula_source, \
+    'a count denominator is not treated as a quantity, so an amount per item has no measure'
+assert 'Formula multiplies two declared money values: ' in formula_source, \
+    'a product of two money values drops its currency instead of recording the contradiction'
 assert 'return dim("percent",shift);' in formula_source and 'if (shift === 0) { return dim("number",0); }' in formula_source, \
     'a percent quotient does not keep its hundredths until they are divided out'
 assert 'Formula mixes declared currencies: ' in formula_source, \

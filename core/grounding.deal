@@ -69,7 +69,7 @@ export function presentationMeasure(format: string): string {
 // The declared result case of one value: a count is a whole nonnegative quantity, a duration is nonnegative,
 // a time of day is an integral minute of the shared 0-1439 domain and is never wrapped, and a money value is
 // representable at the figure's own scale (docs/spec-v0.9.md:233,263).
-function resultCase(format: string, decimals: number, unit: string, value: number, located: string): void {
+function resultCase(format: string, decimals: number, unit: string, value: number, located: string, exact: boolean): void {
   if (!Number.isFinite(value)) { s.reject(located+": the result is not finite"); }
   if (format === "count") {
     if (Math.floor(value) !== value) { s.reject(located+": a count result must be integral, this one is "+s.encode(value)); }
@@ -79,8 +79,13 @@ function resultCase(format: string, decimals: number, unit: string, value: numbe
   if (format === "time_of_day") {
     if (Math.floor(value) !== value || value < 0 || value > 1439) { s.reject(located+": a time_of_day result must be an integral minute of the shared 0-1439 domain and is never wrapped, this one is "+s.encode(value)); }
   }
-  if (format === "money") { if (!representableAt(value,representable(decimals,unit))) { s.reject(located+": a money result must be representable at the figure's declared scale and this one is "+s.encode(value)); } }
-  if (format !== "money" && decimals >= 0) { if (!representableAt(value,decimals)) { s.reject(located+": the result is not representable at the figure's declared "+String(decimals)+" decimals and this one is "+s.encode(value)); } }
+  // Representability at the declared scale is judged on the issued example, the one value the plan claims as its
+  // worked result. A declared input boundary is a domain check - a count stays whole, a duration nonnegative, a time of
+  // day inside the shared day - and a presentation's rounding is not a contradiction of the calculation itself.
+  if (exact) {
+    if (format === "money") { if (!representableAt(value,representable(decimals,unit))) { s.reject(located+": a money result must be representable at the figure's declared scale and this one is "+s.encode(value)); } }
+    if (format !== "money" && decimals >= 0) { if (!representableAt(value,decimals)) { s.reject(located+": the result is not representable at the figure's declared "+String(decimals)+" decimals and this one is "+s.encode(value)); } }
+  }
 }
 // One test operand list: the issued operands with the values the example supplies and, where a boundary is
 // being probed, that one editable operand moved to the boundary value.
@@ -159,10 +164,10 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
         if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); }
       } else {
         if (!Object.hasOwn(evaluated,"number")) { s.reject(where+": the value is not decidable"); }
-        resultCase(format,decimals,unit,evaluated.number as number,where);
+        resultCase(format,decimals,unit,evaluated.number as number,where,false);
       }
     }
   }
-  resultCase(format,decimals,unit,result,"the example result");
+  resultCase(format,decimals,unit,result,"the example result",true);
 }
 export function main(): void { return; }

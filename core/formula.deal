@@ -105,14 +105,18 @@ function unified(left: Dim, right: Dim, operator: string): Dim {
 // A factor's contribution to the exponent of a product: a money value carries its own scale, a percent value carries
 // the hundredths it is expressed in, and every other measure shifts nothing.
 function factorScale(value: Dim): number { if (value.measure === "money") { return value.scale; } if (value.measure === "percent") { return value.scale; } return 0; }
-// The two time measures the plan schema declares are related by exactly sixty, so an explicit multiplication or
-// division by that factor converts between them and the grammar records the converted measure; any other factor
-// leaves the measure as the arithmetic leaves it (docs/spec-v0.9.md:233 "unit conversion uses checked arithmetic").
-function timeConverted(measure: string, factor: number, divided: boolean): string {
-  if (factor !== 60) { return measure; }
-  if (divided && measure === "seconds") { return "minutes"; }
-  if (!divided && measure === "minutes") { return "seconds"; }
-  return measure;
+// The two time measures the plan schema declares are related by exactly sixty, and each direction of the pair is
+// crossed by exactly one operation: seconds divided by sixty are minutes and minutes multiplied by sixty are seconds.
+// Applying the factor in the other direction would silently keep the measure of a value that is no longer in it, so
+// that is a located contradiction instead (docs/spec-v0.9.md:233 "unit conversion uses checked arithmetic").
+function timeConverted(measure: string, factor: number, divided: boolean): Dim {
+  if (factor !== 60) { return dim(measure,0); }
+  if (divided && measure === "seconds") { return dim("minutes",0); }
+  if (!divided && measure === "minutes") { return dim("seconds",0); }
+  if (measure === "seconds" || measure === "minutes") {
+    return contradicted("Formula applies the declared sixty-to-one time conversion across a direction it does not cross: "+measure);
+  }
+  return dim(measure,0);
 }
 // The exponent a literal contributes: a literal that is not an exact power of ten is a plain multiplier and
 // shifts no scale. The exponent is found by scaling the magnitude one decade at a time, which needs no
@@ -134,11 +138,15 @@ function product(left: Dim, right: Dim, factor: number): Dim {
   else if (left.measure === right.measure) { measure = left.measure; }
   else if (dimensionRank(left.measure) > dimensionRank(right.measure)) { measure = left.measure; }
   else { measure = right.measure; }
-  if (measure !== "money") { return dim(timeConverted(measure,factor,false),0); }
-  if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:"",fault:""}; }
-  // A dimensionless factor may be a disclosed conversion rate, so a product decides no currency of its own: only a
-  // money value compared with another money value decides one.
-  return money(factorScale(left)+factorScale(right),"");
+  if (measure !== "money") { return timeConverted(measure,factor,false); }
+  // A product of one money value and a quantity is expressed in that money value's currency, and a product of two
+  // money values has no presentable currency at all: the contradiction is recorded instead of dropping it.
+  if (left.measure === "money" && right.measure === "money") {
+    return contradicted("Formula multiplies two declared money values: "+left.currency+" * "+right.currency+" has no presentable currency");
+  }
+  let carried: string = right.currency; if (left.measure === "money") { carried = left.currency; }
+  if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:carried,fault:""}; }
+  return money(factorScale(left)+factorScale(right),carried);
 }
 // The one dimension a quotient is expressed in. A dimensionless denominator divides the amount without changing
 // what it is expressed in, a declared denominator of the same measure yields a plain ratio, and every other
@@ -147,6 +155,9 @@ function quotient(left: Dim, right: Dim, factor: number): Dim {
   if (left.fault !== "") { return left; }
   if (right.fault !== "") { return right; }
   if (!dimensionless(right.measure)) {
+    // A count denominator is a quantity, so an amount per item keeps the numerator's money measure, scale and
+    // currency. Every other differing order has no presentable measure: a count over an amount is not a rate.
+    if (left.measure === "money" && right.measure === "count") { return {measure:"money",scale:left.scale,known:left.known,currency:left.currency,fault:""}; }
     if (dimensionless(left.measure)) { return contradicted("Formula divides by the declared measure: "+right.measure); }
     if (left.measure !== right.measure) { return contradicted("Formula divides "+left.measure+" by "+right.measure); }
     // The ratio of two values of one measure is a plain ratio, and two money values must agree on scale and currency
@@ -158,7 +169,9 @@ function quotient(left: Dim, right: Dim, factor: number): Dim {
     }
     return dim("number",0);
   }
-  let measure: string = timeConverted(left.measure,factor,true);
+  let converted: Dim = timeConverted(left.measure,factor,true);
+  if (converted.fault !== "") { return converted; }
+  let measure: string = converted.measure;
   // A percent value is expressed in hundredths of the ratio it names until those hundredths are divided out, and the
   // number itself is the ratio only at that point; any other measure keeps what the arithmetic leaves it.
   if (measure === "percent") {
@@ -169,10 +182,10 @@ function quotient(left: Dim, right: Dim, factor: number): Dim {
   }
   if (measure !== "money") { return dim(measure,0); }
   // A money value divided by an explicit factor is expressed in the shifted scale: cents divided by a hundred are
-  // major units and cents divided by ten are still cents, so the divisor's own exponent is subtracted. The factor may
-  // be a disclosed conversion rate, so the quotient decides no currency of its own.
-  if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:"",fault:""}; }
-  return money(left.scale-right.scale,"");
+  // major units and cents divided by ten are still cents, so the divisor's own exponent is subtracted. The divisor is
+  // a quantity, so the quotient keeps the numerator's currency.
+  if (!left.known || !right.known) { return {measure:"money",scale:0,known:false,currency:left.currency,fault:""}; }
+  return money(left.scale-right.scale,left.currency);
 }
 function atom(parser: Parser): Expression {
   let token: string = take(parser);
