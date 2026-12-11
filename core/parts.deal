@@ -125,9 +125,6 @@ export function clockHelpers(): string {
   source = source+"export function clockRemaining(duration: number, elapsed: number): number { if (duration - elapsed < 0) { return 0; } return duration - elapsed; }";
   return source;
 }
-// One rule for a minor-unit spelling, shared with the figure grounder: the emitted draft domain and the example
-// grounder both read it from here.
-function minorUnits(unit: string): boolean { return grounding.minorUnits(unit); }
 // The checked decimal domain of one numeric draft input, as emitted source over the buffer read the
 // caller names: the committed draft reads its state field, and an edit admits the action's value
 // through this same grammar, integrality, money and bound rule. One expression serves both, so an
@@ -138,7 +135,10 @@ function draftDomain(input: plans.Input, buffer: string): string {
   if (input.kind === "count" || input.kind === "time" || input.kind === "date") { ready = ready+" && Math.floor("+parsed+") === "+parsed; }
   if (input.measure === "money") {
     ready = ready+" && Math.abs("+parsed+") <= 9007199254740991";
-    if (minorUnits(input.unit)) { ready = ready+" && Math.floor("+parsed+") === "+parsed; }
+    // The declared unit decides how finely the amount may be expressed, and the same exponent rule judges a published
+    // figure result.
+    let scale: string = grounding.representableSource(parsed,grounding.moneyExponent(input.unit));
+    if (scale !== "") { ready = ready+" && "+scale; }
   }
   if (input.kind === "time") { ready = ready+" && "+parsed+" >= 0 && "+parsed+" <= 1439"; }
   if (Object.hasOwn(input,"min")) { ready = ready+" && "+parsed+" >= "+s.encode(input.min); }
@@ -866,10 +866,13 @@ function assembleParts(plan: plans.Plan, definitions: Definitions, choices: sele
       continue;
     }
     fields[fields.length] = {name:figure.need,type:figure.valueType,role:"derived",dependencies:figure.expression.dependencies,initial:"null",owner:"parts"};
+    // A published figure is ready only inside its declared result case: the same case the grounder checks is emitted as
+    // readiness, so an edit that would leave it publishes nothing instead.
     let formulaReady: string = "true";
     if (figure.valueType === "number") {
-      for (let need of plan.needs) { if (need.id === figure.need && s.text(need.spec.format) === "money") { formulaReady = "Math.abs("+figure.expression.source+") <= 9007199254740991"; if (minorUnits(figure.unit)) { formulaReady = formulaReady+" && Math.floor("+figure.expression.source+") === ("+figure.expression.source+")"; } } }
-      if (figure.format === "time_of_day") { formulaReady = formulaReady+" && Math.floor("+figure.expression.source+") === ("+figure.expression.source+") && ("+figure.expression.source+") >= 0 && ("+figure.expression.source+") <= 1439"; }
+      for (let need of plan.needs) { if (need.id === figure.need && s.text(need.spec.format) === "money") { formulaReady = "Math.abs("+figure.expression.source+") <= 9007199254740991"; } }
+      let declaredCase: string = grounding.resultCaseSource(figure.format,figure.unit,figure.expression.source);
+      if (declaredCase !== "") { if (formulaReady === "true") { formulaReady = declaredCase; } else { formulaReady = formulaReady+" && "+declaredCase; } }
     }
     computations[computations.length] = {instance:"parts",field:figure.need,value:figure.expression.source,ready:formulaReady,reason:"\"Input or upstream result unavailable\"",dependencies:figure.expression.dependencies};
     // The issued presentation fields of this need: the shared `decimals` count and the declared unit.

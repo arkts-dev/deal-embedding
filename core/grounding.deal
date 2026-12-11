@@ -78,6 +78,24 @@ export function minorUnits(unit: string): boolean {
   rest = withoutWord(rest,"cent");
   return rest.trim() !== text;
 }
+// The emitted form of the exponent test, so the shipped readiness and the grounder apply one rule: scaling a value by
+// the exponent's decades leaves no fraction, tolerating the binary64 error of the scaling itself.
+export function representableSource(value: string, exponent: number): string {
+  if (exponent < 0) { return ""; }
+  let scaled: string = "("+value+" * "+String(Math.pow(10,exponent))+")";
+  return "(Math.abs("+scaled+" - Math.round("+scaled+")) <= 0.000000001)";
+}
+// The declared result case of one published value, as emitted readiness: a count is a whole nonnegative quantity, a money
+// value is representable at its declared unit's scale, a duration is nonnegative, and a time of day is an integral
+// minute of the shared day. The case the grounder checks is the one the emitted figure enforces, so no edit can publish
+// a value outside it.
+export function resultCaseSource(format: string, unit: string, value: string): string {
+  if (format === "count") { return "(("+value+") >= 0 && Math.floor("+value+") === ("+value+"))"; }
+  if (format === "money") { return representableSource(value,moneyExponent(unit)); }
+  if (format === "seconds" || format === "minutes") { return "(("+value+") >= 0)"; }
+  if (format === "time_of_day") { return "(("+value+") >= 0 && ("+value+") <= 1439 && Math.floor("+value+") === ("+value+"))"; }
+  return "";
+}
 function representableAt(value: number, exponent: number): boolean {
   if (exponent < 0) { return true; }
   let scaled: number = value*Math.pow(10,exponent);
@@ -186,8 +204,12 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
       if (input.kind === "count" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the count input "+input.id+", which holds integrals only"); }
       // Time and date carry their own domain: an integral minute of the shared day, and an integral local day.
       if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439)) { s.reject("the example uses "+s.encode(value)+" for the time input "+input.id+", which holds an integral minute of day 0-1439"); }
-      // A money input spelled in minor units admits whole minor units only, exactly as its emitted control does.
-      if (input.measure === "money" && minorUnits(input.unit) && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the minor-unit money input "+input.id+", which holds whole minor units"); }
+      // A money input holds only amounts its declared unit can express, exactly as its emitted control does: whole minor
+      // units for a minor-unit spelling and a whole hundredth for a major currency.
+      if (input.measure === "money" && !representableAt(value,moneyExponent(input.unit))) {
+        if (minorUnits(input.unit)) { s.reject("the example uses "+s.encode(value)+" for the minor-unit money input "+input.id+", which holds whole minor units"); }
+        s.reject("the example uses "+s.encode(value)+" for the money input "+input.id+", which holds amounts representable at its declared unit's scale");
+      }
       if (input.kind === "date" && Math.floor(value) !== value) { s.reject("the example uses "+s.encode(value)+" for the date input "+input.id+", which holds an integral day"); }
       if (input.kind === "choice" && (Math.floor(value) !== value || value < 0 || value >= input.options.length)) { s.reject("the example uses "+s.encode(value)+" for the choice input "+input.id+", which holds an issued option index"); }
       if (Object.hasOwn(input,"min")) { if (value < (input.min as number)) { s.reject("the example uses "+s.encode(value)+" for "+input.id+", below its declared minimum "+s.encode(input.min as number)); } }
@@ -206,6 +228,16 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
       if (Object.hasOwn(input,"min")) { if ((input.min as number) > start) { start = input.min as number; } }
       if (Object.hasOwn(input,"max")) { if ((input.max as number) < end) { end = input.max as number; } }
       boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;
+    }
+    // An enumerable domain is probed value by value: every whole minor unit of a money input spelled in minor units and
+    // every integer of a count between its declared bounds. A wider or continuous domain is covered by the emitted
+    // readiness case, which no edit can leave.
+    if (input.measure !== "money" || minorUnits(input.unit)) {
+      let integral: boolean = input.kind === "count" || input.measure === "money";
+      if (integral && Object.hasOwn(input,"min") && Object.hasOwn(input,"max")) {
+        let from: number = input.min as number; let to: number = input.max as number;
+        if (to-from >= 0 && to-from <= 256) { let step: number = from; while (step <= to) { boundaries[boundaries.length] = step; step = step+1; } }
+      }
     }
     for (let boundary of boundaries) {
       let probedOperands: formula.Operand[] = probed(operands,example,input.id,boundary);

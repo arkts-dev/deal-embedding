@@ -132,6 +132,12 @@ assert 'export function unitScale(unit: string): number { if (minorUnits(unit)) 
     'the money scale and the minor-unit domain are decided by two different predicates'
 assert 'resultCase(format,unit,folded.number as number,"the value the formula computes at the example")' in grounding_source, \
     'the declared result case is judged on the example claim instead of the value the formula computes'
+assert 'export function resultCaseSource(format: string, unit: string, value: string): string' in grounding_source and \
+    'grounding.resultCaseSource(figure.format,figure.unit,figure.expression.source)' in parts_source, \
+    'the emitted figure readiness does not carry the declared result case, so an edit can publish outside it'
+assert 'export function representableSource(value: string, exponent: number): string' in grounding_source and \
+    'grounding.representableSource(parsed,grounding.moneyExponent(input.unit))' in parts_source, \
+    'the emitted money draft domain and the grounder judge the declared unit scale with two different rules'
 assert 'if (input.kind === "time" && (Math.floor(value) !== value || value < 0 || value > 1439))' in grounding_source and \
     'boundaries[boundaries.length] = start; boundaries[boundaries.length] = end;' in grounding_source, \
     'a time input' + "'" + ' own domain is neither validated nor probed at the ends of the day'
