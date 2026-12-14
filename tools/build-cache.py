@@ -6,7 +6,7 @@ import sys
 import zipfile
 
 
-def fingerprint(paths, archive_contents=False):
+def fingerprint(paths, archive_contents=False, relative_to=None):
     files = set()
     for value in paths:
         path = pathlib.Path(value)
@@ -18,11 +18,24 @@ def fingerprint(paths, archive_contents=False):
             files.add(path)
     result = hashlib.sha256()
     for path in sorted(files):
-        result.update(str(path).encode() + b'\0')
+        # A relative identity is path-independent: the same source at the same repo-relative location
+        # (for example a shared dependency checkout) fingerprints identically across workdirs, so a
+        # content key dedups instead of recompiling identical inputs. The absolute path is still the
+        # default because some callers rely on path identity to distinguish same-named inputs.
+        identity = str(path)
+        if relative_to:
+            for root in relative_to:
+                root = pathlib.Path(root)
+                try:
+                    identity = str(path.relative_to(root))
+                    break
+                except ValueError:
+                    continue
+            else:
+                identity = path.name
+        result.update(identity.encode() + b'\0')
         content = hashlib.sha256()
         if archive_contents and path.suffix in ('.jar', '.zip', '.aar') and zipfile.is_zipfile(path):
-            # Compiler inputs are entry names/bytes, not ZIP timestamps or compression settings.
-            # Repackaging identical classes must not invalidate every demo's Kotlin/D8 output.
             with zipfile.ZipFile(path) as archive:
                 for entry in sorted(archive.infolist(), key=lambda entry: entry.filename):
                     if entry.is_dir():

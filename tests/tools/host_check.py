@@ -35,7 +35,7 @@ DEAL_FIXTURE_SECONDS = 600
 ASSERTION_SECONDS = 120
 
 
-def compile_artifact(root, name, inputs, outputs, command, *, timeout=JAVA_FIXTURE_SECONDS):
+def compile_artifact(root, name, inputs, outputs, command, *, timeout=JAVA_FIXTURE_SECONDS, env=None):
     """Reuse exact validated compiler outputs; callers still execute assertions every time."""
     args = [sys.executable, str(Path(root) / 'tools/build-stage.py'), name,
             '--record', str(Path(outputs[0]).parent / ('.' + name + '.json')),
@@ -44,7 +44,7 @@ def compile_artifact(root, name, inputs, outputs, command, *, timeout=JAVA_FIXTU
         args += ['--input', str(value)]
     for value in outputs:
         args += ['--output', str(value)]
-    run([*args, '--', *map(str, command)], timeout=timeout + 3, check=True)
+    run([*args, '--', *map(str, command)], timeout=timeout + 3, check=True, env=env)
 
 
 def compile_fixture(root, stage, deal, java_sources, *, deal_timeout=DEAL_FIXTURE_SECONDS):

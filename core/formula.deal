@@ -289,7 +289,7 @@ function atom(parser: Parser): Expression {
     if (inner.datum) { result.datum = true; }
     return result;
   }
-  if (token === "true" || token === "false") { let constant: Expression = measured(token,"boolean",dim("",0)); constant.boolean = token === "true"; return constant; }
+  if (token === "true" || token === "false") { let constant: Expression = measured(token,"boolean",dim("",0)); constant.boolean = token === "true"; let truth: boolean = token === "true"; if (parser.recording) { parser.literals[parser.literals.length] = truth ? 1 : 0; emit(parser,1,parser.literals.length-1); } return constant; }
   if ("0123456789.".includes(token.substring(0,1))) {
     // The host parser is a mechanism, not the grammar: the literal form is the JSON number the folded
     // value and the emitted spelling use, so a token such as 2., . or 1..5 reaches the parser and

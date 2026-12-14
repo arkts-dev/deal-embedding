@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real compiled DEAL composer with JVM syntax mechanisms; no model or alternate emitter."""
-import argparse, concurrent.futures, json, os, pathlib, shutil, threading, time
+import argparse, concurrent.futures, json, os, pathlib, shutil, threading, time, sys
 from host_check import prepare, run as bounded_run, compile_artifact
 import lane_bounds
 parser=argparse.ArgumentParser(description=__doc__)
@@ -35,6 +35,31 @@ root=pathlib.Path(__file__).resolve().parents[2]
 deal=pathlib.Path(os.environ.get('DEAL_ROOT',root/'dependencies/deal')).resolve()
 deal_ui=pathlib.Path(os.environ.get('DEAL_UI_ROOT',root/'dependencies/deal-ui')).resolve()
 lock=prepare(root)  # verifies pins and holds the same nonblocking build lock
+
+# One persistent JVM per reusable unit: the owner emits the unix-socket client env, then holds the
+# worker open until this harness closes its stdin. Every pair lane borrows the same warm JVM. The
+# fallback stays byte-equivalent: with no socket, a lane spawns a fresh `java CompileComposer` exactly
+# as before, so the warm path is an optimization, never a correctness dependency.
+_worker=None
+_worker_env=None
+def open_worker(classpath):
+    global _worker,_worker_env
+    import subprocess as _subprocess
+    shim=root/'tests/tools/compile-worker-owner.js'
+    _worker=_subprocess.Popen(['node',str(shim),classpath],stdin=_subprocess.PIPE,stdout=_subprocess.PIPE,stderr=_subprocess.PIPE,text=True)
+    env={}
+    for _ in range(2):
+        line=_worker.stdout.readline().rstrip('\n')
+        if not line: break
+        key,_,value=line.partition('=')
+        if key: env[key]=value
+    if 'DEAL_TEST_COMPILER_SOCKET' not in env:
+        err=_worker.stderr.read()
+        raise RuntimeError('compiler worker failed to start: '+err)
+    _worker_env=env
+    return env
+def worker_env():
+    return _worker_env
 stage=root/'build/v08-cutover/composer-test'
 cp=str(root/'build/embedding-library/classes')
 classes=stage/'classes'
@@ -71,7 +96,7 @@ else:
     (stage/'deal.json').write_text(json.dumps({'languageVersion':'1.6','backend':'js','moduleRoots':['src','ui'],'externals':externals}))
     cp=str(root/'build/embedding-library/classes')
     classes=stage/'classes';classes.mkdir(exist_ok=True)
-    java_sources=[*[embedding/'tools'/f'{name}.java' for name in ['FragmentSyntax','FragmentRegions','FragmentQualifier','FragmentMechanisms','FragmentAnalysis']],*[root/'tests/tools/fixtures'/f'{name}.java' for name in ['CompileComposer','FragmentRegionsTest','FragmentQualifierTest','FragmentMechanismsTest']]]
+    java_sources=[*[embedding/'tools'/f'{name}.java' for name in ['FragmentSyntax','FragmentRegions','FragmentQualifier','FragmentMechanisms','FragmentAnalysis']],*[root/'tests/tools/fixtures'/f'{name}.java' for name in ['CompileComposer','CompileWorker','FragmentRegionsTest','FragmentQualifierTest','FragmentMechanismsTest']]]
     # Each compile names the bound its kind declares: the javac stage the Java fixture bound, and the
     # whole generation module graph the DEAL fixture bound. `compile_artifact`'s default is the narrow
     # Java one, so an unnamed DEAL compile would die at 30 s as an unnamed stage timeout on a loaded host.
@@ -79,6 +104,18 @@ else:
         ['bash','-euc','rm -rf "$1"; mkdir -p "$1"; shift; exec "$@"','compile',str(classes),'javac','--release','21','-cp',cp,'-d',str(classes),*map(str,java_sources)],timeout=lane_bounds.JAVA)
     compile_artifact(root,'composer-deal',[source,stage/'ui',*stage.glob('*.d.deal'),stage/'deal.json',cp,pathlib.Path(shutil.which('java')).resolve().parents[1]/'release'],[stage/'js'],
         ['bash','-euc','rm -rf "$1"; shift; exec "$@"','compile',str(stage/'js'),'java','-Ddeal.home='+str(deal),'-cp',cp,'deal.Main','compile',str(source/'checks.deal'),'--backend','js','--output',str(stage/'js')],timeout=lane_bounds.DEAL)
+    # One persistent compiler JVM is opened once and reused by every pair lane: the warm drop happens
+    # on the second compile() in the same process, so every pair reuses it rather than paying a fresh
+    # JVM startup per pair. The owner is reaped at exit via stdin EOF.
+    open_worker(str(classes)+':'+cp)
+    import atexit as _atexit
+    def _reap_worker():
+        if _worker is not None and _worker.stdin:
+            try: _worker.stdin.close()
+            except OSError: pass
+            try: _worker.wait(timeout=5)
+            except Exception: _worker.kill()
+    _atexit.register(_reap_worker)
     if args.prepare_only:
         print('composer preparation only; assertions and contracts snapshot NOT produced',flush=True)
         raise SystemExit(0)
@@ -137,10 +174,16 @@ def compile_pair(name,target='screen'):
     for filename in ('experience.deal','experience.dealui','metadata.json'): shutil.copyfile(source/filename,directory/filename)
     stage_providers(directory)
     output=directory.parent/'composed-executable/js'
+    env=None if _worker is None else worker_env()
     if name=='absent':
         # This early rejection cannot leave a manifest from a prior run.
         shutil.rmtree(output,ignore_errors=True)
-        rejected=run(['java','-Ddeal.home='+str(deal),'-cp',str(classes)+':'+cp,'CompileComposer',str(root),str(directory),'',str(directory/'metadata.json'),'true'],capture_output=True,text=True)
+        args=[str(root),str(directory),'',str(directory/'metadata.json'),'true']
+        if env:
+            command=[sys.executable,str(root/'tests/tools/compile-worker-client.py'),str(PAIR_COMPILE_SECONDS),*args]
+        else:
+            command=['java','-Ddeal.home='+str(deal),'-cp',str(classes)+':'+cp,'CompileComposer',*args]
+        rejected=run(command,capture_output=True,text=True,env=env if env else None)
         assert rejected.returncode!=0 and 'ADMISSION_TARGET' in rejected.stdout+rejected.stderr,rejected.stdout+rejected.stderr
         assert not (output/'admission.json').exists(),'a rejected compile input writes no manifest'
         return
@@ -148,12 +191,17 @@ def compile_pair(name,target='screen'):
     # identical validated inputs and outputs, and every assertion below still executes on the result.
     # The input set is the pair's own compile inputs plus every packaged section CompileComposer copies
     # (the pack, the frozen host declarations, the shipped projections) and the compiler classpath.
+    args=[str(root),str(directory),target,str(directory/'metadata.json'),'true']
+    if env:
+        command=[sys.executable,str(root/'tests/tools/compile-worker-client.py'),str(PAIR_COMPILE_SECONDS),*args]
+    else:
+        command=['java','-Ddeal.home='+str(deal),'-cp',str(classes)+':'+cp,'CompileComposer',*args]
     compile_artifact(root,'composer-pair-'+name,
         [directory,classes,pathlib.Path(cp),root/'ui',root/'api/graphics.d.deal',deal_ui/'ui',
          root/'build/embedding-consumer/assets',root/'build/embedding-library/classes',
          root/'build/embedding-library/generated',pathlib.Path(shutil.which('javac')).resolve().parents[1]/'release'],
         [directory.parent/'composed-executable'],
-        ['java','-Ddeal.home='+str(deal),'-cp',str(classes)+':'+cp,'CompileComposer',str(root),str(directory),target,str(directory/'metadata.json'),'true'],timeout=PAIR_COMPILE_SECONDS)
+        command, timeout=PAIR_COMPILE_SECONDS, env=env)
     manifest=json.loads((output/'admission.json').read_text())
     assert manifest['target']==target
     admission={'numeric','assembly','context-operation','entries-aggregate','row-tap','presentation','foreign','descriptor','trigger','clock','written-draft'}
