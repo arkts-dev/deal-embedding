@@ -65,8 +65,13 @@ public final class CompileComposer {
         Files.writeString(app,UiSourceGenerator.compilerSource(appSource)+result.augmentation());
         Files.writeString(src.resolve("experience_entry.deal"),result.source());
         PayloadConsumption.verify(result.checked(),UiParser.parsePack(pack,Files.readString(pack)));
-        int status=UiCheckpointCompiler.compile(src.resolve("experience_entry.deal"),src.getParent().resolve("js"),null);
-        if(status!=0)throw new AssertionError("Emitted experience failed production compilation: "+status);
+        Path diagnostics=src.getParent().resolve("diagnostics.json");
+        Files.deleteIfExists(diagnostics);
+        int status=UiCheckpointCompiler.compile(src.resolve("experience_entry.deal"),src.getParent().resolve("js"),diagnostics);
+        if(status!=0) {
+            String report=Files.isRegularFile(diagnostics)?Files.readString(diagnostics):"No structured diagnostics produced";
+            throw new AssertionError("Emitted experience failed production compilation: "+status+"\n"+report);
+        }
         var parsedPack=UiParser.parsePack(pack,Files.readString(pack));
         var manifest=new LinkedHashMap<String,Object>();
         var lexed=new deal.lexer.Lexer(appSource,"experience.deal").tokenize();
