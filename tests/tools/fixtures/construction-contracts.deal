@@ -315,6 +315,18 @@ export function schemas(): null {
     let refused: boolean = false; try { formula.compile(source,operands); } catch(error) { refused = true; } insist(refused,"Unsafe formula admitted: "+source);
   }
   let mismatchedBranches: boolean = false; try { formula.compile("choose(true, 1, true)",operands); } catch(error) { mismatchedBranches = true; } insist(mismatchedBranches,"Unsafe formula admitted: choose(true, 1, true)");
+  // Differential parity: the prepared-program evaluator and the single-pass fold are one semantics. A boolean or numeric
+  // literal, a unary/binary operator, a comparison, a conditional or a listed call that the fold computes must produce
+  // the identical number from `evaluate` over the same operand, so the probe path can never drift from the checked parse.
+  let parityOperands: formula.Operand[] = [{id:"items",expression:"(state.items as number)",type:"number",dependency:"",measure:"count",scale:0,known:true,currency:"",datum:4}];
+  let parity: string[] = ["items","items + 1","items - 1","items * 2","items / 2","-items","!(items > 2)","items > 2","items >= 2","items < 2","items <= 2","items === 4","items !== 4","items > 2 && true","items > 2 || false","choose(items > 3, items / 2, items)","floor(items / 2)","ceil(items / 2)","round(items / 2)","abs(-items)","min(items, 3)","max(items, 3)","!(items < 0)"];
+  for (let paritySource of parity) {
+    let parityProgram: formula.Program = formula.program(paritySource,parityOperands);
+    let parityValue: number = formula.evaluate(parityProgram,"items",4);
+    let parityFold: formula.Expression = formula.compile(paritySource,[{id:"items",expression:"(state.items as number)",type:"number",dependency:"",measure:"count",scale:0,known:true,currency:"",datum:4}]);
+    let parityExpected: number = parityFold.type === "boolean" ? ((parityFold.boolean as boolean) ? 1 : 0) : (parityFold.number as number);
+    insist(parityValue === parityExpected || (parityValue !== parityValue && parityExpected !== parityExpected),"evaluate/fold parity drift: "+paritySource+" got "+s.encode(parityValue)+" expected "+s.encode(parityExpected));
+  }
   return null;
 }
 class WireEdit { file:string; search:string; replace:string; }
