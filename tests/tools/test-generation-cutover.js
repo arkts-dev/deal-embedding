@@ -307,6 +307,9 @@ const sceneRegions='<classes>import * as graphics from "embedding/graphics"; exp
 // A whole custom chat draft: two labelled sections and no root header, which is the compact shape the
 // target admits, with its hero inside the first section where the headerless ban permits it. The draft
 // beside it carries a root SectionHeader, which is what the assembled source constraint refuses.
+// The gap owns a Record field; its presence predicate must survive field qualification and pair compilation.
+const presenceRegions=regions.replace('value: number = 3;','value: number = 3; row: Record<string, string> = {};')
+ .replace('ui.Text(text: "Retained authored text 😀")','When(has(state.row.entry)) { ui.Text(text: "Entry present") } Else { ui.Text(text: "Retained authored text 😀") }');
 const chatRegions='<classes></classes><fields>shown: string = "Retained authored text 😀";</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.Section(title: "One"){ui.Hero(title: "Outcome")ui.Text(text: state.shown)}ui.Section(title: "Two"){ui.Text(text: "Second section")}}}</view>';
 const chatSectionHeaderRegions='<classes></classes><fields>shown: string = "Retained authored text 😀";</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.SectionHeader(title: "Chat outcome")ui.Text(text: state.shown)}}</view>';
 const storeRegions='<classes>import * as storage from "host/storage";export class Change {value: number;}</classes><fields>value: number = 1;</fields><functions>export function change(state: AppState, action: Change): AppState { storage.save("value", "draft"); return {value: action.value}; }</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){ui.NumberField(label: "Value", value: state.value, minimum: 0, maximum: 9, step: 1, onChange: action app.Change {value: payload})}}</view>';
@@ -1599,6 +1602,7 @@ async function run(mode){
      }
     }
     if(mode==='mixed'){assert(asks.some(r=>r.stage==='custom-section'));assert(acceptedSource.deal.includes('f_parts_value'));assert(acceptedSource.deal.includes('f_gap_Change'));
+     assert(acceptedSource.dealui.includes('When(has(state.f_gap_row.entry))'),'the admitted view lost the qualified presence predicate');
      // No alignment answer added a publisher, so the reader round is never issued.
      assert.equal(alignmentAsks,1,'a stage that added no publisher issued a later round: '+JSON.stringify(alignmentQuestions));}
     if(mode==='units-rejected'){assert(acceptedSource.dealui.includes('notice_wrong_scale'));assert(!acceptedSource.deal.includes('f_parts_wrong_scale:'));assert(acceptedSource.deal.includes('f_parts_calculate:'));}
@@ -1965,7 +1969,7 @@ async function run(mode){
        assert.equal(count,1,'the complete section draft was rewritten');
        value={content:'<classes></classes><fields></fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){When(state.calculate_ready){ui.NumberText(value: state.need_calculate_display)}}}</view>',finish:'stop',refusal:''};break;
       }
-      assert.equal(r.maxTokens,['classified-part','classified-part-gap'].includes(mode)?7000:6000,mode+' custom-section tokens '+r.ask+' '+r.diagnostics);assert(r.input.includes('Write only a custom section'));value={content:['classified-part','classified-part-gap'].includes(mode)?sceneRegions:mode==='store-reducer'?storeRegions:mode==='assembly-imports'?importRegions:['partial','units-rejected','catalogue-undisclosed','catalogue-refused','catalogue-owned-fabricated','owned-alignment','recovery-reader','recovery-addition'].includes(mode)||mode.startsWith('events')||mode.startsWith('alignment')?'':regions,finish:'stop',refusal:''};}
+      assert.equal(r.maxTokens,['classified-part','classified-part-gap'].includes(mode)?7000:6000,mode+' custom-section tokens '+r.ask+' '+r.diagnostics);assert(r.input.includes('Write only a custom section'));value={content:['classified-part','classified-part-gap'].includes(mode)?sceneRegions:mode==='store-reducer'?storeRegions:mode==='assembly-imports'?importRegions:['partial','units-rejected','catalogue-undisclosed','catalogue-refused','catalogue-owned-fabricated','owned-alignment','recovery-reader','recovery-addition'].includes(mode)||mode.startsWith('events')||mode.startsWith('alignment')?'':mode==='mixed'?presenceRegions:regions,finish:'stop',refusal:''};}
      else if(r.stage==='assembled-edit') {
       if(mode==='assembled-recovery'&&r.ask===1){value={content:'```json\n{}\n```',finish:'stop',refusal:''};break;}
       const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nRepair only ')[0]);assert.equal(r.maxTokens,2000);
