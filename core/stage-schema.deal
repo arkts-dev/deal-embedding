@@ -102,4 +102,26 @@ export function selectionAnswer(): Shape { return shape("SelectionReply",[field(
 export function selectionAnswerEntry(): Shape { return shape("SelectionAnswer",[field("id","string"),field("selected","string"),field("probabilities","Probability[]"),optional("text","string")]); }
 export function probability(): Shape { return shape("Probability",[field("id","string"),field("p","number")]); }
 export function selectionStage(): string { return rendered([selectionAnswer(),selectionAnswerEntry(),probability()]); }
+
+// The lookup wire shape and its status-specific closed records. An empty status is the
+// preliminary envelope check, before validating the need identity and status value.
+export function lookupStatuses(): string[] { return ["found","unavailable","refused"]; }
+export function lookupReply(status: string): Shape {
+  let fields: Field[] = [field("need","string"),field("status",status === "" ? lookupStatuses().join("|") : status)];
+  if (status === "") {
+    fields.push(optional("contracts","LookupContract[]"));
+    fields.push(optional("refusal","string"));
+  } else if (status === "found") {
+    fields.push(field("contracts","LookupContract[]"));
+  } else if (status === "refused") {
+    fields.push(field("refusal","string"));
+  }
+  if (status === "" || status === "refused") { fields.push(optional("needs","string[]")); }
+  fields.push(optional("reason","string"));
+  return shape("LookupReply",fields);
+}
+export function lookupContract(): Shape { return shape("LookupContract",[field("kind","string"),field("content","string")]); }
+export function lookupStage(): string {
+  return rendered([lookupReply("found"),lookupReply("unavailable"),lookupReply("refused"),lookupContract()]);
+}
 export function main(): void { return; }

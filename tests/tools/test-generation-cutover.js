@@ -1676,6 +1676,12 @@ async function run(mode){
       // The issued catalogue travels with every lookup: the model can only name an issued kind.
       assert(item.input.includes('ISSUED CATALOGUE DEFINITIONS'),'a lookup prompt leaves out the issued catalogue');
       // The prompt carries its own result shape and the issued definitions: no other stage's schema.
+      for(const row of [
+        'LookupReply { need: string; status: found; contracts: LookupContract[]; reason?: string }',
+        'LookupReply { need: string; status: unavailable; reason?: string }',
+        'LookupReply { need: string; status: refused; refusal: string; needs?: string[]; reason?: string }',
+        'LookupContract { kind: string; content: string }',
+      ])assert(item.input.includes(row),'lookup prompt omits: '+row);
       assert(!item.input.includes('SelectionAnswer')&&!item.input.includes('SECTION CONTRACTS'),'a lookup prompt carries a competing selection schema');
       // A kind this composition already holds is not issued for any need, so the model is never offered
       // a kind that could duplicate an instance.
