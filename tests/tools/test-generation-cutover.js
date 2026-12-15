@@ -498,6 +498,8 @@ async function run(mode){
     assert(contract&&writes.every(r=>r.input.endsWith(contract)));
     assert(contract.includes('export view Name(state: app.AppState): View'));
     assert(contract.includes('Else When(condition) { ... }'));
+    assert(contract.includes('When(has(state.row.entry)) to test presence'));
+    assert(contract.includes('Use Object.hasOwn(state.row, "entry") only in DEAL code.'));
     assert(writes[1].diagnostics.endsWith(contract));
     assert(writes[1].diagnostics.startsWith(mode==='format-empty'?'Empty view region.':'Unexpected text outside response regions.'));
     const edit=asks.find(r=>r.stage==='custom-edit');assert(edit);assert(edit.diagnostics.includes("Expected 'view'"));
