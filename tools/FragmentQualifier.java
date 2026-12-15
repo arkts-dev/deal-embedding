@@ -209,7 +209,7 @@ public final class FragmentQualifier {
             case UiModel.Literal l -> l.value() instanceof String text ? quote(text) : String.valueOf(l.value());
             case UiModel.Unary u -> "(" + u.operator() + uiExpr(u.operand(),scope) + ")";
             case UiModel.Binary b -> "(" + uiExpr(b.left(),scope) + " " + b.operator() + " " + uiExpr(b.right(),scope) + ")";
-            case UiModel.Has h -> "Object.hasOwn(" + uiPath(h.path(),scope) + ")";
+            case UiModel.Has h -> "has(" + uiPath(h.path(),scope) + ")";
             case UiModel.Action a -> {
                 String[] parts = a.name().split("\\."); String action = parts.length==2 ? name(parts[0])+"."+name(parts[1]) : name(a.name());
                 viewActions.add(parts.length==2 ? parts[1] : a.name());

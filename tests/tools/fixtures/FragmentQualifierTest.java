@@ -50,7 +50,22 @@ public final class FragmentQualifierTest {
             catch(IllegalArgumentException expected) { }
         }
     }
+    private static void presencePredicate() {
+        var app=Path.of("presence/experience.deal");
+        var view=Path.of("presence/panel.dealui");
+        var pack=Path.of("presence/pack.dealui-pack");
+        String imports="import * as app from \"./experience\"; import * as ui from \"./pack.dealui-pack\";\n";
+        String body="export view Panel(state: app.AppState): View { When(has(state.row.entry)) { ui.Data(value: true) } Else { ui.Data(value: false) } }";
+        var vocabulary=Map.of("./pack.dealui-pack",UiParser.parsePack(pack,"export class Props {value: boolean;} export component Data(props: Props): View;"));
+        var result=FragmentQualifier.qualify("","",imports+body,Map.of("Panel","Qualified"),Map.of("row","owned_row"),Map.of());
+        String rewritten=(String)result.get("view");
+        if(!rewritten.contains("has(state.owned_row.entry)"))throw new AssertionError(rewritten);
+        var checker=new deal.ui.UiChecker();
+        var logic=checker.parseDeal(app,"export class AppState { owned_row: Record<string, string>; } export function initialState(): AppState { return {owned_row: {}}; }");
+        checker.check(view,UiParser.parseViews(view,imports+"// @ui-root\n"+rewritten),app,logic,vocabulary);
+    }
     public static void main(String[] args) throws Exception {
+        presencePredicate();
         convergingReaders();
         if(args.length>0&&args[0].equals("converging-readers")){System.out.println("reader convergence: one checked publisher, exact references, dependencies and write rejection passed");return;}
         preservationRanges();
