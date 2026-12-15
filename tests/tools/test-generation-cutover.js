@@ -1493,11 +1493,12 @@ async function run(mode){
       assert(!ownerRuntime.some(name=>name.startsWith('f_parts_text_0_cache')||name.startsWith('f_parts_text_1_cache')||name==='f_parts_text_1_dispatch'),'the composed manifest still scopes the cache or counter per section');
      }
      // Both windows are decided on the host millisecond reading the Session publishes into that field,
-     // never on the whole-second standard library reading: the emitted reducer reads the published
+     // not a separate wall-clock read: the emitted reducer reads the published
      // reading for the press and the completion stores the answer at the reading of its completion.
      assert(acceptedSource.deal.includes('let now: number = state.f_parts_textNow;'),'the press does not decide the windows from the published host reading');
      assert(acceptedSource.deal.includes('action.text, state.f_parts_textNow)'),'the completion is not stored at the published host reading');
-     assert(!/entriesClock\.nowMillis\(\)[^;]*textCache/.test(acceptedSource.deal),'a window is decided from the truncated standard library reading');
+     assert.equal((acceptedSource.deal.match(/\bDate\s*\.\s*now\s*\(/g)||[]).length,1,'only initialization may read Date.now in this fixture');
+     assert(/function initialState\(\): AppState \{\s*let capturedTime: number = Date\.now\(\)/.test(acceptedSource.deal),'initialization captures one wall-clock reading');
      assert(acceptedSource.deal.includes('export class f_parts_TextNow {'),'the owner issues no reading action for the Session');
      assert(acceptedSource.dealui.includes('ui.Ticker(id: "text_now", intervalMs: 1000.0, running: false, onTick: action app.f_parts_TextNow {now: payload})'),acceptedSource.dealui);
      if(mode==='text-generation'){

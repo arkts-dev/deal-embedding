@@ -1427,12 +1427,12 @@ export function main(): void { return; }
 // ---- The permitted import surface and effect-only private storage -------------------------
 export function admissionSurface(): null {
   let providers: string[] = ["host/probe"];
-  // The permitted surface is one policy: checked standard modules, the nominal graphics
+  // The permitted surface is one policy: nominal graphics
   // declarations, the per-Experience store and each disclosed provider module.
   insist(admission.modules(["embedding/graphics","host/storage","host/probe"],providers).code === "","A permitted import was rejected");
   // Every excluded class is located by its module, never by a generic message.
   insist(admission.modules(["std/math"],providers).message === "ADMISSION_IMPORT: std/math","Removed compiler module was admitted");
-  insist(admission.modules(["std/console"],providers).message === "ADMISSION_IMPORT: std/console","The administration console module was admitted");
+  insist(admission.modules(["std/console"],providers).message === "ADMISSION_IMPORT: std/console","Removed console module was admitted");
   insist(admission.modules(["test/checker"],providers).message === "ADMISSION_IMPORT: test/checker","A test module was admitted");
   insist(admission.modules(["host/admin-console"],providers).message === "ADMISSION_IMPORT: host/admin-console","An administrative mechanism module was admitted");
   insist(admission.modules(["./helper"],providers).message === "ADMISSION_IMPORT: ./helper","An unissued relative path was admitted");
@@ -1480,7 +1480,7 @@ export async function admissionFragments(): Promise<null> {
   let effect: screens.Handler = {action:"Save",function:"persist"};
   let allowed: admission.Verdict = await admission.instance(fragment("import * as storage from \"host/storage\"; export class Save { value: string; } export class Saved { value: string; }","export async function persist(state: AppState, action: Save): Promise<Saved> { let value: string = await storage.save(\"k\", \"v\"); return {value: value}; }",[{name:"value",type:"string",role:"authoritative",dependencies:[],initial:"\"draft\"",owner:"gap"}],[effect]),[]);
   insist(allowed.code === "","An effect-position store call was rejected: "+allowed.message);
-  // A disclosed provider module and the checked standard modules are inside the surface.
+  // A disclosed provider module is inside the surface.
   let permittedFragment: admission.Verdict = await admission.instance(fragment("import * as probe from \"host/probe\"; export class Change { value: number; }","export function change(state: AppState, action: Change): AppState { return {value: action.value}; }",[],[]),["host/probe"]);
   insist(permittedFragment.code === "","A permitted import was rejected: "+permittedFragment.message);
   let excluded: admission.Verdict = await admission.instance(fragment("import * as console from \"std/console\"; export class Change { value: number; }","export function change(state: AppState, action: Change): AppState { return {value: action.value}; }",[],[]),[]);

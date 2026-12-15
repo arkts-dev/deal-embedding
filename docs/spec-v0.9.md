@@ -83,7 +83,7 @@ Bind allowed operations to the frozen request or host confirmation. Disclosure a
 
 Preparation never mounts, saves or reads providers; isolated checks discard effects. Mount or save failure retains preparation, saved source and prior display owner; issues no live Session. Contexts, Requests and request traces last until shutdown. First generate consumes Request even on failure or cancellation; prior cancellation prevents generation. Idempotent cancel cannot withdraw admitted Experiences. Experience.origin is generated, supplied or catalogue; attempts counts candidate checks including failures, not inference calls. API failures raise DEAL Error.
 
-Generated imports allow only checked standard modules, frozen providers and issued helpers; exclude administration, test and native-loading APIs. Deal UI `host/storage` is per-Experience and effect-bound; controller owns system persistence.
+Generated imports allow only frozen providers and issued helpers, excluding administration, test and native-loading APIs. Builtins require no imports. Deal UI `host/storage` is per-Experience and effect-bound; controller owns system persistence.
 
 Effects and deadlines progress without host polling. `dispatch` awaits action processing, not effects. `next(session, "")` returns current state; issued cursors atomically read and register waits for later state or fault, permitting coalescing. Reject foreign cursors; close and shutdown reject waits. Versions are monotone integral Session-local business revisions, not rerenders; fault is empty or the retained Session fault. `published` acknowledges produced Session versions, not displayed frames; never gates execution. Detachment keeps execution running; replacement failure preserves prior display owner. Track failed physical cleanup until resolved or reported.
 
@@ -213,7 +213,7 @@ Connections require exact nominal types and intended dependencies; reject ambigu
 Composer emits pure `recompute(candidate: AppState): AppState`, evaluating readiness, getters and calculations in dependency order without mutation or stale reads. Derived storage is `T | null` plus readiness and reason. Unready, invalid, expired or nonfinite display results become null with readiness false and a reason; skip dependent getters without changing internal binary64 values. Views bind prepared nonnullable fields, not helpers; readiness guards primitive placeholders, never treats them as facts.
 
 Composer wiring:
-- Initialize authoritative fields → recompute → validate → commit/render. `initialState()` captures `std/time.nowMillis()` once for omitted timestamps. Preparation uses fixed clock and no drivers; runtime initializes afresh. Host-timezone adapter derives local days. Only initialization and actions read clocks.
+- Initialize authoritative fields → recompute → validate → commit/render. `initialState()` captures `Date.now()` once for omitted timestamps. Preparation uses fixed clock and no drivers; runtime initializes afresh. Host-timezone adapter derives local days. Only initialization and actions read clocks.
 - Update/completion: copy and incorporate reducers → recompute → validate → commit → effect/render. Preserve unrelated fields; copy changed nested structures; borrowed aliases stay immutable.
 - [Restore](#execution-and-provider-workflows) → recompute → validate → mount; no later overlay.
 - Failure retains prior commit and starts no effect; failed initialization or restore mounts nothing and preserves saved data.

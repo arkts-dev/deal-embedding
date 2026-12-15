@@ -1,4 +1,4 @@
-// Public-probe mechanism issued to composed source beside the checked standard modules.
+// Public-probe mechanism issued to composed source.
 // The transport layer (native) owns the socket mechanics: HTTPS only, no redirect, the host-configured
 // byte bound and deadline, one resolution of the name whose every answer must be public, and a check of
 // the peer the connection really reached; a nonpublic peer fails the read before any request is written,

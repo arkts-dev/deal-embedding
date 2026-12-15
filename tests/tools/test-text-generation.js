@@ -137,7 +137,7 @@ function projection(context){return JSON.parse(vm.runInContext('persistDealUi()'
   assert.ok(texts(tree(live)).includes('Reused within 3000 ms'),'the reused answer is not shown');
   assert.ok(texts(tree(live)).includes('first answer'),'the reused answer replaced the result');
   // One millisecond past the edge dispatches again: both windows are decided to the millisecond, not to
-  // the whole second the standard library reading truncates them to.
+  // a whole-second approximation.
   setClock(live,103001);press(live);
   const miss=await pendingCall(live);
   assert.equal(miss.length,1,'a cache miss issued no call');

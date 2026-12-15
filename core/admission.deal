@@ -12,7 +12,7 @@ import * as s from "./construction-schema";
 export class Verdict { code: string; message: string; }
 function accepted(): Verdict { return {code:"",message:""}; }
 function refused(code: string, message: string): Verdict { return {code:code,message:code+": "+message}; }
-// Checked standard modules, the nominal graphics declarations, the host-timezone day mechanism, the
+// The nominal graphics declarations, the host-timezone day mechanism, the
 // live probe mechanism, the host facts a running Session supplies to compiled admission and the
 // per-Experience store; a disclosed provider module is admitted because it is part of the frozen
 // contract surface. The Session facts module carries facts only: the emitted admission that consumes
@@ -22,8 +22,8 @@ function permitted(providers: string[]): string[] {
   for (let module of providers) { if (!s.contains(result,module)) { result[result.length] = module; } }
   return result;
 }
-// A module outside the permitted surface rejects with its own located result: another std module
-// such as the administration console, a test module, an administrative mechanism module and an
+// A module outside the permitted surface rejects with its own located result: a removed standard-library import,
+// a test module, an administrative mechanism module and an
 // unissued relative path are all outside it.
 export function modules(imports: string[], providers: string[]): Verdict {
   let allowed: string[] = permitted(providers);
