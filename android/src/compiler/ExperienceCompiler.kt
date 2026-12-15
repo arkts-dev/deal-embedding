@@ -65,7 +65,8 @@ internal class ExperienceCompiler(private val context: Context, private val conf
                         "embedding/probe.d.deal" to mapOf("fetch" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)
                     ))
             }
-            val metadata=generated.checked().metadata()
+            val checked=generated.checked()
+            val metadata=checked.metadata()
             runCatching { PayloadConsumption.verify(generated.checked(), parsedPack) }.onFailure { error ->
                 throw CandidateRejected(JSONArray().put(JSONObject().put("stage", "ui").put("code", "PAYLOAD_UNCONSUMED")
                     .put("message", error.message ?: "A payload event must consume its payload")).toString())
@@ -79,7 +80,8 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             // the compiled AppState declarations below, so a removed or changed fact rejects rather than
             // falling back to a source scan. Nothing of it enters generated source.
             val compositionJson = if (composition.isBlank()) JSONObject() else JSONObject(composition)
-            val declarations = declaredFields(app.readText())
+            // Deal UI app augmentation appends accessors, not AppState fields.
+            val declarations = checked.deal().classes()["AppState"]?.fields()?.keys?.toList().orEmpty()
             val output = File(project, "output")
             val diagnostics = File(project, "diagnostics.json")
             log.stage("compiler-deal", target = "DEAL compile js", detail = entry.readText()) {
@@ -124,22 +126,6 @@ internal class ExperienceCompiler(private val context: Context, private val conf
 private fun issueTarget(target: String?): String = CompileInput.target(target) ?: throw CandidateRejected(JSONArray().put(JSONObject().put("stage", "admission").put("code", "ADMISSION_TARGET")
     .put("message", "A compile input requires the experience's frozen target").put("expected", "screen|chat|card")
     .put("actual", target ?: "absent")).toString())
-
-/** The compiled AppState declarations, read from the parsed emitted source; admission compares them with the issued composition metadata. */
-internal fun declaredFields(source: String): List<String> {
-    val parsed = deal.parser.Parser(deal.lexer.Lexer(source, "experience.deal").tokenize().tokens(), "experience.deal").parse()
-    val names = mutableListOf<String>()
-    for (statement in parsed.program().statements()) {
-        val declaration = when (statement) {
-            is deal.ast.ExportDeclaration -> statement.declaration()
-            else -> statement
-        }
-        if (declaration is deal.ast.ClassDeclaration && declaration.name() == "AppState") {
-            for (field in declaration.fields()) names.add(field.name())
-        }
-    }
-    return names
-}
 
 /** The compiled entry filename; the mount must load this exact module. */
 internal const val ENTRY_NAME = "experience_entry"
