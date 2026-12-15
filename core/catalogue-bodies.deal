@@ -5,8 +5,8 @@ import * as identity from "embedding/construction-identity";
 import * as holebody from "./hole-body";
 import * as s from "./construction-schema";
 
-// Catalogue body recovery (docs/spec-v0.8.md:478,505; generation-recovery-and-source-editing "Catalogue
-// bodies"). One authoring ask per instance with two repairs, an independent counter, the 600-character
+// Catalogue body recovery. This route uses one authoring ask per instance with two repairs,
+// an independent counter, the 600-character
 // bound per body, a revert to the compiling default for a body that never parses, and abandonment of
 // the generated bodies when the reply writes source outside the issued hole. The default body is
 // always the fallback, so a failed author never leaves a hole unimplemented. The body's own

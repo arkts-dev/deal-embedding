@@ -16,12 +16,12 @@
 globalThis.validateRendererValues = (function () {
   const TARGETS = new Set(['screen', 'chat', 'card']);
   const ROOTS = new Set(['root', '__root']);
-  // The closed icon set of the pack vocabulary (docs/spec-v0.8.md): an empty icon omits, an unknown one
-  // faults. StyleFamilies holds the same closed set.
+  // Closed pack icon set (docs/spec-v0.9.md#ui-vocabulary-and-deal-ui-mapping).
+  // Empty omits; unknown faults. StyleFamilies holds the same set.
   const ICONS = new Set(['check', 'close', 'plus', 'minus', 'chevron-right', 'navigate', 'pin', 'calendar',
                          'clock', 'star', 'user', 'warning', 'info', 'trash', 'list', 'chart']);
-  // The spec's banned descendant combinations (docs/spec-v0.8.md:628). The declared child blocks admit
-  // these layouts, so the ban is a tree rule stated here and mirrored by IngressValidation.
+  // Banned descendants (docs/spec-v0.9.md#ui-vocabulary-and-deal-ui-mapping).
+  // Child blocks admit these layouts, so this tree rule is mirrored by IngressValidation.
   const SELF_BANNED = new Set(['Card', 'Motion', 'Layers', 'Tabs', 'AppTheme']);
   const STAGE_BANNED_UNDER = new Set(['Stage', 'Transform']);
 

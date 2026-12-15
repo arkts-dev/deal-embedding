@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Typed provider failures across the local and the Binder transport (spec v0.8 "Execution and provider
-workflows", authority `docs/spec-v0.8.md:529`).
+"""Typed provider failures across the local and the Binder transport (docs/spec-v0.9.md#execution-and-provider-workflows).
 
 A provider exception becomes a typed failure that keeps the provider's own `Error.code`, its message and the
 outcome of the call; a refusal or a provider's own answer is definite, and only an external mutation whose

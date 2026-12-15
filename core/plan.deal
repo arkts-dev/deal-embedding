@@ -274,7 +274,7 @@ export function timeSource(inputs: Input[], id: string): boolean {
 // counts up and never completes, so it is never a `countdown_end` source. The events question issues
 // its trigger alternatives from this same predicate, so decode and the selection stage never hold two
 // rules for one trigger and the question never offers an event the composition cannot raise
-// (docs/spec-v0.8.md:180).
+// (docs/spec-v0.9.md#action-descriptors).
 export function countdownEndSource(needs: Need[], id: string): boolean {
   for (let need of needs) { if (need.id === id && need.type === "countdown") { return true; } }
   return false;

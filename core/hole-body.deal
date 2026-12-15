@@ -3,8 +3,8 @@ import * as screens from "./screen";
 import * as s from "./construction-schema";
 import * as syntax from "embedding/fragment-syntax";
 
-// One classification of one catalogue hole body (docs/spec-v0.8.md:464,478; catalogue-sections
-// "Qualified holes"). The body is emitted inside its issued declaration, so this module owns the one
+// Classification of a catalogue hole body. The body is emitted inside its issued declaration, so
+// this module owns the one
 // composed text and every verdict about an authored body, including the bound it reads from its screen
 // owner and source written outside the hole. The emitter (composer.holeFunctions) refuses the pair with
 // the returned reason and emits the returned composed source; the body author (catalogue-bodies)

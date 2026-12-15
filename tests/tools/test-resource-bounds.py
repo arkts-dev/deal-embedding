@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-configured containment and deadlines of spec v0.8 "Execution and provider workflows".
+"""Host-configured containment and deadlines (docs/spec-v0.9.md#execution-and-provider-workflows).
 
 The item compiles the production ``ExecutionLimits`` and the production on-device inference wait with
 their fixture and runs the bound matrix on a JDK, then asserts the production call sites that have to

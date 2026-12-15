@@ -4,11 +4,10 @@ import * as syntax from "embedding/fragment-syntax";
 import * as s from "./construction-schema";
 
 // One admission policy for emitted source: the permitted import surface and effect-only private
-// storage (docs/spec-v0.8.md:86; ownership-slots-operations-and-assembly "Permitted imports and store
-// access"). Generation applies it to the composition before emission, so an unauthorized import or a
-// store use outside an effect position is a located verdict rather than a source diagnostic that would
-// authorize repair. The assembler issues the view's own imports, so this policy judges the application
-// module: its declaration imports, its functions and its authoritative initializers.
+// storage (docs/spec-v0.9.md#host-protocol). Generation applies it to the composition before
+// emission, so an unauthorized import or a store use outside an effect position is a located
+// verdict rather than a source diagnostic that would authorize repair. The assembler issues the view's
+// own imports; this policy judges the application module's imports, functions and initializers.
 export class Verdict { code: string; message: string; }
 function accepted(): Verdict { return {code:"",message:""}; }
 function refused(code: string, message: string): Verdict { return {code:code,message:code+": "+message}; }

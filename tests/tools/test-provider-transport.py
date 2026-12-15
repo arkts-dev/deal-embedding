@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The capability transport: a provider lane off the UI thread and a host-configured message bound.
 
-Spec v0.8 requires blocking adapters to run off the UI thread (`docs/spec-v0.8.md:90`) and every
-deadline and transport bound to be host configuration validated before work. This item compiles the
+Blocking adapters run off the UI thread (docs/spec-v0.9.md#host-protocol); deadlines and transport
+bounds are host configuration validated before work (docs/spec-v0.9.md#execution-and-provider-workflows).
+This item compiles the
 production provider queue, its bounded lane, its transport block and the consuming block on a JDK and
 executes the matrix with its fixture: a handler runs on the lane and the admitting thread returns at
 once, a blocking handler leaves the lane free for the next call and never postpones the consuming

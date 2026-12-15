@@ -12,7 +12,7 @@ package dev.deal.embedding.capabilities
  * [lanes] bounds how many provider handlers run at once. Every handler runs on that background lane and
  * never on the provider application's UI thread, so a handler that blocks (network, disk, binder, a
  * database) cannot freeze the provider's UI while the consuming host still observes its own configured
- * deadline (`docs/spec-v0.8.md:90`, "Blocking adapters run off the UI thread").
+ * deadline (docs/spec-v0.9.md#host-protocol and docs/spec-v0.9.md#execution-and-provider-workflows).
  *
  * The defaults are the bounds the two legs had as literals, so an unconfigured provider keeps the
  * transport it had while a host that states wider or narrower bounds gets them.

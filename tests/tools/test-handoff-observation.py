@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The discovery handoff's observation correlation of spec v0.8 "Discovery handoff" and "Trace accessors".
+"""Discovery handoff correlation (docs/spec-v0.9.md#observation).
 
 The admission event that issues a Request belongs to the issued request trace, so a host filtering the
 retained events by ``events(requestTrace(request), ...)`` receives the admission together with the

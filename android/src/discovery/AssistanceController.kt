@@ -204,7 +204,7 @@ internal class AssistanceController(private val context: Context, private val fa
                         val activation = lifecycle().generated(token, assistanceInput(DiscoveryFacts(facts()).identity, saved.map { it.id }))
                         hooks.validateCurrent()
                         // A mount or save failure below retains this preparation, its saved source and the
-                        // prior display owner (`docs/spec-v0.8.md:84`): freeing it here would destroy the
+                        // prior display owner (docs/spec-v0.9.md#host-protocol): freeing it here would destroy the
                         // paid-for Experience and force a full regeneration. Only the host's own release
                         // declines a prepared Experience.
                         activate(protocol, experience, version)

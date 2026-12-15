@@ -1,6 +1,6 @@
 import * as checking from "./isolated-check";
 
-// The Surface script's frame and button exploration (docs/spec-v0.8.md:705). The fake host serves only
+// The Surface script's frame and button exploration (docs/spec-v0.9.md#checking). The fake host serves only
 // the exploration mechanism; the accepted/rejected boundary, the 240-frame window, the six-button and
 // 120-frame bounds are the compiled checker's own decisions.
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }

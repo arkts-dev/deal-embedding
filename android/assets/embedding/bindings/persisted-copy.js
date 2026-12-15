@@ -1,5 +1,5 @@
 "use strict";
-// Copied authoritative state (spec v0.8 "Source edits" / "Live refinement"). One implementation of the
+// Copied authoritative state (docs/spec-v0.9.md#source-edits). One implementation of the
 // copy the refinement hands both the checking isolate and the replacement's own live store, so the tree
 // an accepted refinement validates is the tree it mounts.
 //

@@ -13,7 +13,7 @@ import java.util.Collections
 internal class CapabilityRejected(message: String) : ProtocolFailure("INVALID_ARGUMENT", message)
 
 /**
- * The single capability-contract boundary of [spec v0.8](docs/spec-v0.8.md) "Host protocol".
+ * The single capability-contract boundary of [spec v0.9](../../../docs/spec-v0.9.md#host-protocol).
  * The contract decode, provider registration and disclosure admission all validate here; no other
  * path re-derives, relaxes or duplicates these limits.
  */

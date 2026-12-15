@@ -111,7 +111,7 @@ class ControllerForgetPolicyTest(unittest.TestCase):
 
 
 class PreparationRetentionTest(unittest.TestCase):
-    """A mount or save failure retains the preparation (`docs/spec-v0.8.md:84`).
+    """A mount or save failure retains the preparation (`docs/spec-v0.9.md#host-protocol`).
 
     The compiled controller already keeps a prepared Experience through a failed start; what broke the
     retention was the Android adapter freeing the paid-for preparation whenever the acceptance of a
@@ -509,7 +509,7 @@ class LiveRefinementTest(unittest.TestCase):
         self.assertIn('staging.parentFile', prepare, 'a refinement reclaims its staging compile on every exit')
 
     def test_the_refined_pair_is_the_saved_pair_whatever_the_host_retains(self):
-        """A refinement's accepted pair and its attempts are recorded for every host (spec v0.8:75,79,687).
+        """A refinement's accepted pair and its attempts are recorded for every host (docs/spec-v0.9.md#host-protocol and #source-edits).
 
         The saved record is the Experience's accepted pair and the first `run` persists it for every host,
         while `prepareStart` re-reads it whenever the Experience is not live. So an accepted replacement
@@ -556,7 +556,7 @@ class LiveRefinementTest(unittest.TestCase):
                       'a repeated run restores the committed pair instead of trusting a prepared candidate')
 
     def test_the_pair_issues_its_state_roles_whatever_the_host_retains(self):
-        """A live refinement copies this Session's latest authoritative record (spec v0.8:687).
+        """A live refinement copies this Session's latest authoritative record (docs/spec-v0.9.md#source-edits).
 
         The compiled app module issues that record and the state roles both sides of the copy compare, so
         every Session names it; `retainState` decides whether saved bytes are read, written and reclaimed,
@@ -574,7 +574,7 @@ class LiveRefinementTest(unittest.TestCase):
         self.assertIn('JSONObject.quote(DealSessionBindings.appModule(config))', checks)
 
     def test_an_uncompilable_replacement_is_refused_with_its_check(self):
-        """A replacement the compiler refuses is the route's first candidate check (spec v0.8:84).
+        """A replacement the compiler refuses is the route's first candidate check.
 
         The staging compile reads the replacement's own state roles, so it runs before the compiled route.
         Its refusal is that route's first check and a located rejection, not a compiler failure: the

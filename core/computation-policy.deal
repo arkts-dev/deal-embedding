@@ -16,8 +16,8 @@ function check(fact: Record<string, unknown>, facts: Facts, reads: string[], pat
     if (call === "Date.now" || call === "Math.random") { s.reject("Nondeterministic recomputation call: "+call+chain(path)); }
   }
   if (fact.indirect as boolean) { s.reject("Recomputation requires checked read-only summary for indirect/effectful calls"+chain(path)); }
-  // Fresh local computation is legal (docs/spec-v0.8.md:363): a container this helper allocated
-  // itself is written without reaching any committed value, so its element and field writes are the
+  // Fresh local computation is legal (docs/spec-v0.9.md#fragments-and-deterministic-assembly):
+  // a container this helper allocated itself is written without reaching any committed value, so its element and field writes are the
   // mechanic a constructive calculation over actual records uses. A write that reaches the state
   // parameter or a container of unproven provenance stays refused here; a write through a borrowed
   // local is the borrowed-state write the ownership policy rejects for every helper of the instance.

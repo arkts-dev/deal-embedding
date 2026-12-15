@@ -27,8 +27,8 @@ export class Definition { kind: string; criteria: string; parameters: Parameter[
 // an instance keeps when the fill never answered for it.
 export function notFilled(): string { return "Catalogue parameters were not filled"; }
 // A daily projection runs under the frozen host timezone and the checked adapter day
-// (`docs/spec-v0.8.md:358,414`). A day-scoped kind captures that local epoch-day at initialization and
-// again in every action, so its daily projection reads authoritative state and recomputation never
+// (docs/spec-v0.9.md#fragments-and-deterministic-assembly). A day-scoped kind captures the local
+// epoch-day at initialization and again in every action, so its projection reads state and recomputation never
 // reads a clock. The captured day is a runtime resource: a restored store re-derives it from the
 // adapter instead of reusing the saved day, so a timezone change invalidates the projection instead of
 // silently keeping the old day. A UTC epoch-day or a lifetime count is never substituted.
@@ -175,9 +175,8 @@ export function requiredReaders(definition: Definition): PortDecl[] {
   return result;
 }
 // ---- Behavioural preference ----------------------------------------------------------------
-// The specification prefers one section kind for each of three requested behaviors: the ledger for earn
-// or redeem, the reading section for measurements and the quick log for one-tap logging
-// (docs/spec-v0.8.md:285). The three rows are declared once beside the kind table they name, so the
+// This implementation prefers the ledger for earn or redeem, the reading section for measurements
+// and the quick log for one-tap logging. The three rows sit beside the kind table they name, so the
 // preference reads the same eligible facts every other consumer reads, and a need stating none of the
 // three behaviors keeps the whole eligible candidate set.
 export class Behavior { name: string; kind: string; terms: string[]; phrases: string[]; }
@@ -219,8 +218,7 @@ export function behavior(need: plans.Need): Behavior | null {
 // nominal type: a figure, live, countdown, stopwatch or entries need presents a number (a yes_no figure a
 // boolean), so a section whose published ports are all of another type leaves the slot value with no
 // owner. screens.publishedType is the one owner of the need-fixed value type, so this predicate reads it
-// instead of declaring a second table (`docs/spec-v0.8.md:285`; catalogue-sections "Catalogue kind
-// contract" Eligibility).
+// instead of declaring a second table.
 function uncovered(need: plans.Need, definition: Definition): string {
   let value: string = screens.publishedType(need);
   if (value === "") { return ""; }
@@ -725,7 +723,7 @@ function refusal(entry: Configured, where: string): string { return "Undisclosed
 function numeric(value: number, data: string): boolean { return disclosure.admitsNumber(data,value); }
 // An entry's completion mark is a personal claim: a checked row is admitted only when the evidence
 // carries that mark. An absent or unchecked mark initializes empty marks and history
-// (`docs/spec-v0.8.md:412`), so it carries no personal content and needs no evidence of its own.
+// so it carries no personal content and needs no evidence of its own.
 function marked(row: Record<string, unknown>, data: string): boolean {
   if (!Object.hasOwn(row,"done")) { return true; }
   if (s.encode(row.done) !== "true") { return true; }

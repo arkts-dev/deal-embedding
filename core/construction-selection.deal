@@ -48,7 +48,7 @@ export async function batch(stage: string, context: Context, plan: plans.Plan, q
   return [];
 }
 // One structural-edit batch: the selector chooses the replacement kind at the structural-edit
-// threshold (docs/spec-v0.8.md "Structural editing"). Its budget is the specification's
+// threshold (docs/spec-v0.9.md#structural-editing). Its budget is the specification's
 // structural/missing-behavior edit budget, and the batch is issued once, never retried: an unusable or
 // unanswered answer leaves the issued record untouched, because a structural edit is a repair of an
 // existing composition and not a selection whose absence may be filled in.
@@ -101,7 +101,7 @@ export async function first(context: Context, plan: plans.Plan, alternatives: Al
 // The first batch's questions this result never answered, in the order they were issued. An unusable
 // first batch - its single empty retry, a refusal or a malformed reply - settles nothing, so every
 // unsettled need and every unanswered question is asked again in the second batch, and no question is
-// asked twice in one request (docs/spec-v0.8.md:283).
+// asked twice in one request.
 function unanswered(result: Result, issued: selections.Question[]): selections.Question[] {
   let carried: selections.Question[] = [];
   if (result.usable) { return carried; }
@@ -114,7 +114,7 @@ function unanswered(result: Result, issued: selections.Question[]): selections.Q
 }
 // `issued` is every question this route added to the first batch beyond the implementation questions
 // derived from the plan, so the fallback above carries exactly the first-batch decisions - ownership,
-// real-data and live - that have no other second-batch producer (docs/spec-v0.8.md:283).
+// real-data and live - that have no other second-batch producer.
 export async function second(context: Context, plan: plans.Plan, alternatives: Alternative[], first: Result, issued: selections.Question[], bindings: selections.Question[]): Promise<Result> {
   let questions: selections.Question[] = implementationQuestions(plan,alternatives,first.settled);
   let ids: string[] = [];
@@ -122,7 +122,7 @@ export async function second(context: Context, plan: plans.Plan, alternatives: A
   for (let question of unanswered(first,issued)) { if (!s.contains(ids,question.id)) { ids[ids.length] = question.id; questions[questions.length] = question; } }
   for (let question of bindings) { questions[questions.length] = question; }
   // The second batch's own decision categories plus the ownership, real-data and live decisions an
-  // unusable first batch moved here; no other category belongs to this batch (docs/spec-v0.8.md:260,283).
+  // unusable first batch moved here; no other category belongs to this batch.
   for (let question of questions) { if (!s.contains(["ordinary","binding","formula","argument","deadline","written-formula","multistep","coverage","units","added-input","added-value","added-other","ownership","real-data","live"],question.decision)) { s.reject("Wrong second-stage decision: "+question.decision); } }
   let answers: selections.Answer[] = await batch("selection-second",context,plan,questions,true);
   if (questions.length > 0 && answers.length === 0) { return {choices:[],answers:[],settled:[],usable:false}; }

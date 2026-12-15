@@ -4,15 +4,15 @@ import * as selections from "./selection";
 import * as s from "./construction-schema";
 
 // The trigger of an action need is a second-batch Select decision, never a choice the writer makes
-// (docs/spec-v0.8.md:260). `at` names the clock, entries/list or time source of its trigger;
-// `button` omits it and `other` stays open for custom writing (docs/spec-v0.8.md:180).
+// in this route. `at` names the clock, entries/list or time source of its trigger;
+// `button` omits it and `other` stays open for custom writing.
 export class Alternative { id: string; on: string; at: string; }
 export class Outcome { need: string; status: string; reason: string; }
 export class Settlement { settled: string[]; outcomes: Outcome[]; }
 export function triggers(): string[] { return ["countdown_end","entry_added","row_tap","time"]; }
 // `countdown_end` is raised only by a countdown's completion record, so a stopwatch — which counts up and
 // never completes — is never a clock-end source. The predicate lives beside the plan values, so decode
-// and this question never hold two rules for one trigger (docs/spec-v0.8.md:180).
+// and this question never hold two rules for one trigger.
 function countdownEnd(plan: plans.Plan, id: string): boolean { return plans.countdownEndSource(plan.needs,id); }
 // A typed entries part is the only plan-level list source: `entry_added` adds to it and `row_tap`
 // taps one of its rows.
@@ -46,7 +46,7 @@ function source(need: plans.Need): string {
   return s.identifier(raw);
 }
 // The kind is decided before `at` is read. An `other` action keeps its `at` as the written declaration of
-// a custom action (docs/spec-v0.8.md:180; core/plan.deal admits it as text), so the trigger stays
+// a custom action (core/plan.deal admits it as text), so the trigger stays
 // unresolved here and the need stays open for custom writing instead of aborting the request on a value
 // that was never an issued identifier.
 export function settled(plan: plans.Plan, need: plans.Need): boolean {

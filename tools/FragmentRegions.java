@@ -18,7 +18,7 @@ public final class FragmentRegions {
      *  Every rejected region states one, including a verdict whose diagnostic carries no excerpt of
      *  its own (an unbalanced field, an unterminated declaration, executable top-level code), so
      *  repair stagnation is read over unchanged offending source instead of text that moves with an
-     *  unrelated edit (docs/spec-v0.8.md:523). */
+     *  unrelated edit. */
     private static String excerpt(String file, String source, DiagnosticRange range) {
         var excerpt = DiagnosticExcerpt.fromSource(file,source,range);
         if (excerpt == null) return "";

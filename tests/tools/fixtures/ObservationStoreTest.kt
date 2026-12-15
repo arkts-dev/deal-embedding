@@ -7,7 +7,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * The retained observation store of spec v0.8 "Observation", asserted from the contract rather than
+ * The retained observation store (docs/spec-v0.9.md#observation), asserted from the contract rather than
  * from the implementation: an empty trace selects every retained event, a trace selects only its own,
  * a continuation reads the snapshot it was issued for even after an append, it is redeemed once, at
  * most sixteen survive, clearing invalidates them, an unreadable retained line reports the page

@@ -42,7 +42,7 @@ const replanPlan={title:'Pick',inputs:[],constants:[],requirements:[{id:'preserv
 // empty first batch is retried once by the policy itself, and the ids below are what each batch must
 // issue: the ownership decision an unusable first batch left unanswered has to be carried into the
 // second batch, and a usable first batch's ownership decision must never be re-asked there
-// (docs/spec-v0.8.md:283).
+// in this route.
 const selectScript=[
  {stage:'selection-first',ids:['rows','ownership_rows'],empty:true},
  {stage:'selection-first',ids:['rows','ownership_rows'],empty:true},

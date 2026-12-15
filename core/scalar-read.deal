@@ -60,7 +60,7 @@ export function argumentQuestions(candidates: Candidate[], first: selecting.Resu
 export function admitted(candidate: Candidate, first: selecting.Result, second: selecting.Result): boolean {
   // The real-data decision is a first-batch question and the argument decision a second-batch one. An
   // unusable first batch moves its unanswered real-data question into the second, so each decision is
-  // read from whichever batch settled it (docs/spec-v0.8.md:283).
+  // read from whichever batch settled it.
   let answers: selections.Answer[] = selections.settled(first.answers,second.answers);
   let choices: selecting.Choice[] = second.choices; if (!second.usable) { choices = first.choices; }
   let selected: boolean = false; for (let choice of choices) { if (choice.alternative === candidate.id) { selected = true; } }

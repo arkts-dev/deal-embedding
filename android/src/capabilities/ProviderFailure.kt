@@ -42,10 +42,8 @@ internal fun ExecutionLimits.failureBounds(): FailureBounds = FailureBounds(fail
  * [FAILURE] is a definite outcome: a refusal before the call left the lane, or the provider's own answer,
  * changed nothing that could still happen. [UNKNOWN] is used only for an external mutation whose transport
  * failed after the call had left for the provider, because that mutation may already have been applied;
- * such a call is never replayed. A typed provider failure is therefore always definite: a provider that
- * answered decided its own call, exactly as [spec v0.8](docs/spec-v0.8.md) "Failure and operations" requires
- * ("preserve definite pre-send denial/validation failure as failure; only an uncertain external mutation
- * outcome is unknown").
+ * such a call is never replayed ([spec v0.9](../../../docs/spec-v0.9.md#execution-and-provider-workflows)).
+ * A typed provider failure is definite: the provider answered and decided its own call.
  */
 internal class ProviderFailure(val code: String, val message: String, val outcome: String) {
     init { require(outcome == FAILURE || outcome == UNKNOWN) { "Unknown failure outcome: $outcome" } }

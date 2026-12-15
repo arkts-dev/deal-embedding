@@ -4,8 +4,8 @@ import dev.deal.embedding.ExecutionLimits
 import dev.deal.embedding.ProtocolFailure
 
 /**
- * The executed matrix of the one typed provider failure of spec v0.8 "Execution and provider workflows" and
- * "Failure and operations": a provider's own code and message survive the local and the Binder leg inside the
+ * Typed provider failures (docs/spec-v0.9.md#execution-and-provider-workflows): a provider's own
+ * code and message survive the local and the Binder leg inside the
  * configured width, and only an external mutation whose transport failed is unknown.
  *
  * The transport that publishes these failures is an Android Service and a Binder callback, so its call sites

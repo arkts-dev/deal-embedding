@@ -5,7 +5,7 @@ package dev.deal.embedding
 // verdicts come from tests/tools/fixtures/probe-destinations.txt, the one list this item also drives the
 // shipped binding with. The refused blocks are the ones a public JSON probe cannot reach (documentation,
 // benchmarking, Teredo, the ORCHID and DET blocks, the reserved IPv4 ranges); space the transport only
-// fails to reach at connect time is admitted, which is the distinction docs/spec-v0.8.md:480 draws.
+// fails to reach at connect time is admitted by destination policy, not guaranteed to connect.
 import java.net.InetAddress
 import java.nio.file.Files
 import java.nio.file.Path

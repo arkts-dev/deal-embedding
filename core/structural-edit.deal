@@ -3,7 +3,7 @@ import * as revisions from "./source-revisions";
 import * as sourceCommit from "./source-commit";
 import * as s from "./construction-schema";
 
-// Structural editing over the issued composition record (spec v0.8 "Structural editing"). The record
+// Structural editing over the issued composition record (docs/spec-v0.9.md#structural-editing). The record
 // stores definitions and selections with resolved import and nominal identities, never
 // generation-store aliases; one structural operation changes the record, and the caller assembles
 // the changed composition into a source pair (this module does not reach the composer) which is

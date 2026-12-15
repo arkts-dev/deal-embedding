@@ -8,7 +8,7 @@ import * as s from "./construction-schema";
 import * as literals from "./source-literals";
 
 // Runtime text generation: the emitted Session adapter of the text admission policy in
-// core/execution.deal (docs/spec-v0.8.md "Custom writing and recovery"). The specification states the
+// core/execution.deal (docs/spec-v0.9.md#runtime-text-generation). The specification states the
 // whole contract of this section in one paragraph: a disclosed text-generation capability, ordinary
 // bindings, an explicit button with waiting/result/failure/retry states, a prompt of at most 2000
 // UTF-16 units, 80 words by default and at most 300, identical-success reuse for 3000 ms, six calls
@@ -21,8 +21,7 @@ import * as literals from "./source-literals";
 // and the provider owner's consent. They are read before reuse, before the call and again before the
 // reply, so a grant, a revocation, an epoch or a consent that moved while the call was in flight is what
 // the reply is decided under
-// (docs/spec-v0.8.md: "grant and revoke synchronously update permissions and increment their epoch.
-// Check both before calls and replies"). Nothing is remembered between presses: a refusal is that
+// (docs/spec-v0.9.md#provider-bindings). Nothing is remembered between presses: a refusal is that
 // press's own classification, so the next press under a live grant and granted consent dispatches
 // again, and a permission-classified completion clears the answers retained under the authority that no
 // longer holds instead of serving them. One section's revocation can land while a sibling's call is
@@ -43,9 +42,8 @@ import * as literals from "./source-literals";
 // produced under a permission or consent scope that no longer holds is never reused after the epoch or
 // the consent moved. No bound crosses into another Experience.
 //
-// Both windows are measured on the host's millisecond wall reading, never on the truncated whole-second
-// reading of Date.now(): the reuse window is 3000 ms wide to the millisecond and the rolling window is
-// 60 000 ms wide to the millisecond, exactly as core/execution.deal's admitText decides them. The
+// Both windows use the Session-published wall reading: 3000 ms for reuse and 60 000 ms for the
+// rolling cap, exactly as core/execution.deal's admitText decides them. The
 // Session binding publishes that reading into one composition-scope runtime field (`textNow`) before
 // every dispatched action and before every delivered completion, so the press's admission and the
 // stored answer's instant are the host readings taken for those two events. An absent reading (-1) is
@@ -56,8 +54,7 @@ import * as literals from "./source-literals";
 // reuse cache and the rolling dispatch counter are `runtime` resources that the persisted projection
 // clears, together with the accepted action, its pending marker and the press sequence it correlates:
 // those are admission state and pending effects, never restored business state
-// (docs/spec-v0.8.md "Execution and provider workflows": "Persist source ... exclude derived values,
-// closures, permission tokens, admission markers and pending effects"). A cold reopen therefore starts
+// (docs/spec-v0.9.md#execution-and-provider-workflows). A cold reopen therefore starts
 // idle under sequence 0 and an explicit press is admitted instead of inheriting an attempt no effect can
 // retire. One admitted press is at most one provider call: the adapter never retries, and only an
 // explicit press retries.
@@ -129,7 +126,7 @@ export function questions(candidates: Candidate[]): selections.Question[] {
 }
 function admitted(candidate: Candidate, first: selecting.Result, second: selecting.Result): boolean {
   // The real-data decision is a first-batch question; an unusable first batch moves it into the second,
-  // so it is read from whichever batch settled it (docs/spec-v0.8.md:283).
+  // so it is read from whichever batch settled it.
   let answers: selections.Answer[] = selections.settled(first.answers,second.answers);
   let generated: boolean = false;
   for (let answer of answers) { if (answer.id === "generate_"+candidate.id && answer.accepted && answer.selected === "generate") { generated = true; } }
@@ -310,7 +307,7 @@ export function build(plan: plans.Plan, candidates: Candidate[], first: selectin
     built.fields[built.fields.length] = field(p+"draft","string","authoritative",literals.quote(candidate.prompt));
     // The pressed invocation is one live attempt, never authoritative business state: the accepted
     // action, its pending marker and the press sequence that correlates the reply are admission state
-    // and a pending effect (docs/spec-v0.8.md "Execution and provider workflows"), so the persisted
+    // and a pending effect (docs/spec-v0.9.md#execution-and-provider-workflows), so the persisted
     // projection excludes them and a cold reopen starts idle under sequence 0 instead of inheriting an
     // attempt no effect can retire.
     built.fields[built.fields.length] = field(p+"sequence","number","runtime","0");

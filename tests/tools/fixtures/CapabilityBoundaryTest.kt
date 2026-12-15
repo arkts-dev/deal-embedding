@@ -16,7 +16,7 @@ import dev.deal.embedding.parse
 import org.json.JSONArray
 
 /**
- * Deterministic items for the one capability-contract boundary of spec v0.8 "Host protocol".
+ * Deterministic items for the one capability-contract boundary of docs/spec-v0.9.md#host-protocol.
  * Each declaration below is a public disclosure path: the contract decode (`CapabilityContract.parse`),
  * provider registration (`nativeCapabilities`) and the registry's atomic disclosure admission
  * (`CapabilityDisclosure`, the contract and provider state `CapabilityRegistry` publishes). Every bound

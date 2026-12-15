@@ -85,7 +85,7 @@ export async function prepare(id: string): Promise<Result> {
 // A rejected candidate's diagnostic decides whether bounded repair may run. Admission verdicts are
 // authority and host-configuration decisions, and provider access during checking is an authority
 // violation: neither is a source diagnostic, so neither is repair evidence
-// (docs/spec-v0.8.md:707; generation-recovery-and-source-editing "Checking and repair admission").
+// (docs/spec-v0.9.md#checking).
 // Every other rejection is trusted checker feedback about the assembled source.
 export function repairable(diagnostics: string): boolean {
   if (diagnostics.startsWith("ADMISSION_")) { return false; }
@@ -135,7 +135,7 @@ function syntaxFamily(item: Record<string, unknown>): boolean {
 // producer stamps as its syntax family, paired with the offending source it reports. A report that is not
 // a version-3 source rejection, carries an error of another family, or leaves an offending range
 // unresolvable yields no signature, so unverifiable evidence never ends recovery. A repeated signature
-// over unchanged offending source is the stagnation docs/spec-v0.8.md:523 bounds.
+// over unchanged offending source is not materially different recovery (docs/spec-v0.9.md#coverage-and-recovery).
 export function syntaxSignature(diagnostics: string, deal: string, dealui: string): string {
   try {
     const report: Record<string, unknown> = JSON.parse(diagnostics) as Record<string, unknown>;
@@ -163,7 +163,7 @@ export function syntaxSignature(diagnostics: string, deal: string, dealui: strin
 // rejected region states one: a verdict whose own diagnostic carries no range (an unbalanced field, an
 // unterminated declaration, executable top-level code) reports the rejected region's slice instead, so
 // the signature always names the offending source and a report without one is never stagnation. The
-// signature keeps the named region and that excerpt text only. Doc: docs/spec-v0.8.md:523.
+// signature keeps the named region and that excerpt text only.
 export function fragmentSignature(diagnostics: string): string {
   let parts: string[] = [];
   let lines: string[] = diagnostics.split("\n");

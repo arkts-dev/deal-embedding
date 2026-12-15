@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// The one normalizer over the declared Event field domain (spec v0.8 "Observation": time/elapsed are
+// The one normalizer over the declared Event field domain (docs/spec-v0.9.md#observation: time/elapsed are
 // decimal millisecond strings, durationMs is finite and nonnegative, version/sequence/bytes are
 // nonnegative integral). This item drives the packaged logging bundle through the shipped sandbox, the
 // same way the sink does, and pins the sink's own admission from production source: every emitted event

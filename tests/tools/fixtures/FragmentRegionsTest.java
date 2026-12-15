@@ -60,7 +60,7 @@ public final class FragmentRegionsTest {
         // Every rejected region states the region and the offending source, including the verdicts whose
         // own diagnostic carries no excerpt (an unbalanced field, an unterminated declaration, a field
         // without its name and type, and executable top-level code). Regional repair stagnation reads
-        // that source, so a verdict without it would never stop a repeated repair (docs/spec-v0.8.md:523).
+        // that source, so a verdict without it would never stop a repeated repair.
         String[][] verdicts = {
             {"fields", "value: number = 3;}"},
             {"fields", "value: number = 3"},

@@ -14,7 +14,7 @@ public final class FragmentSyntax {
     private FragmentSyntax() {}
     static final String MODULE="fragment.deal";
     /** A failure the compiler evidenced as a diagnostic about the fragment source this mechanism was
-     * given. Only this responsibility authorizes source repair (docs/spec-v0.8.md:707). */
+     * given. Only this responsibility makes a compiler diagnostic eligible for source repair (docs/spec-v0.9.md#checking). */
     public static final class Diagnostic extends IllegalArgumentException {
         public Diagnostic(String message) { super(message); }
         public Diagnostic(String message,Throwable cause) { super(message,cause); }

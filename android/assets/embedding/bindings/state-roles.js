@@ -1,5 +1,5 @@
 "use strict";
-// The compiled state roles of one accepted pair (spec v0.8 "Source edits"): the class its persistence
+// The compiled state roles of one accepted pair (docs/spec-v0.9.md#source-edits): the class its persistence
 // role declares and, per field, the compiled descriptors that make up its exact resolved type. The
 // authoritative set is the pair's own projection - the role's `bridgePersistedState` of the issued
 // initial state - so the identity a refinement copies by is the compiler's emitted record key and the

@@ -11,7 +11,7 @@ export function activateStart(prepared: PreparedStart): Promise<null>;
 // Abort releases only the unactivated store; it retains preparation and saved source.
 export function abortStart(prepared: PreparedStart, code: string, message: string): Promise<null>;
 
-// One accepted-source replacement of a live Session (spec v0.8 "Source edits"). The mechanism supplies the
+// One accepted-source replacement of a live Session (docs/spec-v0.9.md#source-edits). The mechanism supplies the
 // live store's latest authoritative record and both pairs' compiled state roles, runs the compiled
 // refinement over an effect-suppressed replacement store and mounts only what it accepted; the compiled
 // controller admits the operation and keeps the Experience's source. A refusal names its diagnostics and

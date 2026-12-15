@@ -11,7 +11,7 @@ export class LogEvent {
 function bounded(value: string, maximum: number): string {
     return value.split("\n").join(" ").split("\r").join(" ").substring(0,maximum);
 }
-// The declared Event field domain (spec v0.8 "Observation"): time and elapsed are decimal millisecond
+// The declared Event field domain (docs/spec-v0.9.md#observation): time and elapsed are decimal millisecond
 // strings, durationMs is finite and nonnegative, version, sequence and bytes are nonnegative integral.
 // The class boundary already holds each field to its declared type, so these decide the value domain.
 function decimal(value: string): boolean {

@@ -5,7 +5,7 @@ import dev.deal.embedding.capabilities.requestDetermination
 import dev.deal.embedding.capabilities.sameSnapshot
 import org.json.JSONObject
 /**
- * The executed matrix of the saved-Experience record, spec v0.8 "Persistence and restoration": the record
+ * Saved-Experience record (docs/spec-v0.9.md#execution-and-provider-workflows): the record
  * beside a saved source carries the original request (title, intent, context schema and value JSON) and the
  * compiler, pack and contract identities the pair was compiled under; a cold reopen restores that request so
  * the host's own determination is published again, and a recorded identity the shipped build does not match

@@ -69,8 +69,7 @@ function unused(candidates: Candidate[], need: string, used: string[]): string[]
 // offers only the readers the accepted composition already satisfies, round 2 only that need's standalone
 // candidates, and round 3 only the readers an instance accepted in round 1 or 2 enables, and is never
 // reached without such a publisher. A standalone section merged into a reader question would be recorded
-// as offered and its own round skipped, so an answer that leaves the need open still reaches it
-// (docs/spec-v0.8.md:285).
+// as offered and its own round skipped, so an answer that leaves the need open still reaches it.
 function enabled(round: number, candidates: Candidate[], initial: string[], added: string[]): boolean {
   for (let candidate of candidates) {
     if (round === 1 && candidate.reads.length > 0 && declared(candidate,initial)) { return true; }
@@ -133,7 +132,7 @@ export async function run(context: selecting.Context, plan: plans.Plan, candidat
     if (questions.length === 0) { round = round+1; continue; }
     // One batch per round, one call, never retried inside a round. An unanswered or unusable batch is
     // a normal stop: no later round is issued, accepted alignments stay and the remaining needs stay
-    // open with their located reason (docs/spec-v0.8.md:285).
+    // open with their located reason.
     let answers: selections.Answer[] = await selecting.batch("alignment",context,plan,questions,false);
     outcome.rounds = outcome.rounds+1;
     if (answers.length === 0) { outcome.stopped = true; break; }

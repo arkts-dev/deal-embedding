@@ -2,7 +2,7 @@ import * as s from "./construction-schema";
 import * as revisions from "./source-revisions";
 import * as sourceCommit from "./source-commit";
 
-// State-preserving live refinement (spec v0.8 "Source edits"): the latest authoritative state of the
+// State-preserving live refinement (docs/spec-v0.9.md#source-edits): the latest authoritative state of the
 // running Session is schema-copied into the replacement store by stable owner/field identity and
 // exact resolved type; a field the replacement does not declare disappears, a new field keeps its
 // initializer, and an incompatible retained field rejects the whole refinement instead of coercing.

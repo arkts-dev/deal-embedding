@@ -68,7 +68,7 @@ export function quotes(plan: plans.Plan, original: string, facts: string, answer
 // The plan a route may implement: the whole-writing fallback writes against the plan rather than against a
 // per-need ledger, so a need whose quote the frozen request never contains is withheld from the writer.
 // Keep the original requirement links; the refusal is evidence of missing work, not permission to erase it
-// (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
+// (docs/spec-v0.9.md#requirements-and-dependencies).
 export function evidenced(plan: plans.Plan, refused: Unchecked[]): plans.Plan {
   let needs: plans.Need[] = [];
   for (let need of plan.needs) { if (needReason(refused,need.id) === "") { needs[needs.length] = need; } }
@@ -77,7 +77,7 @@ export function evidenced(plan: plans.Plan, refused: Unchecked[]): plans.Plan {
 // Ownership and disclosure for one configured section, in the ownership rule the stage that issued it
 // decides: "initial" for a section an initial selection batch or the missing-need lookup issued and
 // "alignment" for one the alignment stage accepted. Initial ownership reads the selected option and its
-// confidence; alignment reads the user probability regardless of the winner (docs/spec-v0.8.md:283). The
+// confidence; alignment reads the user probability regardless of the winner. The
 // rule travels with the entry into this one pass, so neither rule can be applied to the other's section.
 // Request-quote evidence is not decided here: every content and action need carries its own quote
 // evidence under "Request evidence" and the ownership pass would only duplicate that rule.
@@ -89,7 +89,7 @@ function disclose(entry: catalogue.Configured, answers: selections.Answer[], con
 }
 // The ownership rule that judges one issued section, carried from the stage that issued it: a section the
 // alignment stage accepted is judged by the alignment rule, and a section an initial selection batch or
-// the missing-need lookup issued is judged by initial ownership (docs/spec-v0.8.md:283).
+// the missing-need lookup issued is judged by initial ownership.
 function provenance(entry: catalogue.Configured, aligned: alignment.Outcome): string {
   for (let accepted of aligned.accepted) { if (accepted.need === entry.need && accepted.kind === entry.definition.kind) { return "alignment"; } }
   return "initial";
@@ -116,7 +116,7 @@ function bodyNeed(instance: screens.Instance): string {
 }
 // One revert of every authored catalogue body after a checked rejection. A failing body reverts to its
 // compiling default, the revert is disclosed on its need, and the reverted composition is checked once
-// instead of failing the request on a body no stage could verify (docs/spec-v0.8.md:505). The assembled
+// instead of failing the request on a body no stage could verify. In this implementation, the assembled
 // verdict does not name the party at fault, so every generated body reverts with the same located
 // disclosure rather than one being blamed for another; the verdict that triggered the revert is kept in
 // the accepted result's diagnostics, and a failing recheck reports both verdicts under their own labels.
@@ -240,7 +240,7 @@ function triggerReason(plan: plans.Plan, id: string, built: parts.Built, registr
     // A `countdown_end` trigger is raised by a countdown's completion record. A stopwatch counts up and
     // never completes, so this need keeps its located reason instead of emitting a route whose counter
     // never advances. The predicate is the one plan decode and the events question read, so no stage of
-    // the route holds a second rule for which need may raise a clock end (docs/spec-v0.8.md:180).
+    // the route holds a second rule for which need may raise a clock end.
     if (trigger.on === "countdown_end" && !plans.countdownEndSource(plan.needs,trigger.at)) { return id+": countdown_end trigger target "+trigger.at+" is not a countdown"; }
     let resource: string = "records_"+trigger.at;
     if (trigger.on === "countdown_end") { resource = "triggered_"+trigger.at; }
@@ -365,8 +365,7 @@ async function placeEntries(composition: screens.Composition, plan: plans.Plan, 
   let result: Passed = {reasons:[]};
   await catalogue.fill(context,plan,entries);
   // The one ownership and disclosure pass, over every issued section after Fill. Each entry is judged by
-  // the rule its issuing stage decided, so an initial selection and an alignment can never be confused
-  // (docs/spec-v0.8.md:283).
+  // the rule for its issuing stage: initial selection or alignment.
   for (let entry of entries) { disclose(entry,answers,context,entryRule(entry,aligned,rule)); }
   // A selected alignment, fill, ownership or disclosure refusal keeps its need visibly missing with the
   // located reason that step recorded, instead of reverting to the generic coverage gap. One loop covers
@@ -378,9 +377,8 @@ async function placeEntries(composition: screens.Composition, plan: plans.Plan, 
   // Every accepted instance reserves its publication sources before any reader is placed: a reader
   // resolves its publisher's issued source identity, and a kind whose readers are all optional - every
   // kind with an optional read port is - is deferred here just like a required reader. Reserving only in
-  // the publisher branch made such a kind publish an identity the connection step could never resolve
-  // (docs/spec-v0.8.md:285; catalogue-sections "Catalogue kind contract"). Typed reader resolution
-  // itself stays deterministic and never model-issued.
+  // the publisher branch made such a kind publish an identity the connection step could never resolve.
+  // Typed reader resolution stays deterministic and never model-issued.
   let pending: screens.Instance[] = [];
   let instances: screens.Instance[] = [];
   for (let entry of entries) { if (entry.accepted) { let instance: screens.Instance = await catalogue.instantiate(entry,registry); instances[instances.length] = instance; issueSources(registry,instance); } }
@@ -474,7 +472,7 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
     if (need.kind === "live") { continue; }
     // Fabricated request evidence rejects the need: the operation is not one the frozen request asks
     // for, so no binding is issued and the need keeps its located quote reason
-    // (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
+    // (docs/spec-v0.9.md#requirements-and-dependencies).
     let fabricated: string = needReason(rejected,need.id);
     if (fabricated !== "") { reasons[reasons.length] = need.id+": "+fabricated; continue; }
     attempted[attempted.length] = need.id;
@@ -499,7 +497,7 @@ export function planBindings(plan: plans.Plan, registry: bindings.Registry, answ
 export async function run(input: writing.Input, context: selecting.Context, plan: plans.Plan, registry: bindings.Registry, lookupSession: lookup.Session, omitted: chat.Omission[]): Promise<Result> {
   // Request-quote evidence for every content and action need, decided once before any stage implements
   // one: the rejected needs issue no binding, section, part or written source, and the needs with no
-  // quote stay unchecked rather than covered (docs/spec-v0.8.md:283).
+  // quote stay unchecked rather than covered.
   let quotePass: QuotePass = quotes(plan,context.original,context.facts,input.answers);
   let scalarCandidates: scalar.Candidate[] = scalar.candidates(plan,registry.contracts);
   // Runtime text generation binds a disclosed text-generation capability as an ordinary issued part;
@@ -516,8 +514,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let secondQuestions: selections.Question[] = parts.formulaQuestions(plan,definitions,first); for (let question of scalar.argumentQuestions(scalarCandidates,first)) { secondQuestions[secondQuestions.length] = question; }
   // The remaining decision categories of the second batch: the calculation chain of a multistep
   // figure, the binding and deadline of a requested operation, and the addition an uncovered behavior
-  // needs. They join this one batch and are consumed from its answers; no category is asked again
-  // (docs/spec-v0.8.md:260,274-281).
+  // needs. They join this one batch and are consumed from its answers; no category is asked again.
   for (let question of decisions.multistepQuestions(plan)) { secondQuestions[secondQuestions.length] = question; }
   let bindingNeeds: mechanisms.Need[] = mechanisms.needs(plan);
   let bindingSources: mechanisms.Source[] = mechanisms.plan(plan,input.original,input.facts);
@@ -525,7 +522,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let question of decisions.deadlineQuestions(plan)) { secondQuestions[secondQuestions.length] = question; }
   for (let question of decisions.additionQuestions(plan,first.settled)) { secondQuestions[secondQuestions.length] = question; }
   // The events question belongs to the second batch: the trigger is a selection decision, not a
-  // writer choice (docs/spec-v0.8.md:260).
+  // writer choice.
   for (let question of events.questions(plan)) { secondQuestions[secondQuestions.length] = question; }
   let second: selecting.Result = await selecting.second(context,plan,alternatives,first,firstQuestions,secondQuestions);
   let retained: selecting.Choice[] = [];
@@ -549,7 +546,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // Every decision this request settled, from the batch that settled it: an unusable first batch moves
   // its unanswered questions into the second, so the ownership, real-data and live answers are read here
   // whichever batch recorded them and no stage judges a section by a batch that never answered for it
-  // (docs/spec-v0.8.md:283).
+  // across both batches.
   let settledAnswers: selections.Answer[] = selections.settled(first.answers,second.answers);
   // A written formula returned for an over-cap alternative set replaces the figure formula after
   // checked lowering and example verification.
@@ -620,7 +617,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let reason of bound.unbound) { reasons = reasons+"unbound "+reason+"; "; }
   for (let reason of built.unavailable) { reasons = reasons+"unavailable "+reason+"; "; }
   // Alignment runs after both selection batches and before Fill, over the needs no accepted choice
-  // fills (docs/spec-v0.8.md:256,285). Publishers of the accepted composition and of the sections a
+  // fills. Publishers of the accepted composition and of the sections a
   // round accepts decide which readers each round may offer; the stage never declares them itself.
   // A rejected need is never offered to alignment: no later stage may implement request wording the
   // frozen request never contains, so it joins the needs the selector already settled.
@@ -641,12 +638,12 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   }
   for (let need of aligned.open) { locate(composition,need,alignment.reason(aligned,need)); }
   // Fill order: options first, then concurrent grounding and live discovery, then content, then the
-  // active hole bodies of "Catalogue body fill" (docs/spec-v0.8.md:478). The missing-need lookup below
+  // active catalogue hole bodies. The missing-need lookup below
   // is the grounding/live discovery stage: it runs over the accepted composition before the one content
   // parameter ask, so a section it finds is grounded before any content is authored for this plan. An
   // unavailable or refused lookup leaves the need open for its own writer with the located reason; the
-  // result never substitutes provider data, and the cache keeps a reentry's counters
-  // (docs/spec-v0.8.md:495).
+  // result never substitutes provider data (docs/spec-v0.9.md#coverage-and-recovery). The lookup
+  // session carries the counters across reentry.
   let missing: plans.Need[] = [];
   for (let need of plan.needs) {
     // The lookup is the grounding/live discovery stage of Fill, so it offers the same kinds the two Select
@@ -670,8 +667,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   }
   // The refusal scope the lookup published decides the writer schedule: a refusal that names no need or
   // several of them is partial, so no need inherits it as a catalogue verdict and the writers split so
-  // each missing need is written separately (docs/spec-v0.8.md:497; generation-recovery-and-source-
-  // editing "Missing-need lookup and refusal cache").
+  // each missing need is written separately in this route.
   let splitWriters: boolean = false;
   if (missing.length > 0) {
     // Only the kinds the same eligibility predicate issues for that need are offered to a lookup, so a
@@ -710,7 +706,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
           let parameters: Record<string, unknown> = await catalogue.decode(definition,lookup.content(outcome.content));
           let found: catalogue.Configured = {need:outcome.need,definition:definition,parameters:parameters,accepted:true,reason:""};
           // A lookup fill is not an alignment: it is judged by the same initial ownership decision as the
-          // selection batches that left its need open (docs/spec-v0.8.md:283).
+          // selection batches that left its need open.
           disclose(found,settledAnswers,context,"initial");
           // The lookup fills the slot with the kind it found, exactly as the selection stage declares the
           // kind of the alternative it accepted: a slot whose selection was dropped by the once-per-kind
@@ -802,7 +798,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // A need whose quote the frozen request never contains is rejected with its located reason: no
   // implementation was issued for it, so the ledger reports it missing and the composition discloses
   // that reason instead of covering behavior built on asserted request wording
-  // (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
+  // (docs/spec-v0.9.md#requirements-and-dependencies).
   for (let rejected of quotePass.rejected) {
     for (let slot of composition.screen.slots) { if (slot.need === rejected.need) { slot.status = "missing"; slot.reason = rejected.reason; } }
     for (let need of ledger.needs) { if (need.id === rejected.need) { need.status = "missing"; need.reason = rejected.reason; } }
@@ -869,7 +865,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let body of bodyNotices) { for (let need of ledger.needs) { if (need.id === body.need && need.status === "covered") { need.status = "missing"; need.reason = "Catalogue body "+body.status+": "+body.reason; diagnostics = diagnostics+need.id+": missing; "; } } }
   // A need whose request quote is absent carries no exact evidence: its section keeps the disclosed
   // content, and the need is disclosed unchecked rather than covered or reported missing for evidence the
-  // request never supplied (docs/spec-v0.8.md:283). The same pass rejects no need: a fabricated quote is
+  // request never supplied. The same pass rejects no need: a fabricated quote is
   // already rejected above.
   for (let evidence of uncheckedEvidence) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; diagnostics = diagnostics+need.id+": unchecked; "; } } }
   // A requirement cannot retain a covered verdict when final evidence withholds a linked need.
@@ -1022,7 +1018,7 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
   return await editing.structuralEdit(issued,s.encode(request),s.encode(replacement),confidence);
 }
 // A validated coverage gap on a need a catalogue section implements authorizes one structural repair
-// round (docs/spec-v0.8.md "Structural editing"): the selector chooses the applicable kind at the
+// round (docs/spec-v0.9.md#structural-editing): the selector chooses the applicable kind at the
 // structural-edit threshold, and the edit route decides. Only an accepted, checked rebuild carries a
 // candidate identity; every refusal returns null and the assembled composition stays the candidate.
 async function structuralRepair(input: writing.Input, context: selecting.Context, plan: plans.Plan, composition: screens.Composition, assembled: composer.Result, computations: composer.Computation[], registry: bindings.Registry, open: string[], answers: selections.Answer[]): Promise<editing.Edited | null> {

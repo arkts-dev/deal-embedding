@@ -141,8 +141,7 @@ async function refineCall(id,deal,dealui,handler){
  assert.equal(generated.id,'generated');assert.equal(generateRequests,1);
  await assert.rejects(call('generate',[pending.id]),error=>error.code==='INVALID_ARGUMENT');
  // A mount failure retains the preparation: the generated Experience stays addressable and the retry
- // starts a Session (docs/spec-v0.8.md:84, "Mount or save failure retains preparation, saved source
- // and prior display owner"). The failed start aborts only its own unactivated store.
+ // starts a Session (docs/spec-v0.9.md#host-protocol). The failed start aborts only its own unactivated store.
  const mountSteps=[];let mountedSession='';
  await assert.rejects(call('run',['generated'],request=>{
   mountSteps.push(request.function);
@@ -157,7 +156,7 @@ async function refineCall(id,deal,dealui,handler){
  // A start that already persisted its record owns a saved Experience, not merely an unrun preparation:
  // release may not invalidate an identity a close or forget owns, and saved() keeps the record so a
  // retry starts the same Experience instead of leaving an unreachable saved record behind
- // (docs/spec-v0.8.md:80-84).
+ // (docs/spec-v0.9.md#host-protocol).
  assert.equal((await call('saved',[])).some(experience=>experience.id==='generated'),true,'a failed activation saves the record the start persisted');
  await assert.rejects(call('release',['generated']),error=>error.code==='INVALID_ARGUMENT','a saved Experience requires close/forget, not release');
  const mounted=await call('run',['generated'],request=>{if(request.function!=='prepareStart')return null;mountedSession=request.args[1];return {id:'generated-store-2',session:mountedSession,trace:'generated-trace-2'};});
@@ -319,7 +318,7 @@ async function refineCall(id,deal,dealui,handler){
  const retried=await call('run',['retry'],request=>request.function==='prepareStart'?{id:'retry-store',session:request.args[1],trace:'retry-trace'}:null);
  await call('close',[retried.id],()=>null);await call('forget',['retry'],()=>null);
  // A preparation the host never ran stays the one release may free: it reports its own reclamation to
- // the mechanism and its identity never resolves again (docs/spec-v0.8.md:80).
+ // the mechanism and its identity never resolves again (docs/spec-v0.9.md#host-protocol).
  await call('load',['Spare',source.deal,source.dealui],()=>({experience:{id:'spare',title:'Spare',origin:'supplied',attempts:0},source}));
  const spareRelease=startInvocation('release',['spare']);
  await settleTurn();
@@ -367,7 +366,7 @@ async function refineCall(id,deal,dealui,handler){
  // A wait that settles after shutdown must release its slot only: the settle path may not re-enter
  // controller policy (that would replace the transport code with STOPPED). The no-resurrection
  // invariant is asserted structurally in tests/tools/test-admission-policy.py.
- // The accepted-source replacement of a live Session (spec v0.8 "Source edits" / "Live refinement"). The
+ // The accepted-source replacement of a live Session (docs/spec-v0.9.md#source-edits). The
  // compiled controller admits it on the serialized Session lane: the Experience's accepted source moves
  // only when the compiled refinement accepted, and the Experience and Session identities are retained so
  // no new store, lost authorization or replayed effect follows from a refined source.

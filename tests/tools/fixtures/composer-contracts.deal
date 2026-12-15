@@ -2440,8 +2440,7 @@ export async function writtenDraftCase(): Promise<string> {
 // question and plan decode read one plan-level predicate, and the bind stage keeps a need whose trigger
 // names a source that cannot raise the event open with its located reason. A plan that still carried the
 // old pairing therefore issues no checked event slot, no route and no operation revision that never
-// advances (docs/spec-v0.8.md:180; generation-recovery-and-source-editing "Selection and coverage
-// judgement" → Events; ownership-slots-operations-and-assembly "Slot resources").
+// advances (docs/spec-v0.9.md#action-descriptors).
 export async function stopwatchTrigger(): Promise<string> {
   let json: string = "{\"title\":\"Lap\",\"inputs\":[{\"id\":\"value\",\"label\":\"Value\",\"kind\":\"amount\",\"measure\":\"number\",\"value\":2}],\"constants\":[{\"id\":\"span\",\"label\":\"Span\",\"measure\":\"minutes\",\"value\":1}],\"requirements\":[],\"needs\":[{\"id\":\"focus\",\"type\":\"countdown\",\"words\":\"Count the focus run down\",\"reads\":[\"span\"],\"spec\":{\"label\":\"Focus\",\"length\":\"span\"}},{\"id\":\"lap\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Lap\"}},{\"id\":\"ended\",\"type\":\"action\",\"words\":\"Record the value when the focus run ends\",\"reads\":[\"value\"],\"spec\":{\"on\":\"countdown_end\",\"at\":\"focus\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}},{\"id\":\"watch\",\"type\":\"action\",\"words\":\"Record the value when the lap is stopped\",\"reads\":[\"value\"],\"spec\":{\"on\":\"other\",\"operation\":\"write\",\"arguments\":{\"value\":\"value\"}}}],\"questions\":[]}";
   let plan: plans.Plan = plans.decode(json,[],[],"Record the value of 2","{\"facts\":[]}");

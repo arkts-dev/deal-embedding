@@ -7,7 +7,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * The discovery handoff's observation correlation of spec v0.8 "Discovery handoff" and "Trace accessors",
+ * Discovery handoff correlation (docs/spec-v0.9.md#observation),
  * asserted from the contract rather than from the implementation: the admission event that issues the
  * Request is recorded under the issued request trace, so the public filter
  * `events(requestTrace(request), ...)` returns the admission together with the generation the Request

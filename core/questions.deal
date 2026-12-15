@@ -4,7 +4,7 @@ import * as host from "embedding/questions";
 
 // Every proposed question is closed exactly once: the caller carries the closed identities in its
 // request trace, so a question is never re-asked, reopened after its answer, or reissued by the
-// answered replan (docs/spec-v0.8.md:270; generation-recovery-and-source-editing "Human question review").
+// answered replan (docs/spec-v0.9.md#human-questions).
 export class Resolution { answers: Record<string, unknown>[]; changed: boolean; }
 export async function resolve(requestId: string, questions: plans.HumanQuestion[], alreadyClosed: string[]): Promise<Resolution> {
   s.nonblank(requestId);

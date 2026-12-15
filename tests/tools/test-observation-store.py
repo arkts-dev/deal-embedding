@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The retained observation store of spec v0.8 "Observation" over production source.
+"""The retained observation store (docs/spec-v0.9.md#observation) over production source.
 
 Trace selection, page continuations and their bound, the digest and truncation marker of a stored
 artifact and the recording-loss record used to live only inside classes that need an

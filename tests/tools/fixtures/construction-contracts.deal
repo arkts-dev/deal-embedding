@@ -136,7 +136,7 @@ export function schemas(): null {
   // Initial ownership reads the selected option and its confidence at the inclusive ownership threshold,
   // so an authored winner beside a user probability still authors its own nonfactual content, while
   // alignment reads the user probability at the same inclusive threshold regardless of the winner and an
-  // absent answer leaves both unchecked (docs/spec-v0.8.md:283).
+  // absent answer leaves both unchecked.
   let ownershipQuestion: selection.Question[] = [selection.question("ownership_remaining","remaining","ownership","Is the content user-owned?",[{id:"user",criteria:"Retain exact disclosed content"},{id:"authored",criteria:"Author new text"}])];
   let ownershipAt: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"ownership_remaining\",\"selected\":\"authored\",\"probabilities\":[{\"id\":\"user\",\"p\":0.2},{\"id\":\"authored\",\"p\":0.8}]}]}",ownershipQuestion);
   insist(selection.userOwned(ownershipAt,"remaining"),"The ownership threshold ignored an inclusive user probability");
@@ -495,7 +495,7 @@ export function triggers(): null {
   insist((custom.needs[6].spec.on as string) === "other" && !Object.hasOwn(custom.needs[6].spec,"at"),"Unavailable trigger rewrote the plan");
   insist(kept.outcomes[0].status === "custom" && kept.outcomes[0].reason.includes("declare its trigger"),"Custom trigger reason");
   // An `other` action whose `at` is already written prose is the same custom action: plan decode admits
-  // that `at` as text rather than an issued identifier (docs/spec-v0.8.md:180), so this question decides
+  // that `at` as text rather than an issued identifier, so this question decides
   // the trigger kind before it resolves or validates the text. A legal custom action stays open instead
   // of aborting the request with a located schema rejection, and it settles no source.
   let declaration: string = "when the user finishes the last entry";
@@ -558,8 +558,7 @@ export function triggers(): null {
   // A stopwatch counts up and never completes, so `countdown_end` is offered only for a countdown. The
   // events question issues its alternatives from the predicate plan decode applies, so a pairing a
   // stopwatch cannot raise is never offered, never settled and never written as a checked event slot
-  // (docs/spec-v0.8.md:180; generation-recovery-and-source-editing "Selection and coverage judgement",
-  // "Events").
+  // (docs/spec-v0.9.md#action-descriptors).
   let watchPlan: plans.Plan = plans.decode("{\"title\":\"Lap\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"lap\",\"type\":\"stopwatch\",\"words\":\"Time a lap\",\"reads\":[],\"spec\":{\"label\":\"Lap\"}},"+action("after","other","")+"],\"questions\":[]}",[],[],"Time a lap","");
   insist(!plans.countdownEndSource(watchPlan.needs,"lap") && plans.countdownEndSource(triggerPlan().needs,"timer"),"the shared countdown_end source predicate disagrees with the plan kinds");
   let watchQuestions: selection.Question[] = events.questions(watchPlan);
@@ -1731,8 +1730,7 @@ export function settlementRecovery(): null {
 // The first batch issues parts versus catalogue, ownership and grounding/live decisions; the second
 // issues bindings, formulas, arguments, events and uncovered behavior. One refused, malformed or empty
 // first reply must not disable the catalogue route: the forced parts stay choices and every unsettled
-// need and question is asked again in the second batch
-// (docs/spec-v0.8.md:283; generation-recovery-and-source-editing "Selection and coverage judgement").
+// need and question is asked again in the second batch.
 function selectContext(): constructionSelection.Context { return {original:"Show the disclosed rows and keep the count",facts:"{}",contracts:"",specification:""}; }
 function selectPlan(): plans.Plan { return plans.decode("{\"title\":\"Select\",\"inputs\":[],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"rows\",\"type\":\"content\",\"words\":\"Show the disclosed rows\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"",""); }
 function selectAlternatives(): constructionSelection.Alternative[] {

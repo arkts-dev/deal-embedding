@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Host-configured containment and deadlines of spec v0.8 "Execution and provider workflows".
+ * Host-configured containment and deadlines (docs/spec-v0.9.md#execution-and-provider-workflows).
  *
  * The assertions derive from the criterion and from the behaviour this change replaces, not from the
  * class: every bound is finite and positive, a nonpositive bound is rejected before any work starts,

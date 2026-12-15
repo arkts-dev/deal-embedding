@@ -59,7 +59,7 @@ globalThis.publicProtocol = (() => {
       if(['generate','load','run','dispatch','next','close','forget','refresh','events','artifact','clearObservation','shutdown'].includes(name))return Promise.resolve(result).then(convert);
       return convert(result);
     },
-    // The accepted-source replacement of a live Session (spec v0.8 "Source edits"): a host mechanism, not a
+    // The accepted-source replacement of a live Session (docs/spec-v0.9.md#source-edits): a host mechanism, not a
     // public export. The compiled controller admits it on the serialized Session lane, so a refusal, a dead
     // Session or a changed grant is decided there and never by this adapter.
     refine(key,id,deal,dealui){

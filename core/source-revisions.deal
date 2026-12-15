@@ -10,7 +10,7 @@ export class Revision { readonly revision: string; readonly digest: string; read
 export class Edit { readonly file: string; readonly search: string; readonly replace: string; readonly start: number; readonly end: number; }
 export class Applied { accepted: boolean; current: Revision; diagnostics: string; }
 // An internal draft is the four response regions before assembly, so its edits name regions and its
-// digest binds them in the issued order (docs/spec-v0.8.md "Source edits").
+// digest binds them in the issued order (docs/spec-v0.9.md#source-edits).
 export class RegionRevision { readonly revision: string; readonly digest: string; readonly regions: fragments.Regions; }
 export class RegionApplied { accepted: boolean; current: RegionRevision; diagnostics: string; }
 class WireEdit { file:string; search:string; replace:string; }

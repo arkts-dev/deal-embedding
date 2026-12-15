@@ -88,7 +88,7 @@ export async function chatProjection(): Promise<null> {
   let recordNeeds: string[] = []; for (let slot of projectedSlots.slots) { recordNeeds[recordNeeds.length] = slot.need; }
   let reread: screens.Projection = screens.decode(screens.encode(composed),"chat",recordNeeds);
   insist(reread.composition.screen.slots.length === 7 && missingSlot(reread.composition.screen,"six",chat.retentionReason()) === "","The chat record lost its omission slot: "+missingSlot(reread.composition.screen,"six",chat.retentionReason()));
-  // Projection restricts implementation, not requirement provenance (spec v0.8:182).
+  // Projection restricts implementation, not requirement provenance (docs/spec-v0.9.md#requirements-and-dependencies).
   insist(projected.plan.requirements.length === 2 && projected.plan.requirements[0].id === "preserve","Requirement IDs were not preserved");
   insist(joined2(projected.plan.requirements[0].needs) === "six","Omitted requirement link was erased");
   insist(joined2(projected.plan.requirements[1].needs) === "one,six","Mixed requirement links were erased");

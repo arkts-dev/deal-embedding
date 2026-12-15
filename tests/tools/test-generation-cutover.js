@@ -120,16 +120,16 @@ const bindingDecisionPlan={title:'Ambiguous operation',inputs:[{id:'value',label
 // instant, and the parts input alternative places the clock source the triggers are raised from.
 const deadlinePlan={title:'Scheduled record',inputs:[{id:'when',label:'When',kind:'time',measure:'minutes',value:600},{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99}],constants:[],requirements:[{id:'preserve',text:'Record the edited value at the issued time',sources:['request'],needs:['edit','accepted','refused']}],needs:[{id:'edit',type:'other',words:'Expose the edited value',reads:['value'],spec:{}},{id:'accepted',type:'action',words:'Record the value at the issued time',reads:['value'],spec:{on:'time',at:'when',operation:'read'}},{id:'refused',type:'action',words:'Record the value again at the issued time',reads:['value'],spec:{on:'time',at:'when',operation:'read'}}],questions:[]};
 // One request-quote variant of the scheduled operations: every action need carries the same quote, so the
-// exact case is bound and covered while the fabricated case is rejected before any operation is issued
-// (docs/spec-v0.8.md:283). The absent case is the shipped deadline mode's own plan, which carries no quote.
+// exact case is bound and covered while the fabricated case is rejected before any operation is issued.
+// The absent case is the shipped deadline mode's own plan, which carries no quote.
 const quotedDeadlinePlan=quote=>({...deadlinePlan,needs:deadlinePlan.needs.map(need=>need.type==='action'?{...need,quote:quote}:need)});
 const exactActionQuotePlan=quotedDeadlinePlan('Double the edited value');
 const fabricatedActionQuotePlan=quotedDeadlinePlan('Record the approved transfer');
 // The whole-writing fallback writes against the plan itself, so one fabricated-quote action need sits beside an
 // exactly quoted one and one need with no quote at all: the fallback must drop the fabricated need from the plan
 // its writer receives and disclose the refusal, while the exactly quoted need stays writable and the need with no
-// exact quote keeps its behavior but is disclosed unchecked instead of covered (docs/spec-v0.8.md:283;
-// plan-schemas-values-and-parts "Request evidence"). The empty second batch is what admits the fallback.
+// exact quote keeps its behavior but is disclosed unchecked instead of covered.
+// The empty second batch is what admits the fallback.
 const wholeQuotePlan={title:'Refused wording',inputs:[],constants:[],requirements:[{id:'preserve',text:'Record the approved transfer, double the edited value and keep the disclosed note',sources:['request'],needs:['transfer','submit','note']}],needs:[{id:'transfer',type:'action',words:'Record the approved transfer',quote:'Record the approved transfer',reads:[],spec:{on:'button',operation:'read'}},{id:'submit',type:'action',words:'Double the edited value',quote:'Double the edited value',reads:[],spec:{on:'button',operation:'read'}},{id:'note',type:'content',words:'Keep the disclosed note',quote:'',reads:[],spec:{}}],questions:[]};
 // Two chained calculations: the multistep question judges the whole ordered chain, and a refused chain
 // drops only its own figure.
@@ -149,7 +149,7 @@ const lookupTwinPlan={title:'Missing highlights',inputs:[],constants:[],requirem
 // Three missing content needs in one lookup batch: one reply is a bare refusal, one names only its own
 // need, and one carries a complete contract. Only the refused needs may reach the writer, the named
 // refusal may affect only the need it names, and the partial refusal splits the writers so each missing
-// need is written as its own section (docs/spec-v0.8.md:497).
+// need is written as its own section in this route.
 const lookupRefusalPlan={title:'Partially refused highlights',inputs:[],constants:[],requirements:[{id:'preserve',text:'Highlight the disclosed message',sources:['request'],needs:['highlight','second','note']}],needs:[{id:'highlight',type:'content',words:'Highlight the disclosed message',quote:'',reads:[],spec:{}},{id:'second',type:'content',words:'Highlight the other disclosed message',quote:'',reads:[],spec:{}},{id:'note',type:'content',words:'Show the disclosed note',quote:'',reads:[],spec:{}}],questions:[]};
 // One content need filled by a catalogue kind whose hole body is authored by the model.
 const bodyPlan={title:'Timer section',inputs:[],constants:[],requirements:[{id:'preserve',text:'Count down the disclosed span',sources:['request'],needs:['timed']}],needs:[{id:'timed',type:'content',words:'Count down the disclosed span',quote:'',reads:[],spec:{}}],questions:[]};
@@ -192,8 +192,8 @@ const liveSectionPlan={title:'Meter reading',inputs:[],constants:[],requirements
 const mixedPlan={...ordinaryPlan,needs:[...ordinaryPlan.needs,{id:'extra',type:'other',words:'An additional custom editable value',reads:[],spec:{}}]};
 // The custom gap writer's success return is the last point a request-rejected need can still be disclosed: one
 // fabricated-quote content need sits beside the need the writer is asked to implement, so the refusal and its
-// located reason must reach both the result and the pair the writer ships (docs/spec-v0.8.md:283;
-// plan-schemas-values-and-parts "Request evidence"). The figure is the issued part the ordinary route settles
+// located reason must reach both the result and the pair the writer ships. The figure is the issued
+// part the ordinary route settles
 // before the write, so the composition stays runnable.
 const gapQuotePlan={...mixedPlan,requirements:[{id:'preserve',text:'Double the edited value, add a custom value and record the approved transfer',sources:['request'],needs:['calculate','extra','forged']}],needs:[...mixedPlan.needs,{id:'forged',type:'content',words:'Record the approved transfer',quote:'Record the approved transfer',reads:[],spec:{}}]};
 const wrongUnitPlan={...ordinaryPlan,needs:[...ordinaryPlan.needs,{id:'wrong_scale',type:'figure',words:'Display the original minor-unit amount',reads:['value'],spec:{label:'Wrong scale',format:'money',unit:'EUR',formula:'value',example:{inputs:{value:3},result:3}}}]};
@@ -218,8 +218,7 @@ const catalogueUndisclosedFacts={headers:['Item','Amount','Note'],table:[{item:'
 // One user-owned section whose request quote is exact, absent or fabricated, beside a runnable ordinary
 // part so the composition stays implementable. The fabricated quote appears twice - on a section the
 // initial batch selected and on one the alignment stage issued - because initial ownership reads the
-// selected option and its confidence while alignment reads the user probability regardless of the winner
-// (docs/spec-v0.8.md:283).
+// selected option and its confidence here, while alignment reads the user probability regardless of the winner.
 const ownedSection=(id,quote)=>({title:'User-owned section',inputs:[{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99}],constants:[],requirements:[{id:'preserve',text:'Double the edited value and keep the disclosed note',sources:['request'],needs:['calculate',id]}],needs:[{id:'calculate',type:'figure',words:'Double the edited value',reads:['value'],spec:{label:'Double',format:'count',unit:'',formula:'value * 2',example:{inputs:{value:3},result:6}}},{id:id,type:'content',words:'Keep the disclosed note',quote:quote,reads:[],spec:{}}],questions:[]});
 const catalogueOwnedPlan=ownedSection('owned','Remember the milk');
 const catalogueUncheckedPlan=ownedSection('owned','');
@@ -243,13 +242,13 @@ const cataloguePairPlan={title:'Rows and route',inputs:[],constants:[],requireme
 const cataloguePairFacts=JSON.stringify({rows:[{id:'first',label:'First item'},{id:'second',label:'Second item'}],route:[{id:'a',label:'First stop',minutes:15},{id:'b',label:'Second stop',minutes:30}]});
 const fixturePlan={title:'Editable calculation',inputs:[],constants:[],requirements:[{id:'preserve',text:'Double the edited value',sources:['request'],needs:['calculate']}],needs:[{id:'calculate',type:'other',words:'Double the edited value',reads:[],spec:{}}],questions:[]};
 // An action need whose trigger the plan left open (`other`): the second Select batch must decide it
-// before any writer sees the plan (docs/spec-v0.8.md:260).
+// before any writer sees the plan.
 const eventsPlan={title:'Timed log',constants:[],inputs:[{id:'value',label:'Value',kind:'count',measure:'count',value:3,min:0,max:99}],requirements:[{id:'preserve',text:'Double the edited value and log it',sources:['request'],needs:['calculate','log']}],needs:[{id:'calculate',type:'figure',words:'Double the edited value',reads:['value'],spec:{label:'Double',format:'count',unit:'',formula:'value * 2',example:{inputs:{value:3},result:6}}},{id:'log',type:'action',words:'Log the doubled value',reads:['calculate'],spec:{on:'other',operation:'host/log.write'}}],questions:[]};
 // The same request with several eligible trigger sources: a spread answer below the ordinary
 // threshold leaves the trigger unsettled, which must keep the need out of the writer input.
 const eventsOpenPlan={...eventsPlan,inputs:[...eventsPlan.inputs,{id:'span',label:'Span',kind:'count',measure:'seconds',value:60}],needs:[...eventsPlan.needs,{id:'timer',type:'countdown',words:'Count down to the deadline',reads:['span'],spec:{label:'Timer',length:'span'}},{id:'rows',type:'entries',words:'Log rows',reads:[],spec:{label:'Rows',fields:[]}}]};
 // The same open trigger whose `at` the plan already carries as prose: an `other` action's `at` is the
-// custom action's own written declaration rather than an issued identifier (docs/spec-v0.8.md:180), so the
+// custom action's own written declaration rather than an issued identifier, so the
 // second batch decides the kind before it resolves that text and the request still produces an experience.
 const eventsWrittenPlan={...eventsPlan,needs:[eventsPlan.needs[0],{...eventsPlan.needs[1],spec:{on:'other',at:'when the user finishes the last entry',operation:'host/log.write'}}]};
 // Two action needs the plan leaves open beside the clock and the entries list they are raised from. The
@@ -269,7 +268,7 @@ const textPlan={title:'Runtime text',inputs:[],constants:[],requirements:[{id:'p
 const textSectionsPlan={title:'Runtime text sections',inputs:[],constants:[],requirements:[{id:'preserve',text:'Generate a short encouraging note and a short reminder on demand',sources:['request'],needs:['write','note']}],needs:[{id:'write',type:'content',words:'Write a short encouraging note about the disclosed plan',quote:'',reads:[],spec:{}},{id:'note',type:'content',words:'Write a short reminder about the disclosed plan',quote:'',reads:[],spec:{}}],questions:[]};
 // One Experience that needs an explicit live provider read and on-demand generated text: both ordinary
 // provider parts of this owner compose into one instance, so its declarations carry one Session import
-// however many parts read the live Session facts (docs/spec-v0.8.md:525 "ordinary bindings").
+// however many parts read the live Session facts (docs/spec-v0.9.md#runtime-text-generation).
 const providerTextPlan={title:'Provider value and runtime text',inputs:[],constants:[],requirements:[{id:'preserve',text:'Read the current scalar value and generate a short encouraging note on demand',sources:['request'],needs:['read','write']}],needs:[{id:'read',type:'live',words:'Explicitly read the scalar value',reads:[],spec:{label:'Scalar',measure:'number',unit:'',query:'host/probe.read'}},{id:'write',type:'content',words:'Write a short encouraging note about the disclosed plan',quote:'',reads:[],spec:{}}],questions:[]};
 // One requested operation over an issued plan input. The second selection batch is unusable, so only the
 // whole-writing fallback can implement it: the route issues the typed binding over the source the whole
@@ -703,7 +702,7 @@ async function run(mode){
     } else if(mode==='events-written') {
      // The written declaration is the custom action's own trigger text: the decided kind stays `other`,
      // the writer receives that exact declaration instead of a resolved source, and no checked event slot
-     // or trigger route is issued for it (docs/spec-v0.8.md:180).
+     // or trigger route is issued for it.
      assert(section[0].input.includes('"on":"other"')&&section[0].input.includes('"at":"when the user finishes the last entry"'),section[0].input);
      assert(!(acceptedMetadata.slots||[]).some(slot=>slot.need==='log'&&slot.event),'the written declaration issued a checked event slot: '+JSON.stringify(acceptedMetadata.slots));
      assert(!(acceptedMetadata.triggers||[]).some(route=>route.operation==='log'),'the written declaration issued a trigger route: '+JSON.stringify(acceptedMetadata.triggers));
@@ -1208,7 +1207,7 @@ async function run(mode){
    // The production parser repeated the same verdict over byte-identical offending source while the
    // one repair moved only another region (or, for the functions case, an unrelated statement above
    // it): an unrelated edit is not progress, so the operation stopped editing, kept the shared
-   // operation's budgets and took its one final increased-reasoning ask (docs/spec-v0.8.md:523).
+   // operation's budgets and took its one final increased-reasoning ask (docs/spec-v0.9.md#inference-bounds).
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
    assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    const writes=asks.filter(r=>r.stage==='custom-section'||r.stage==='custom-edit');
@@ -1266,8 +1265,7 @@ async function run(mode){
   else if(mode==='selection-first-empty'){
    // An unusable first selection batch settles nothing: its empty reply is retried exactly once, the
    // second batch carries the ownership decision it never answered, and the catalogue section that
-   // decision admits reaches assembly instead of being refused as unchecked ownership
-   // (docs/spec-v0.8.md:283).
+   // decision admits reaches assembly instead of being refused as unchecked ownership.
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
    assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    assert.equal(asks.filter(r=>r.stage==='selection-first').length,2,'the empty first batch was not retried exactly once');
@@ -1286,7 +1284,7 @@ async function run(mode){
   else if(mode==='selection-first-empty-parts'){
    // The real-data decisions are first-batch questions too: an unusable first batch moves the live read's
    // and the text generation's own real-data question into the second batch, and the provider parts the
-   // second batch selects are emitted from the answers that batch settled (docs/spec-v0.8.md:283).
+   // second batch selects are emitted from the answers that batch settled.
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
    assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    assert.equal(asks.filter(r=>r.stage==='selection-first').length,2,'the empty first batch was not retried exactly once');
@@ -1625,7 +1623,7 @@ async function run(mode){
     // An unusable second batch leaves no composition, so the whole-writing fallback writes the request
     // against the plan. Request-quote evidence is applied there too: the fabricated need is absent from the
     // plan the writer receives and disclosed with its located reason, and the exactly quoted need beside it
-    // is still written (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
+    // is still written.
     assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
     assert(snapshot.result.candidateId,mode+' did not build: '+JSON.stringify(snapshot.result));
     assert(checks>0,'the fallback candidate was not checked');

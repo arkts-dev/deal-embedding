@@ -11,7 +11,7 @@ import * as selection from "./selection";
 import * as plan from "./plan";
 import * as s from "./construction-schema";
 
-// The one production edit route (spec v0.8 "Source edits" and "Structural editing"). It owns neither
+// The production edit route (docs/spec-v0.9.md#source-edits and #structural-editing). It owns neither
 // the compiler nor a model: it edits the issued composition record or copies the running state into a
 // replacement's own schema, rebuilds the pair through the one assembler, and commits it through the
 // revision-bound edit route that compiles, manifest-admits and checks the result. A refusal returns
@@ -34,7 +34,7 @@ export class Issued {
 // authoritative record the replacement is mounted with. `dispose` is the replacement decision: only an
 // accepted refinement disposes the replaced store and invalidates its calls and completions. `checks`
 // is the number of candidate checks the route performed, so the caller counts a failed check as an
-// attempt (spec v0.8 Experience.attempts counts candidate checks including failures).
+// attempt (docs/spec-v0.9.md#host-protocol).
 export class Edited {
   accepted: boolean; reason: string; dispose: boolean; checks: number;
   revision: string; digest: string; deal: string; dealui: string;

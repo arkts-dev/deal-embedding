@@ -125,8 +125,8 @@ internal class ExperienceRuntime(private val context: Context, private val capab
     /** The compiled state roles of a live pair: its declaring class and per-field resolved types. */
     private fun stateRoles(live:LiveWorkspace):String = DealSessionBindings.stateRoles(context,config,sandbox(),live.output)
     /**
-     * Prepare an accepted-source replacement for a live Session (spec v0.8 "Source edits" / "Live
-     * refinement"), without mounting it. The replaced store's latest authoritative record and both pairs'
+     * Prepare an accepted-source replacement for a live Session without mounting it (docs/spec-v0.9.md#source-edits).
+     * The replaced store's latest authoritative record and both pairs'
      * compiled state roles are the compiled refinement's inputs, so the copy, the compatibility rejection,
      * the revision-bound atomic edit and the check of the replacement view all run in compiled DEAL over a
      * suppressed store. A refusal returns its diagnostics and leaves the live store, its source and its

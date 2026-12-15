@@ -1,7 +1,7 @@
 package dev.deal.embedding
 
 /**
- * Deterministic items for the Session cursor of spec v0.8 "Host protocol": `next(session, cursor)`
+ * Deterministic items for the Session cursor of docs/spec-v0.9.md#host-protocol: `next(session, cursor)`
  * reads the current state and registers a wait for a later state or fault, and a cursor is accepted
  * only for the Session that issued it and only at or below that Session's current revision. Every
  * rejection is the public `INVALID_CURSOR` failure, so a tampered, foreign, malformed or advanced

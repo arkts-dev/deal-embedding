@@ -7,9 +7,9 @@ import * as s from "./construction-schema";
 import * as schema from "./stage-schema";
 import * as catalogue from "./catalogue";
 
-// Missing-need lookup (docs/spec-v0.8.md:495; generation-recovery-and-source-editing "Missing-need
-// lookup and refusal cache"). Missing needs are looked up concurrently by meaning in one batch call; a
-// result is cached by need and contract digest; one lookup returns at most 8000 content characters of
+// Missing-need lookup (docs/spec-v0.9.md#coverage-and-recovery). Missing needs are looked up by
+// meaning in concurrent calls. The current cache key uses the need and contract digest; each lookup
+// returns at most 8000 content characters of
 // complete catalogue contracts in catalogue order with its found/unavailable status. A refusal keeps the
 // scope its reply published: the needs it names are the needs it refuses, so a named refusal affects only
 // that need and the composition route splits the writers for a bare or multi-need one. Only a refusal that

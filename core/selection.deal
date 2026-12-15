@@ -8,7 +8,7 @@ export class Answer { id: string; selected: string; probability: number; accepte
 export function threshold(category: string): number {
   // A binding decision selects one issued frozen contract function, and the decision table defines no
   // binding row, so it copies the ordinary-option row exactly as the events decision does; the value is
-  // never chosen per need (docs/spec-v0.8.md:274-281).
+  // never chosen per need (docs/spec-v0.9.md#decisions).
   if (category === "ordinary" || category === "binding") { return 0.25; }
   if (category === "formula" || category === "argument" || category === "deadline") { return 0.4; }
   if (s.contains(["written-formula","multistep","coverage","units","added-input","added-value","nonlive-alignment"],category)) { return 0.5; }
@@ -21,7 +21,7 @@ export function threshold(category: string): number {
 }
 // Initial ownership reads the selected option and its confidence at the ownership threshold, so an
 // authored winner beside a user probability still authors its own nonfactual content
-// (docs/spec-v0.8.md:283). This is the decision for every section an initial selection batch or the
+// in this route. This is the decision for every section an initial selection batch or the
 // missing-need lookup issues; alignment and a structural replacement read userOwned below instead.
 export function initialOwned(answers: Answer[], need: string): boolean {
   for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) {
@@ -31,7 +31,7 @@ export function initialOwned(answers: Answer[], need: string): boolean {
 }
 // Alignment and a structural replacement read the user probability at the ownership threshold whatever
 // the winning option, so a need above that probability keeps exact disclosed content even when the
-// authored option won (docs/spec-v0.8.md:283). The two rules are separate predicates because the two
+// authored option won (docs/spec-v0.9.md#decisions). The two rules are separate predicates because the two
 // decisions are different; each call site states which one it applies.
 export function userOwned(answers: Answer[], need: string): boolean {
   for (let answer of answers) { if (answer.id === "ownership_"+need && answer.accepted) {
@@ -48,7 +48,7 @@ export function ownershipChecked(answers: Answer[], need: string): boolean {
 // One decided set across the two selection batches: a decision is judged by the batch that settled it,
 // and an unusable first batch moves every question it could not answer into the second, so the two
 // batches answer disjoint questions and their union is exactly what settled this request
-// (docs/spec-v0.8.md:283).
+// across the two batches.
 export function settled(first: Answer[], second: Answer[]): Answer[] {
   let result: Answer[] = [];
   for (let answer of first) { result[result.length] = answer; }

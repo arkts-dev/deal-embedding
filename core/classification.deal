@@ -5,8 +5,8 @@ import * as s from "./construction-schema";
 import * as stage from "./stage-schema";
 
 // Whole/part/none is decided once, before plan, for a screen request whose text explicitly permits
-// free drawing or motion (docs/spec-v0.8.md:289; generation-recovery-and-source-editing
-// "Construction classification"). The route gate below is a conservative, closed cue list: it only
+// free drawing or motion (docs/spec-v0.9.md#target). The route gate below is a conservative,
+// closed cue list: it only
 // decides whether the single classification ask is worth dispatching. The ask repeats the eligibility
 // rule, so a cue never makes the semantic decision, and an unmatched request simply runs the ordinary
 // flow. A cue matches only as a complete word of the request: substring matching would dispatch the
@@ -52,7 +52,7 @@ export function permits(request: string): boolean {
   return mentions(request,cues());
 }
 // A request whose required behavior is a list, calculator, chart or button game stays ordinary: a
-// whole or part answer for it is unusable (docs/spec-v0.8.md:289). The check only downgrades an
+// whole or part answer for it is unusable. The check only downgrades an
 // answer, never promotes one, and a matched word is never used as a positive classification.
 export function conflict(request: string): boolean {
   return mentions(request,["list","lists","listed","listing","checklist","checklists","calculator","calculators","calculate","calculated","calculates","calculating","calculation","calculations","chart","charts","charted","charting","graph","graphs","graphed","graphing","game","games","gaming"]);
@@ -81,7 +81,7 @@ export async function run(request: string, facts: string, contracts: string, tar
   // The target is frozen before planning and is never promoted by a classification.
   if (target !== "screen") { return {classification:"none",reason:"A chat or card target is never classified: "+target,asked:false}; }
   if (!permits(request)) { return {classification:"none",reason:"The request does not explicitly permit free drawing or motion",asked:false}; }
-  // One ask at the ordinary section budget, one call, never retried (docs/spec-v0.8.md:503).
+  // This classification route uses one ask at the ordinary section budget, with no retry.
   let operation: inference.Operation = inference.operation(await identity.issue(),1);
   let response = await inference.ask(operation,"classification",prompt(request,facts,contracts,target),"","",6000,false);
   let outcome: Outcome = interpret(response.content,response.refusal);

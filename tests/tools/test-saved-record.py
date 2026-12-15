@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The saved-Experience record of spec v0.8 "Persistence and restoration".
+"""The saved-Experience record (docs/spec-v0.9.md#execution-and-provider-workflows).
 
 The item compiles and executes the production record unit with its fixture: the record beside a saved
 source carries the original request (title, intent, context schema and value JSON) and the compiler, pack

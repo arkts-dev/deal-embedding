@@ -91,7 +91,7 @@ export async function forget(id:string): Promise<null> {return await embedding.f
 export function saved():embedding.Experience[] {return embedding.saved();}
 export async function prepareCapabilities(): Promise<number> {let contracts:embedding.CapabilityContract[]=await embedding.refresh();for (let c of contracts){embedding.grant(c.module);embedding.revoke(c.module);embedding.grant(c.module);}return contracts.length;}
 // A normative client compiles against the public declarations: the specification's four-field
-// capability function and its contract are constructed exactly as spec-v0.8 declares them, so a
+// capability function and its contract are constructed exactly as docs/spec-v0.9.md#public-api declares them, so a
 // declaration that added a host-disclosure field to the record would fail this build instead of
 // silently requiring every client to state it. The host's read or mutating class is not part of the
 // record; the host publishes it beside the contract it discloses.

@@ -3,8 +3,7 @@ import * as screens from "./screen";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 
-// The scene lifecycle contract of docs/spec-v0.8.md "Construction route" and
-// generation-recovery-and-source-editing "Scene construction". A scene need is written by the ordinary
+// The scene lifecycle contract of docs/spec-v0.9.md#target. A scene need is written by the ordinary
 // writing operation, so the compiled policy issues the exact state identities the writer must declare and
 // then admits the written fragment against them: a start that copies every read input into its snapshot,
 // one snapshot per start, one one-way settle per start, and a Surface the checker validates. The

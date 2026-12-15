@@ -53,7 +53,7 @@ internal fun acceptedClasses(providers: List<Pair<CapabilityContract, Map<String
 }
 
 /**
- * The send boundary of [spec v0.8](docs/spec-v0.8.md) "Provider bindings". Disclosure and a module
+ * The send boundary of [spec v0.9](../../../docs/spec-v0.9.md#provider-bindings). Disclosure and a module
  * grant never authorize a mutation, so a call is decided by the same precedence as compiled policy:
  * a host-confirmed denial is final; the frozen request's determination binds one exact operation, target
  * and validated argument snapshot; an approved confirmation binds one target and one validated argument

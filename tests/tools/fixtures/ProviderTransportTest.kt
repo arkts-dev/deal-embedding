@@ -12,9 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * The executed matrix of the capability transport of spec v0.8 "Execution and provider workflows"
- * (`docs/spec-v0.8.md:90`, "Blocking adapters run off the UI thread") and its host-configured transport
- * bound: a provider handler runs on a bounded background lane, the admitting thread returns at once, one
+ * Capability transport: blocking adapters run off the UI thread (docs/spec-v0.9.md#host-protocol)
+ * with host-configured bounds (docs/spec-v0.9.md#execution-and-provider-workflows). In this adapter, a provider handler runs on a bounded background lane, the admitting thread returns at once, one
  * call admits one terminal reply, cancellation and consent revocation retire a call so a later result
  * publishes nothing, and a message past the configured bound is refused, typed and located, before any
  * work.

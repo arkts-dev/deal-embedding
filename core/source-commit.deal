@@ -2,8 +2,8 @@ import * as revisions from "./source-revisions";
 import * as checker from "./isolated-check";
 import * as s from "./construction-schema";
 
-// One commit route for every rebuilt source pair (spec v0.8 "Source edits" and "Structural
-// editing"): the rebuild replaces the accepted pair through the shared atomic edit mechanism, is
+// One commit route for rebuilt source pairs (docs/spec-v0.9.md#source-edits): the rebuild
+// replaces the accepted pair through the shared atomic edit mechanism, is
 // compiled and checked with effects discarded, and only then becomes the accepted revision. A
 // rejection retains the accepted source, the issued revision and the diagnostics.
 export class Committed { accepted: boolean; revision: revisions.Revision; candidateId: string; diagnostics: string; checks: number; }

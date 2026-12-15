@@ -30,13 +30,13 @@ class ApplicationProtocol internal constructor(private val context:Context, priv
     fun cancel(request:GenerationRequest){sync("cancel",request.id)}
     fun load(title:String,source:Source)=experience(call("load",title,source.deal,source.dealui))
     /** The accepted-source replacement of a live Experience: a host mechanism, not a public export
-     *  (spec v0.8 "Source edits"). The compiled controller admits it on the serialized Session lane and
+     *  (docs/spec-v0.9.md#source-edits). The compiled controller admits it on the serialized Session lane and
      *  the mechanism replaces the Session's source, store and display atomically, or retains the old ones. */
     fun refine(experience:Experience,source:Source)=controller.refine(experience,source)
     fun source(experience:Experience)=(sync("source",experience.id) as JSONObject).let{Source(it.getString("deal"),it.getString("dealui"))}
     /** The host's own decline of a prepared Experience: the only path that frees an unrun preparation.
      * A mount or save failure retains it, its saved source and the prior display owner
-     * (`docs/spec-v0.8.md:84`), so a retry can start the same Experience; nothing here discards a
+     * (`docs/spec-v0.9.md#host-protocol`), so a retry can start the same Experience; nothing here discards a
      * preparation the acceptance of an attempt failed to turn into a live Session. */
     fun release(experience:Experience){sync("release",experience.id)}
     fun flushReclamation()=controller.flushReclamation()

@@ -135,7 +135,7 @@ class Embedding internal constructor(private val context: Context, internal val 
     }
     @Synchronized internal fun abortStart(token:String) { runtime.abortPrepared(token);preparedStarts.remove(token) }
     /**
-     * The accepted-source replacement of a live Session (spec v0.8 "Source edits" / "Live refinement").
+     * The accepted-source replacement of a live Session (docs/spec-v0.9.md#source-edits).
      * The compiled controller admits it on the serialized Session lane; this mechanism supplies the live
      * store's authoritative record and both pairs' compiled state roles, runs the compiled refinement and
      * mounts only what it accepted. On success the replacement's source, store and display replace the

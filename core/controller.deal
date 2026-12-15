@@ -198,7 +198,7 @@ export function create(seed: string, initialContracts: embedding.CapabilityContr
         active();
         // The record the start just wrote is this Experience's saved source, so the identity a close or
         // forget owns begins here and not at activation: a later mount failure keeps the record and must
-        // refuse `release` instead of leaving an unreachable saved Experience behind (docs/spec-v0.8.md:80-84).
+        // refuse `release` instead of leaving an unreachable saved Experience behind (docs/spec-v0.9.md#host-protocol).
         entry.saved = true;
         await mechanism.activateStart(store);
         active();
@@ -214,8 +214,8 @@ export function create(seed: string, initialContracts: embedding.CapabilityContr
         throw error;
       }
     },
-    // The accepted-source replacement of an existing live Experience (spec v0.8 "Source edits" / "Live
-    // refinement"): admitted here, on the serialized Session lane, for the Session this Experience owns.
+    // The accepted-source replacement of a live Experience (docs/spec-v0.9.md#source-edits) is
+    // admitted here on the serialized lane for the Session this Experience owns.
     // The mechanism prepares and swaps the replacement; this admission owns the Experience's accepted
     // source, so a refusal changes no source and an acceptance records the pair the Session now runs.
     refine:async function(id: string, deal: string, dealui: string): Promise<embedding.Experience> {

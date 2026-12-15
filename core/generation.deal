@@ -79,7 +79,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   // frozen request never contains is refused, removed from the plan this writer receives and disclosed
   // with its located reason, so no written operation or section can make asserted request wording real,
   // and a need with no exact quote keeps its behavior but is disclosed unchecked instead of being
-  // reported covered (docs/spec-v0.8.md:283; plan-schemas-values-and-parts "Request evidence").
+  // reported covered (docs/spec-v0.9.md#requirements-and-dependencies).
   let quoted: string = "";
   if (planned !== null) {
     let evidence: construction.QuotePass = construction.quotes(planned as plans.Plan,request.intent,disclosed,result.answers);
@@ -108,8 +108,8 @@ export async function refine(issued: editing.Issued, deal: string, dealui: strin
 }
 // The resolved field schema of an assembled pair, in the form the refinement copy reads.
 export function editSchema(assembled: composer.Field[]): string { return editing.schema(assembled); }
-// The accepted-source-replacement route for a live Session (spec v0.8 "Source edits" / "Live
-// refinement"). The host supplies the replacement pair for an Experience that owns a live Session; the
+// The live Session replacement route (docs/spec-v0.9.md#source-edits). The host supplies the
+// replacement pair for an Experience that owns a live Session; the
 // live store supplies its latest authoritative record and both pairs supply their compiled state roles.
 // The source the Session already runs is the accepted revision this route binds, so the copy, the
 // compatibility rejection, the revision-bound atomic edit and the candidate check with the copied record

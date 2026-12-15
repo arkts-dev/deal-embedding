@@ -708,8 +708,7 @@ export async function ownership(): Promise<string> {
   result.unstated = plain.length;
   // Eligibility is decided per need, not per need type: a live need presents a number, so the sections
   // that publish a number port are its candidates and a section whose published ports carry no value of
-  // that type is refused with the located reason (catalogue-sections "Catalogue kind contract"
-  // Eligibility; docs/spec-v0.8.md:285). The value type is the plan's own published value, never a
+  // that type is refused with the located reason. The value type is the plan's own published value, never a
   // second table.
   let livePlan: plans.Plan = {title:"T",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[{id:"meter",type:"live",words:"Read the disclosed meter value",quote:"",reads:[],required:true,spec:{label:"Meter",measure:"number",unit:"",query:"host/probe.read"}}],questions:[]};
   let liveKinds: string[] = [];

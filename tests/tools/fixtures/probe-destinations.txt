@@ -5,7 +5,7 @@
 # admitted values are chosen per layer, because decode admits some spellings the binding and the native URL
 # parser are never handed.
 # Each line is an address literal and the verdict the specification's "reject nonpublic IPs" requires
-# (docs/spec-v0.8.md:480). The refused blocks are the ones a public JSON probe cannot reach: documentation,
+# (docs/spec-v0.9.md#constructive-calculations). The refused blocks are the ones a public JSON probe cannot reach: documentation,
 # benchmarking, Teredo, the ORCHID and DET blocks and the reserved IPv4 ranges. Space the transport only
 # fails to reach at connect time (the rest of 2001::/23, and any name that does not resolve) is admitted,
 # because the specification distinguishes a nonpublic address from an unreachable one. A verdict no entry

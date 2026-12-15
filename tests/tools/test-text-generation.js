@@ -4,8 +4,8 @@
 // generation entry emitted and the production compiler admitted: a disclosed text-generation capability
 // bound as an ordinary issued part with exactly one button and waiting/result/failure/retry states. This
 // item drives that pair through the shipped sandbox, Deal UI runtime and UI session binding with only
-// the provider call mocked, and checks the specification's runtime bounds of docs/spec-v0.8.md "Custom
-// writing and recovery": the live Session authority (including the provider owner's consent) before
+// the provider call mocked, and checks docs/spec-v0.9.md#runtime-text-generation: the live Session
+// authority (including the provider owner's consent) before
 // reuse, the call and the reply, the 3000 ms identical-success window at its exact millisecond edge,
 // one call per admitted press with no native retry, six dispatches per rolling 60 000 ms including
 // failures at its exact millisecond edge, the 30-answer cache with least-recent-use eviction, and a
@@ -42,8 +42,8 @@ assert.deepEqual(single.manifest.composition.readings,['text_now'],'the admitted
 assert.deepEqual(single.runtime.filter(name=>name==='f_parts_textNow'),['f_parts_textNow'],'the Session reading is runtime state of the owner, never a persisted value');
 // The answer, its classification and the draft are the section's business state and persist; the accepted
 // invocation - its action, its pending marker and the press sequence that correlates its reply - is
-// admission state and a pending effect (docs/spec-v0.8.md: exclude "admission markers and pending
-// effects"), so it is runtime bookkeeping a cold reopen never restores.
+// admission state and a pending effect (docs/spec-v0.9.md#execution-and-provider-workflows), so it
+// is runtime bookkeeping a cold reopen never restores.
 assert.deepEqual(single.authoritative.filter(name=>name.startsWith('f_parts_text_0_')).sort(),['f_parts_text_0_code','f_parts_text_0_draft','f_parts_text_0_outcome','f_parts_text_0_reply','f_parts_text_0_status'],'the persisted business state of the section is its draft, its answer and its classification');
 assert.deepEqual(single.runtime.filter(name=>name.startsWith('f_parts_text_0_')).sort(),['f_parts_text_0_action','f_parts_text_0_pending','f_parts_text_0_sequence'],'the accepted invocation is not authoritative business state');
 

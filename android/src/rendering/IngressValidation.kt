@@ -22,8 +22,8 @@ internal sealed interface IngressVerdict {
 internal object IngressValidation {
     private val targets = setOf("screen", "chat", "card")
     private val rootNames = setOf("root", "__root")
-    // The spec's banned descendant combinations (docs/spec-v0.8.md:628). The declared child blocks admit
-    // these layouts, so the ban is a tree rule stated here and mirrored by the Session's shared validator.
+    // Banned descendants (docs/spec-v0.9.md#ui-vocabulary-and-deal-ui-mapping).
+    // Child blocks admit these layouts, so the Session's shared validator mirrors this tree rule.
     private val selfBanned = setOf("Card", "Motion", "Layers", "Tabs", "AppTheme")
     private val stageBannedUnder = setOf("Stage", "Transform")
 

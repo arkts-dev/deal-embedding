@@ -15,7 +15,7 @@ import java.util.concurrent.Future
  * provider owner does not consent to, both typed and located and before any work exists, then queues the
  * handler on the lane. The handler is therefore never invoked on the provider application's UI thread
  * and never while this queue's lock is held, so a blocking provider neither freezes its own UI nor
- * delays another call's admission (`docs/spec-v0.8.md:90`).
+ * delays another call's admission.
  *
  * One call admits exactly one terminal reply. Cancellation, a revoked consent, the death of the waiting
  * caller and the shutdown of the service retire a call so a result that arrives later publishes nothing;
