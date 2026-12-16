@@ -5,7 +5,15 @@ export class Regions { classes: string; fields: string; functions: string; view:
 export class Parsed { accepted: boolean; regions: Regions; diagnostics: string; }
 function empty(): Regions { return {classes:"",fields:"",functions:"",view:""}; }
 export function viewGuidance(): string {
-  return "DEAL UI SYNTAX\nUse Deal UI declarations: import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Name(state: app.AppState): View { ... }. Inside the view, components use ui.Component(prop: expression) { children }, with When(condition) { ... }, Else When(condition) { ... } and Else { ... } for branches. This is not JSX, an arrow or a DEAL function returning components.\nIn the view, use When(has(state.row.entry)) to test presence of an optional field or Record entry. has(path) is Deal UI syntax, not a helper call. Use Object.hasOwn(state.row, \"entry\") only in DEAL code.";
+  return "DEAL UI SYNTAX\nUse one root per view, normally a container for multiple children. Use named props and the pack's typed child and event contracts. When, Else When, Else and ForEach are unqualified structural syntax, not components or imperative if. Loop over a direct array path with its exact element type and a stable string/number item field as key, not an index or computed key.\nhas(path) tests presence of an optional field or Record entry on a nonnull receiver. It does not prove a present value is nonnull. Check null and undefined as appropriate, or prepare a safe value in DEAL. Use Object.hasOwn only in DEAL code, not in views.\nUse typed formatting props like NumberText.decimals and suffix. Prepare other formatting, filtering and fallbacks in DEAL; bind checked fields. No JSX, callbacks, function calls, ternaries, ?., ??, indexing or assignment in view expressions. Put updates in DEAL handlers.\nEXAMPLE VIEW (syntax only; use your own issued fields, actions and allowed components)\n"
+    +"import * as app from \"./experience\";\nimport * as ui from \"./platform.dealui-pack\";\n"
+    +"export view Example(state: app.AppState): View {\n  ui.Column() {\n"
+    +"    When(has(state.row.entry)) { ui.Text(text: \"Entry present\") }\n"
+    +"    Else When(state.value > 0) { ui.NumberText(value: state.value, decimals: 2, suffix: \" units\") }\n"
+    +"    Else { ui.Text(text: \"No value\") }\n"
+    +"    ForEach(state.rows, row: app.Row, key: row.id) { ui.Text(text: row.label) }\n"
+    +"    ui.NumberField(label: \"Value\", value: state.value, minimum: 0, maximum: 999, onChange: action app.Change {value: payload})\n"
+    +"  }\n}\nEND EXAMPLE VIEW";
 }
 export function responseContract(): string {
   return "RESPONSE FORMAT\nReturn only <classes>...</classes><fields>...</fields><functions>...</functions><view>...</view>, each once. No Markdown fences, preamble or trailing commentary. Only view must be nonempty.\nOnly the fields region uses name: Type = expression; composer notation. An expression over state declares one calculation the composer recomputes and prepares, so no reducer writes it and the view binds its prepared <name>_display under <name>_ready; any other expression seeds an authoritative input or result. Class fields in classes use name: Type; with values supplied at construction sites. Implement the original task, not this grammar notation.";

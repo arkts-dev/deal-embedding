@@ -14,6 +14,11 @@ const RETAINED=new Set(['ordinary','catalogue','catalogue-empty','catalogue-sect
 // judgment accepted as covered are both kept from the writer, so only a need the judgment left missing
 // and the addition decision authorized is requested.
 function writtenNeeds(asks){return asks.filter(r=>r.stage==='custom-section').map(r=>(r.input.match(/missing needs: (\[[^\]]*\])/)||[''])[0]);}
+function writerExample(prompt){
+ const match=prompt.match(/\nEXAMPLE VIEW \(syntax only;[^\n]*\)\n([\s\S]+?)\nEND EXAMPLE VIEW\n/);
+ assert(match,'writer did not receive the Deal UI example');
+ return match[1];
+}
 const classes=path.join(root,'build/embedding-library/classes'),testClasses=path.join(stage,'classes');fs.mkdirSync(testClasses,{recursive:true});
 cp.execFileSync('javac',['--release','21','-cp',classes,'-d',testClasses,'tests/tools/fixtures/CompileComposer.java','tests/tools/fixtures/CompileWorker.java','tests/tools/fixtures/ProviderDeclaration.java']);
 const classpath=testClasses+':'+classes;
@@ -499,8 +504,11 @@ async function run(mode){
     const contract=writes[0].input.split('\nRESPONSE FORMAT\n')[1];
     assert(contract&&writes.every(r=>r.input.endsWith(contract)));
     const guidance=writes[0].input.split('\nDEAL UI SYNTAX\n')[1].split('\nRESPONSE FORMAT\n')[0];
-    assert(guidance.includes('When(has(state.row.entry)) to test presence'));
-    assert(guidance.includes('Use Object.hasOwn(state.row, "entry") only in DEAL code.'));
+    assert(guidance.includes('It does not prove a present value is nonnull.'));
+    assert(guidance.includes('Use Object.hasOwn only in DEAL code, not in views.'));
+    const example=writerExample(writes[0].input);
+    assert(example.includes('When(has(state.row.entry))')&&example.includes('Else When(')&&example.includes('Else {'));
+    assert(example.includes('ForEach(state.rows, row: app.Row, key: row.id)')&&example.includes('decimals: 2'));
     assert(writes[1].input.includes('\nDEAL UI SYNTAX\n'+guidance+'\nRESPONSE FORMAT\n'));
     assert(writes[1].diagnostics.endsWith(contract));
     assert(writes[1].diagnostics.startsWith(mode==='format-empty'?'Empty view region.':'Unexpected text outside response regions.'));
@@ -508,6 +516,8 @@ async function run(mode){
     assert(edit.input.includes('\nDEAL UI SYNTAX\n'+guidance+'\nCURRENT ISSUED SOURCE REVISION\n'));
     assert(!edit.input.includes('\nRESPONSE FORMAT\n'));assert(!edit.diagnostics.includes('\nRESPONSE FORMAT\n'));
     assert(edit.input.includes('Return one raw JSON edit object only'));
+    assert.equal(writerExample(edit.input),example);
+    assert.match(acceptedSource.dealui,/ForEach\(state\.f_whole_rows, row: app\.f_whole_Row, key: row\.id\)/);
     assert.deepEqual(writes.map(r=>[r.ask,r.maxTokens,r.thinking]),[[1,8000,false],[2,8000,false]]);
    }
    else if(mode==='syntax-guidance'){
@@ -2024,7 +2034,11 @@ async function run(mode){
       }
       if(mode.startsWith('format-')){
        const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nReturn only ')[0]);
-       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits:[{file:'view',search:revision.regions.view,replace:authoredRegions.split('<view>')[1].split('</view>')[0]}]}),finish:'stop',refusal:''};break;
+       const edits=[{file:'view',search:revision.regions.view,replace:writerExample(r.input)},
+        {file:'classes',search:'export class Change {value: number;}',replace:'export class Change {value: number;} export class Row {id: string; label: string;}'},
+        {file:'fields',search:'value: number = 3;',replace:'value: number = 3; row: Record<string, string> = {}; rows: Row[] = [{id: "r1", label: "First row"}];'},
+        {file:'functions',search:'return {value: action.value};',replace:'return {value: action.value, row: state.row, rows: state.rows};'}];
+       value={content:JSON.stringify({revision:revision.revision,digest:revision.digest,edits}),finish:'stop',refusal:''};break;
       }
       if(mode==='syntax-guidance'){
        const revision=JSON.parse(r.input.split('\nCURRENT ISSUED SOURCE REVISION\n')[1].split('\nReturn only ')[0]);
