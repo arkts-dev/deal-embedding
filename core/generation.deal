@@ -21,11 +21,14 @@ import * as editing from "./editing";
 import * as revisions from "./source-revisions";
 import * as composer from "./composer";
 import * as checker from "./isolated-check";
+import * as coverage from "./coverage";
 
 export class GenerationInput { intent: string; context: embedding.GenerationContext; capabilities: embedding.CapabilityContract[]; target: string; clockIntervalMs: number; clockToleranceMs: number; }
 // The classification, its reason and the construction outcome are retained with the request trace
 // and the construction result (generation-recovery-and-source-editing "Construction classification").
-export class GenerationResult { candidateId: string; attempts: number; diagnostics: string; origin: string; classification: string; classificationReason: string; }
+// outcome is explicit: built (checked runnable, complete or admissible partial), recoverable-not-built,
+// or terminal-failure (authority/admission/operational verdict prohibiting older partial publication).
+export class GenerationResult { candidateId: string; attempts: number; diagnostics: string; origin: string; classification: string; classificationReason: string; outcome: string; coverage?: coverage.Ledger; }
 export async function generate(request: GenerationInput): Promise<GenerationResult> {
   let target: string = s.oneOf(request.target,["screen","chat","card"]);
   // The clock driver interval and wall-clock tolerance are host configuration: both are finite and
@@ -56,7 +59,9 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     let surface: writing.Result = await writing.run(surfaceInput);
     let diagnostics: string = surface.diagnostics;
     if (reviewed.diagnostics !== "") { diagnostics = reviewed.diagnostics+(diagnostics === "" ? "" : "; "+diagnostics); }
-    return {candidateId:surface.candidateId,attempts:surface.attempts,diagnostics:diagnostics,origin:"generated",classification:trace,classificationReason:reason};
+    let surfaceLedger: coverage.Ledger | null = null;
+    if (Object.hasOwn(surface,"ledger")) { surfaceLedger = surface.ledger as coverage.Ledger; }
+    return generationResult(surface.candidateId,surface.attempts,diagnostics,trace,reason,surface.outcome,surfaceLedger);
   }
   let result: planning.Result = await planning.review(input,await planning.run(input));
   // A part classification enters the plan as exactly one scene need that reads the plan inputs.
@@ -74,8 +79,15 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   let ordinaryDiagnostics: string = "";
   if (planned !== null) {
     let ordinary: construction.Result = await construction.run(writingInput,context,planned as plans.Plan,bindings.create(request.capabilities),lookups,omitted);
-    if (ordinary.runnable) { return {candidateId:ordinary.candidateId,attempts:ordinary.attempts,diagnostics:ordinary.diagnostics,origin:"generated",classification:trace,classificationReason:reason}; }
-    if (Object.hasOwn(ordinary,"fallback")) { writingInput.fallback = ordinary.fallback as writing.Fallback; }
+    if (ordinary.outcome === "built" || ordinary.outcome === "terminal-failure") {
+      let held: coverage.Ledger | null = null;
+      if (Object.hasOwn(ordinary,"coverage")) { held = ordinary.coverage as coverage.Ledger; }
+      return generationResult(ordinary.candidateId,ordinary.attempts,ordinary.diagnostics,trace,reason,ordinary.outcome,held);
+    }
+    if (!Object.hasOwn(ordinary,"fallback")) {
+      return generationResult(ordinary.candidateId,ordinary.attempts,ordinary.diagnostics,trace,reason,ordinary.outcome,null);
+    }
+    writingInput.fallback = ordinary.fallback as writing.Fallback;
     ordinaryDiagnostics = ordinary.diagnostics+"; ";
   }
   // The only whole-writing admission: no runnable ordinary composition (or no usable plan). This route
@@ -95,7 +107,15 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     if (notices.length > 0) { writingInput.evidence = notices; }
   }
   let written: writing.Result = await writing.run(writingInput);
-  return {candidateId:written.candidateId,attempts:written.attempts,diagnostics:checker.repairable(written.diagnostics)?ordinaryDiagnostics+quoted+written.diagnostics:written.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
+  let finalDiagnostics: string = checker.repairable(written.diagnostics)?ordinaryDiagnostics+quoted+written.diagnostics:written.diagnostics;
+  let writtenLedger: coverage.Ledger | null = null;
+  if (Object.hasOwn(written,"ledger")) { writtenLedger = written.ledger as coverage.Ledger; }
+  return generationResult(written.candidateId,written.attempts,finalDiagnostics,trace,reason,written.outcome,writtenLedger);
+}
+function generationResult(candidateId: string, attempts: number, diagnostics: string, trace: string, reason: string, outcome: string, ledger: coverage.Ledger | null): GenerationResult {
+  let result: GenerationResult = {candidateId:candidateId,attempts:attempts,diagnostics:diagnostics,origin:"generated",classification:trace,classificationReason:reason,outcome:outcome};
+  if (ledger !== null) { result.coverage = ledger as coverage.Ledger; }
+  return result;
 }
 export function main(): void { return; }
 

@@ -1,15 +1,53 @@
 import * as plans from "./plan";
 import * as screens from "./screen";
 import * as selection from "./selection";
+import * as authority from "./requirements";
 import * as s from "./construction-schema";
+import * as data from "embedding/policy-data";
 
-export class NeedCoverage { id: string; status: string; reason: string; instances: string[]; }
-export class RequirementCoverage { id: string; status: string; reason: string; needs: string[]; }
-export class Ledger { needs: NeedCoverage[]; requirements: RequirementCoverage[]; }
+// The one authoritative semantic coverage policy (docs/spec-v0.9.md "Coverage and recovery").
+// Coverage is a judgment about the checked candidate's actual behavior, bound to the exact accepted
+// candidate revision and source digest. The four behavioral statuses are mutually exclusive per
+// requirement and need; runtime availability is a separate fact (a provider-backed workflow can be
+// covered while its result is not available before an admitted runtime call). The shared admission
+// interface below is pure: it performs no inference and mutates no input.
+export class NeedCoverage {
+  id: string; status: string; reason: string; instances: string[]; evidence: string;
+  runtime: string; runtimeAvailable: boolean; runtimeReason: string;
+}
+export class RequirementCoverage {
+  id: string; status: string; reason: string; needs: string[]; evidence: string;
+  runtime: string; runtimeAvailable: boolean; runtimeReason: string;
+}
+export class Ledger {
+  needs: NeedCoverage[]; requirements: RequirementCoverage[];
+  revision: string; digest: string; bound: boolean;
+  runtime: string; runtimeAvailable: boolean; runtimeReason: string;
+}
+// The exact accepted candidate revision together with the coverage assessments bound to it. A
+// candidate whose ledger was assessed for another revision inherits no covered behavior.
+export class Candidate { revision: string; digest: string; ledger: Ledger; }
+// One requirement's exclusive behavioral status and its separate runtime-availability result.
+export class Assessment {
+  id: string; status: string; reason: string; needs: string[];
+  runtime: string; runtimeAvailable: boolean; runtimeReason: string;
+}
+export class Admission {
+  revision: string; digest: string; exact: boolean; status: string;
+  requirements: Assessment[];
+  runtime: string; runtimeAvailable: boolean; runtimeReason: string;
+}
+export class Verdict { status: string; reason: string; }
+
+export function statuses(): string[] { return ["covered","missing","unchecked","misleading"]; }
+function valid(status: string): boolean { return s.contains(statuses(),status); }
+function normalized(status: string): string { if (valid(status)) { return status; } return "unchecked"; }
+
 export function blockedNeed(requirement: plans.Requirement, missing: readonly string[]): string {
   for (let id of requirement.needs) { if (s.contains(missing,id)) { return id; } }
   return "";
 }
+export function implementedNeed(screen: screens.Screen, need: string): boolean { return implemented(screen,need); }
 function implemented(screen: screens.Screen, need: string): boolean {
   for (let slot of screen.slots) {
     // An action need implemented by an issued binding is served by that emitted operation, so it is
@@ -21,26 +59,135 @@ function implemented(screen: screens.Screen, need: string): boolean {
   }
   return false;
 }
+function slotReason(screen: screens.Screen, need: string, fallback: string): string {
+  for (let slot of screen.slots) { if (slot.need === need && slot.reason !== "") { return slot.reason; } }
+  return fallback;
+}
+// One option list for every coverage question, whether it judges a planned need, an original
+// requirement or a whole written draft. Misleading is a separate verdict from missing because a
+// candidate that presents an invalid result as valid cannot be retained as an admissible partial.
+export function options(): selection.Option[] {
+  return [
+    {id:"covered",criteria:"The checked candidate's actual behavior implements the complete original obligation under every constraint, authority, ownership, dependency, interaction and required runtime result."},
+    {id:"missing",criteria:"Any requested behavior, constraint, construction, authority, dependency, interaction or required result is absent or substituted, and the candidate does not present an invalid result as valid."},
+    {id:"misleading",criteria:"The candidate presents invented provider data, an incorrect calculation, an unvalidated success, a broken independent requirement or a constraint-violating result as valid. Select this instead of missing even if a separate missing-behavior notice exists."}
+  ];
+}
+export function needQuestion(need: plans.Need): selection.Question {
+  return selection.question("coverage_"+need.id,need.id,"coverage","Judge the checked candidate's actual behavior, not labels, confidence, compilation or mere data display. Reconcile ownership, dependencies, interactions and invalidation.",options());
+}
+export function requirementQuestion(requirement: plans.Requirement): selection.Question {
+  return selection.question("requirement_"+requirement.id,"","coverage","Check this ORIGINAL requirement independently against the actual checked candidate source, original request and facts, not the planner's interpretation: "+requirement.text+". Verify quantities, scale, requested presentation, editable controls, exclusions and authority. A numeric code is not an explicitly requested named status. An exclusion can be satisfied by absence of prohibited behavior; input controls may satisfy editability even if the plan omitted implementing need IDs.",options());
+}
+export function draftNeedQuestion(id: string, words: string): selection.Question {
+  return selection.question(id,id,"coverage",words,options());
+}
 export function questions(plan: plans.Plan, screen: screens.Screen): selection.Question[] {
   let result: selection.Question[] = [];
-  for (let need of plan.needs) {
-    if (implemented(screen,need.id)) {
-      let options: selection.Option[] = [{id:"covered",criteria:"The assembled behavior implements the complete original need under every constraint and preserves related requirements."},{id:"missing",criteria:"Any requested behavior, constraint, construction, authority or required result is absent or substituted."}];
-      result[result.length] = selection.question("coverage_"+need.id,need.id,"coverage","Judge behavior, not labels, confidence, compilation or mere data display.",options);
+  for (let need of plan.needs) { if (implemented(screen,need.id)) { result[result.length] = needQuestion(need); } }
+  for (let requirement of plan.requirements) { result[result.length] = requirementQuestion(requirement); }
+  return result;
+}
+// A written draft is judged over the same obligations: the needs the route was asked to implement
+// (or the whole requested outcome when there is no plan) plus every authoritative requirement that
+// is not already blocked by a located quote or omission refusal.
+export function questionsForDraft(plan: plans.Plan | null, openNeeds: string[], original: string, blocked: string[], authoritative: plans.Requirement[]): selection.Question[] {
+  let result: selection.Question[] = [];
+  if (plan !== null) {
+    for (let need of (plan as plans.Plan).needs) {
+      if (s.contains(openNeeds,need.id)) { result[result.length] = draftNeedQuestion(need.id,need.words); }
     }
-  }
-  for (let requirement of plan.requirements) {
-    result[result.length] = selection.question("requirement_"+requirement.id,"","coverage","Check this ORIGINAL requirement independently against the actual assembled source, original request and facts, not the planner's interpretation: "+requirement.text+". Verify quantities, scale, requested presentation, editable controls, exclusions and authority. A numeric code is not an explicitly requested named status. An exclusion can be satisfied by absence of prohibited behavior; input controls may satisfy editability even if the plan omitted implementing need IDs.",[{id:"covered",criteria:"The actual complete source satisfies this original requirement, not merely a claim or renamed/substituted need."},{id:"missing",criteria:"Any part is absent, substituted, ambiguous or unchecked."}]);
+    for (let requirement of (plan as plans.Plan).requirements) {
+      if (!s.contains(blocked,requirement.id)) { result[result.length] = requirementQuestion(requirement); }
+    }
+  } else {
+    result[result.length] = draftNeedQuestion("outcome",original);
+    for (let requirement of authoritative) {
+      if (!s.contains(blocked,requirement.id)) { result[result.length] = requirementQuestion(requirement); }
+    }
   }
   return result;
 }
+export function answerVerdict(id: string, answers: readonly selection.Answer[]): Verdict {
+  let result: Verdict = {status:"unchecked",reason:"Coverage judgment unavailable"};
+  for (let answer of answers) {
+    if (answer.id !== id || !answer.accepted) { continue; }
+    if (answer.selected === "covered") { result = {status:"covered",reason:""}; }
+    else if (answer.selected === "missing") { result = {status:"missing",reason:"Validated coverage gap"}; }
+    else if (answer.selected === "misleading") { result = {status:"misleading",reason:"Validated misleading behavior"}; }
+    else { result = {status:"unchecked",reason:"Unrecognized coverage judgment"}; }
+  }
+  return result;
+}
+function encodedInstances(screen: screens.Screen): Record<string, string> {
+  let result: Record<string, string> = {};
+  for (let instance of screen.instances) {
+    if (!Object.hasOwn(result,instance.id)) { result[instance.id] = s.encode({id:instance.id,kind:instance.kind,origin:instance.origin,parameters:instance.parameters,bodies:instance.bodies,fragment:instance.fragment}); }
+  }
+  return result;
+}
+function encodedSlots(screen: screens.Screen): Record<string, string> {
+  let result: Record<string, string> = {};
+  for (let slot of screen.slots) {
+    let action: string = ""; if (Object.hasOwn(slot,"action")) { action = slot.action as string; }
+    let event: string = ""; if (Object.hasOwn(slot,"event")) { event = slot.event as string; }
+    let trigger: string = ""; if (Object.hasOwn(slot,"trigger")) { trigger = slot.trigger as string; }
+    let part: string = s.encode({slot:slot.id,status:slot.status,instance:slot.instance,action:action,event:event,trigger:trigger,reads:slot.reads,writes:slot.writes});
+    if (Object.hasOwn(result,slot.need)) { result[slot.need] = (result[slot.need] as string)+"\n"+part; }
+    else { result[slot.need] = part; }
+  }
+  return result;
+}
+function evidenceOf(screen: screens.Screen, need: string, encoded: Record<string, string>, slots: Record<string, string>): string {
+  let parts: string[] = [];
+  if (Object.hasOwn(slots,need)) { parts[parts.length] = slots[need] as string; }
+  for (let instance of screen.instances) {
+    let owner: boolean = false;
+    for (let slot of screen.slots) { if (slot.need === need && slot.instance !== null && (slot.instance as string) === instance.id) { owner = true; } }
+    if (!owner && !(instance.origin !== "notice" && s.contains(instance.fragment.covers,need))) { continue; }
+    if (Object.hasOwn(encoded,instance.id)) { parts[parts.length] = encoded[instance.id] as string; }
+  }
+  return parts.join("\n");
+}
+function runtimeNeed(plan: plans.Plan, screen: screens.Screen | null, id: string, statusMap: Record<string, string>, seen: string[]): string[] {
+  // Returns [availability, reason]: available|unavailable plus a located reason when unavailable.
+  if (s.contains(seen,id)) { return ["unavailable","Dependency cycle: "+id]; }
+  let path: string[] = []; for (let value of seen) { path[path.length] = value; } path[path.length] = id;
+  let status: string = "missing";
+  if (Object.hasOwn(statusMap,id)) { status = statusMap[id] as string; }
+  if (status !== "covered") { return ["unavailable","Behavior is "+status]; }
+  let need: plans.Need | null = null;
+  for (let value of plan.needs) { if (value.id === id) { need = value; } }
+  if (need === null) { return ["unavailable","Unissued need"]; }
+  if (screen !== null) { for (let slot of (screen as screens.Screen).slots) { if (slot.need === id && slot.provider) { return ["unavailable","Provider result is not available before an admitted runtime call"]; } } }
+  // A live read and an external operation produce their result at runtime: the workflow can be
+  // covered while the result is not yet available. Local controls, figures, entries and content are
+  // available from initialization unless a dependency they read is unavailable.
+  if (need.type === "live") { return ["unavailable","Live result is loaded by an admitted runtime call"]; }
+  if (need.type === "action") { return ["unavailable","Operation result requires an admitted runtime call"]; }
+  for (let read of need.reads) {
+    if (!Object.hasOwn(statusMap,read)) { continue; }
+    let dependency: string[] = runtimeNeed(plan,screen,read,statusMap,path);
+    if (dependency[0] !== "available") { return ["unavailable","Dependency "+read+" is unavailable: "+dependency[1]]; }
+  }
+  return ["available",""];
+}
+// The one runtime-availability rule for every route: a covered need is available only when its
+// type and every need it reads is available. The custom route uses this same policy over its status map.
+export function runtimeOf(plan: plans.Plan, needs: readonly NeedCoverage[], id: string): string[] {
+  let statusMap: Record<string, string> = {};
+  for (let need of needs) { statusMap[need.id] = need.status; }
+  return runtimeNeed(plan,null,id,statusMap,[]);
+}
 export function judge(plan: plans.Plan, screen: screens.Screen, answers: selection.Answer[]): Ledger {
-  let result: Ledger = {needs:[],requirements:[]};
+  let needs: NeedCoverage[] = []; let statusMap: Record<string, string> = {};
+  let encoded: Record<string, string> = encodedInstances(screen);
+  let slots: Record<string, string> = encodedSlots(screen);
   for (let need of plan.needs) {
     let status: string = "missing"; let reason: string = "No implementation"; let instances: string[] = [];
     if (implemented(screen,need.id)) {
-      status = "unchecked"; reason = "Coverage judgment unavailable";
-      for (let answer of answers) { if (answer.id === "coverage_"+need.id && answer.accepted) { if (answer.selected === "covered") { status = "covered"; reason = ""; } else { status = "missing"; reason = "Validated coverage gap"; } } }
+      let verdict: Verdict = answerVerdict("coverage_"+need.id,answers);
+      status = verdict.status; reason = verdict.reason;
     }
     for (let slot of screen.slots) {
       if (slot.need === need.id) {
@@ -58,37 +205,340 @@ export function judge(plan: plans.Plan, screen: screens.Screen, answers: selecti
         }
       }
     }
-    result.needs[result.needs.length] = {id:need.id,status:status,reason:reason,instances:instances};
+    let entry: NeedCoverage = {id:need.id,status:normalized(status),reason:reason,instances:instances,evidence:evidenceOf(screen,need.id,encoded,slots),runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
+    needs[needs.length] = entry; statusMap[need.id] = entry.status;
   }
   // Projected-out needs still have missing slots. Include them before checking requirement links.
   for (let slot of screen.slots) {
     if (slot.status !== "missing") { continue; }
     let found: boolean = false;
-    for (let need of result.needs) { if (need.id === slot.need) { found = true; } }
-    if (!found) { result.needs[result.needs.length] = {id:slot.need,status:"missing",reason:slot.reason,instances:[]}; }
+    for (let need of needs) { if (need.id === slot.need) { found = true; } }
+    if (!found) {
+      let entry: NeedCoverage = {id:slot.need,status:"missing",reason:slot.reason,instances:[],evidence:evidenceOf(screen,slot.need,encoded,slots),runtime:"unavailable",runtimeAvailable:false,runtimeReason:"Behavior is missing"};
+      needs[needs.length] = entry; statusMap[slot.need] = "missing";
+    }
   }
-  result.requirements = requirements(plan,result.needs,answers);
+  // Runtime availability is separate from behavioral coverage and follows the current candidate's
+  // dependencies; it never upgrades or downgrades the coverage status.
+  for (let need of needs) {
+    let runtime: string[] = runtimeNeed(plan,screen,need.id,statusMap,[]);
+    need.runtime = runtime[0]; need.runtimeAvailable = runtime[0] === "available"; need.runtimeReason = runtime[1];
+  }
+  let result: Ledger = {needs:needs,requirements:[],revision:"",digest:"",bound:false,runtime:"available",runtimeAvailable:true,runtimeReason:""};
+  result.requirements = requirementsOf(plan,needs,answers);
+  finishRuntime(result);
   return result;
 }
-// Requirement verdicts depend on the final need evidence, including located refusals that
-// construction establishes after the coverage batch. Reuse the independent judgment, not a
-// previously reconciled requirement status.
-export function requirements(plan: plans.Plan, needs: readonly NeedCoverage[], answers: readonly selection.Answer[]): RequirementCoverage[] {
+function needCoverage(needs: readonly NeedCoverage[], id: string): NeedCoverage | null {
+  for (let need of needs) { if (need.id === id) { return need; } }
+  return null;
+}
+function requirementsOf(plan: plans.Plan, needs: readonly NeedCoverage[], answers: readonly selection.Answer[]): RequirementCoverage[] {
   let result: RequirementCoverage[] = [];
   for (let requirement of plan.requirements) {
-    let status: string = "unchecked"; let reason: string = "Original requirement judgment unavailable";
-    for (let answer of answers) { if (answer.id === "requirement_"+requirement.id && answer.accepted) {
-      if (answer.selected === "covered") { status = "covered"; reason = ""; }
-      else { status = "missing"; reason = "Original requirement not implemented"; }
-    } }
+    let verdict: Verdict = answerVerdict("requirement_"+requirement.id,answers);
+    let status: string = normalized(verdict.status); let reason: string = verdict.reason;
+    let evidence: string = ""; let runtimeAvailable: boolean = true; let runtimeReason: string = "";
     for (let id of requirement.needs) {
-      let found: boolean = false;
-      for (let need of needs) { if (need.id === id) { found = true; if (need.status === "missing") { status = "missing"; reason = "Required behavior missing: "+id; } else if (need.status !== "covered" && status !== "missing") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } } }
-      if (!found) { status = "missing"; reason = "Lost requirement need: "+id; }
+      let found: NeedCoverage | null = needCoverage(needs,id);
+      if (found === null) {
+        status = "missing"; reason = "Lost requirement need: "+id; runtimeAvailable = false; runtimeReason = "Required behavior missing: "+id; continue;
+      }
+      let need: NeedCoverage = found as NeedCoverage;
+      evidence = evidence+need.id+"="+need.evidence+"\n";
+      if (need.status === "misleading") { status = "misleading"; reason = "Required behavior misleading: "+id; }
+      else if (need.status === "missing") { if (status !== "misleading") { status = "missing"; reason = "Required behavior missing: "+id; } }
+      else if (need.status !== "covered") { if (status === "covered" || status === "unchecked") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } }
+      if (!need.runtimeAvailable && runtimeAvailable) { runtimeAvailable = false; runtimeReason = "Required behavior runtime unavailable: "+id+" — "+need.runtimeReason; }
     }
-    result[result.length] = {id:requirement.id,status:status,reason:reason,needs:requirement.needs};
+    if (status !== "covered") {
+      if (runtimeReason === "") { runtimeReason = "Requirement is "+status; }
+      runtimeAvailable = false;
+    } else if (requirement.needs.length === 0) {
+      runtimeAvailable = true; runtimeReason = "";
+    }
+    result[result.length] = {id:requirement.id,status:status,reason:reason,needs:requirement.needs,evidence:evidence,runtime:"available",runtimeAvailable:runtimeAvailable,runtimeReason:runtimeReason};
+    if (!runtimeAvailable) { result[result.length-1].runtime = "unavailable"; }
   }
   return result;
+}
+// Reconcile requirement verdicts with the final need evidence, including located refusals that
+// construction establishes after the coverage batch. Reuse the independent judgment, not a previously
+// reconciled requirement status.
+export function requirements(plan: plans.Plan, needs: readonly NeedCoverage[], answers: readonly selection.Answer[]): RequirementCoverage[] {
+  return requirementsOf(plan,needs,answers);
+}
+function finishRuntime(ledger: Ledger): void {
+  let available: boolean = true; let reason: string = "";
+  for (let need of ledger.needs) { if (!need.runtimeAvailable) { available = false; if (reason === "") { reason = need.id+": "+need.runtimeReason; } } }
+  for (let requirement of ledger.requirements) { if (!requirement.runtimeAvailable) { available = false; if (reason === "") { reason = requirement.id+": "+requirement.runtimeReason; } } }
+  ledger.runtimeAvailable = available; ledger.runtime = "available"; ledger.runtimeReason = reason;
+  if (!available) { ledger.runtime = "unavailable"; }
+}
+// One refresh over the final reconciled ledger: every need and requirement runtime-availability row is
+// recomputed from the final status map, then the ledger-level result is derived from those rows.
+export function refresh(ledger: Ledger, plan: plans.Plan | null): Ledger {
+  let statusMap: Record<string, string> = {};
+  for (let need of ledger.needs) { statusMap[need.id] = need.status; }
+  if (plan !== null && (plan as plans.Plan).needs.length > 0) {
+    for (let need of ledger.needs) {
+      let runtime: string[] = runtimeNeed(plan as plans.Plan,null,need.id,statusMap,[]);
+      need.runtime = runtime[0]; need.runtimeAvailable = runtime[0] === "available"; need.runtimeReason = runtime[1];
+    }
+  } else {
+    for (let need of ledger.needs) {
+      if (need.status !== "covered") { need.runtime = "unavailable"; need.runtimeAvailable = false; if (need.runtimeReason === "") { need.runtimeReason = "Behavior is "+need.status; } }
+    }
+  }
+  for (let requirement of ledger.requirements) {
+    if (requirement.status !== "covered") {
+      requirement.runtime = "unavailable"; requirement.runtimeAvailable = false; requirement.runtimeReason = "Requirement is "+requirement.status;
+      continue;
+    }
+    if (requirement.needs.length === 0) { requirement.runtime = "available"; requirement.runtimeAvailable = true; requirement.runtimeReason = ""; continue; }
+    let available: boolean = true; let reason: string = "";
+    for (let id of requirement.needs) {
+      let need: NeedCoverage | null = needCoverage(ledger.needs,id);
+      if (need === null || !(need as NeedCoverage).runtimeAvailable) {
+        available = false;
+        if (reason === "") {
+          if (need === null) { reason = "Required behavior missing: "+id; }
+          else { reason = "Required behavior runtime unavailable: "+id+" — "+(need as NeedCoverage).runtimeReason; }
+        }
+      }
+    }
+    requirement.runtime = "available"; requirement.runtimeAvailable = available; requirement.runtimeReason = reason;
+    if (!available) { requirement.runtime = "unavailable"; }
+  }
+  finishRuntime(ledger);
+  return ledger;
+}
+function copyNeed(value: NeedCoverage): NeedCoverage {
+  let instances: string[] = []; for (let id of value.instances) { instances[instances.length] = id; }
+  return {id:value.id,status:normalized(value.status),reason:value.reason,instances:instances,evidence:value.evidence,runtime:value.runtime,runtimeAvailable:value.runtimeAvailable,runtimeReason:value.runtimeReason};
+}
+function copyRequirement(value: RequirementCoverage): RequirementCoverage {
+  let needs: string[] = []; for (let id of value.needs) { needs[needs.length] = id; }
+  return {id:value.id,status:normalized(value.status),reason:value.reason,needs:needs,evidence:value.evidence,runtime:value.runtime,runtimeAvailable:value.runtimeAvailable,runtimeReason:value.runtimeReason};
+}
+// Bind an assessed ledger to one exact accepted candidate revision. The digest is the lowercase
+// SHA-256 of compact JSON.stringify({deal, dealui}) UTF-8 bytes, the same source identity source edits
+// use. Neither the old ledger nor its arrays are mutated.
+export async function bind(ledger: Ledger, revision: string, deal: string, dealuii: string): Promise<Ledger> {
+  let digest: string = await data.sha256(s.encode({deal:deal,dealui:dealuii}));
+  return bindDigest(ledger,revision,digest);
+}
+export function bindDigest(ledger: Ledger, revision: string, digest: string): Ledger {
+  let needs: NeedCoverage[] = []; for (let need of ledger.needs) { needs[needs.length] = copyNeed(need); }
+  let reqs: RequirementCoverage[] = []; for (let requirement of ledger.requirements) { reqs[reqs.length] = copyRequirement(requirement); }
+  let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:ledger.runtime,runtimeAvailable:ledger.runtimeAvailable,runtimeReason:ledger.runtimeReason};
+  refresh(result,null);
+  return result;
+}
+export function candidate(ledger: Ledger, revision: string, digest: string): Candidate {
+  return {revision:revision,digest:digest,ledger:ledger};
+}
+function findNeed(ledger: Ledger, id: string): NeedCoverage | null {
+  for (let need of ledger.needs) { if (need.id === id) { return need; } }
+  return null;
+}
+function findRequirement(ledger: Ledger, id: string): RequirementCoverage | null {
+  for (let requirement of ledger.requirements) { if (requirement.id === id) { return requirement; } }
+  return null;
+}
+// Revalidate a previously assessed ledger against the current candidate's checked composition. A
+// behavior whose producer evidence is byte-for-byte unchanged keeps its prior verdict; changed or
+// newly introduced behavior is unchecked until a fresh judgment binds it to the new revision. The
+// previous ledger is never mutated.
+export function revalidate(previous: Ledger, plan: plans.Plan, screen: screens.Screen, revision: string, digest: string): Ledger {
+  let sameRevision: boolean = previous.revision === revision && previous.digest === digest && revision !== "" && digest !== "";
+  let needs: NeedCoverage[] = []; let statusMap: Record<string, string> = {};
+  let encoded: Record<string, string> = encodedInstances(screen);
+  let slots: Record<string, string> = encodedSlots(screen);
+  for (let need of plan.needs) {
+    let prior: NeedCoverage | null = findNeed(previous,need.id);
+    let now: boolean = implemented(screen,need.id);
+    let evidence: string = evidenceOf(screen,need.id,encoded,slots);
+    let status: string = "unchecked"; let reason: string = "Behavior changed; coverage requires revalidation";
+    if (!now) {
+      status = "missing"; reason = slotReason(screen,need.id,"No implementation");
+      if (prior !== null && prior.status === "missing" && prior.evidence === evidence) { reason = prior.reason; }
+      if (prior !== null && prior.status === "misleading" && prior.evidence === evidence) { status = "misleading"; reason = prior.reason; }
+    } else if (prior !== null && prior.evidence === evidence && evidence !== "") {
+      status = normalized(prior.status); reason = prior.reason;
+    } else if (prior !== null && prior.status === "missing" && prior.evidence === evidence) {
+      status = "missing"; reason = prior.reason;
+    } else {
+      status = "unchecked"; reason = "Behavior changed; coverage requires revalidation";
+    }
+    let instances: string[] = []; if (prior !== null) { for (let id of prior.instances) { instances[instances.length] = id; } }
+    let entry: NeedCoverage = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
+    needs[needs.length] = entry; statusMap[need.id] = status;
+  }
+  // A projected-out slot stays a missing obligation with its located reason even when the plan no
+  // longer lists the need; reconciliation must not lose it before requirement admission.
+  for (let slot of screen.slots) {
+    if (slot.status !== "missing") { continue; }
+    let found: boolean = false;
+    for (let need of needs) { if (need.id === slot.need) { found = true; } }
+    if (found) { continue; }
+    let prior: NeedCoverage | null = findNeed(previous,slot.need);
+    let status: string = "missing"; let reason: string = slot.reason; let instances: string[] = []; let evidence: string = evidenceOf(screen,slot.need,encoded,slots);
+    if (prior !== null) { status = normalized(prior.status); reason = prior.reason; for (let id of prior.instances) { instances[instances.length] = id; } evidence = prior.evidence; }
+    let entry: NeedCoverage = {id:slot.need,status:status,reason:reason,instances:instances,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:"Behavior is "+status};
+    needs[needs.length] = entry; statusMap[slot.need] = status;
+  }
+  for (let need of needs) {
+    let runtime: string[] = runtimeNeed(plan,screen,need.id,statusMap,[]);
+    need.runtime = runtime[0]; need.runtimeAvailable = runtime[0] === "available"; need.runtimeReason = runtime[1];
+  }
+  let reqs: RequirementCoverage[] = [];
+  for (let requirement of plan.requirements) {
+    let prior: RequirementCoverage | null = findRequirement(previous,requirement.id);
+    let status: string = "unchecked"; let reason: string = "Behavior changed; coverage requires revalidation";
+    let evidence: string = ""; let runtimeAvailable: boolean = true; let runtimeReason: string = ""; let changed: boolean = false;
+    for (let id of requirement.needs) {
+      let found: NeedCoverage | null = needCoverage(needs,id);
+      if (found === null) { status = "missing"; reason = "Lost requirement need: "+id; changed = true; runtimeAvailable = false; runtimeReason = "Required behavior missing: "+id; continue; }
+      let need: NeedCoverage = found as NeedCoverage;
+      evidence = evidence+need.id+"="+need.evidence+"\n";
+      if (need.status === "misleading") { status = "misleading"; reason = "Required behavior misleading: "+id; changed = true; }
+      else if (need.status === "missing") { if (status !== "misleading") { status = "missing"; reason = "Required behavior missing: "+id; } changed = true; }
+      else if (need.status !== "covered") { if (status !== "misleading" && status !== "missing") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } changed = true; }
+      if (!need.runtimeAvailable && runtimeAvailable) { runtimeAvailable = false; runtimeReason = "Required behavior runtime unavailable: "+id+" — "+need.runtimeReason; }
+    }
+    if (!changed) {
+      if (requirement.needs.length > 0) {
+        if (prior !== null && prior.status !== "covered" && prior.status !== "unchecked") { status = normalized(prior.status); reason = prior.reason; }
+        else if (prior !== null && prior.status === "covered") { status = "covered"; reason = ""; }
+        else if (prior !== null && prior.status === "unchecked") { status = "unchecked"; reason = prior.reason; }
+        else { status = "unchecked"; reason = "Requirement has no bound coverage assessment"; }
+      } else if (sameRevision && prior !== null) {
+        status = normalized(prior.status); reason = prior.reason;
+      } else {
+        status = "unchecked";
+        if (prior === null) { reason = "Requirement has no bound coverage assessment"; }
+        else { reason = "Behavior changed; coverage requires revalidation"; }
+      }
+    }
+    if (status !== "covered") { if (runtimeReason === "") { runtimeReason = "Requirement is "+status; } runtimeAvailable = false; }
+    let entry: RequirementCoverage = {id:requirement.id,status:normalized(status),reason:reason,needs:requirement.needs,evidence:evidence,runtime:"available",runtimeAvailable:runtimeAvailable,runtimeReason:runtimeReason};
+    if (!runtimeAvailable) { entry.runtime = "unavailable"; }
+    reqs[reqs.length] = entry;
+  }
+  let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:"available",runtimeAvailable:true,runtimeReason:""};
+  finishRuntime(result);
+  return result;
+}
+// Rebind an accepted ledger to a new candidate revision after its needs were revalidated, preserving
+// each prior requirement judgment and reconciling it against the new need statuses. No inference and
+// no state mutation.
+export function rebind(previous: Ledger, plan: plans.Plan, needs: NeedCoverage[], revision: string, digest: string): Ledger {
+  let answers: selection.Answer[] = [];
+  for (let requirement of previous.requirements) {
+    if (requirement.status === "covered" || requirement.status === "missing" || requirement.status === "misleading") {
+      answers[answers.length] = {id:"requirement_"+requirement.id,selected:requirement.status,probability:1,accepted:true,probabilities:[]};
+    }
+  }
+  let reqs: RequirementCoverage[] = requirementsOf(plan,needs,answers);
+  let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:"available",runtimeAvailable:true,runtimeReason:""};
+  refresh(result,plan);
+  return result;
+}
+// Actual loss rule for revalidation downgrades: previously covered behavior that became missing or
+// misleading is a loss, while a changed candidate whose prior covered rows are now unchecked pending
+// fresh revalidation remains an admissible partial.
+export function losses(before: Ledger, after: Ledger): string {
+  let problems: string[] = [];
+  for (let need of after.needs) {
+    if (need.status === "misleading") { problems[problems.length] = "misleading "+need.id; continue; }
+    for (let prior of before.needs) { if (prior.id === need.id && prior.status === "covered" && (need.status === "missing" || need.status === "misleading")) { problems[problems.length] = "covered need "+need.id+" became "+need.status; } }
+  }
+  for (let requirement of after.requirements) {
+    if (requirement.status === "misleading") { problems[problems.length] = "misleading "+requirement.id; continue; }
+    for (let prior of before.requirements) { if (prior.id === requirement.id && prior.status === "covered" && (requirement.status === "missing" || requirement.status === "misleading")) { problems[problems.length] = "covered requirement "+requirement.id+" became "+requirement.status; } }
+  }
+  let result: string = "";
+  for (let problem of problems) { if (result !== "") { result = result+"; "; } result = result+problem; }
+  return result;
+}
+// The one regression rule for every accepted candidate revision: no previously covered need or
+// requirement may become non-covered, and no misleading behavior may appear. Missing/unchecked
+// partials remain admissible with their visible reasons.
+export function regressions(before: Ledger, after: Ledger): string {
+  let problems: string[] = [];
+  for (let need of after.needs) {
+    if (need.status === "misleading") { problems[problems.length] = "misleading "+need.id; continue; }
+    for (let prior of before.needs) { if (prior.id === need.id && prior.status === "covered" && need.status !== "covered") { problems[problems.length] = "covered need "+need.id+" became "+need.status; } }
+  }
+  for (let requirement of after.requirements) {
+    if (requirement.status === "misleading") { problems[problems.length] = "misleading "+requirement.id; continue; }
+    for (let prior of before.requirements) { if (prior.id === requirement.id && prior.status === "covered" && requirement.status !== "covered") { problems[problems.length] = "covered requirement "+requirement.id+" became "+requirement.status; } }
+  }
+  let result: string = "";
+  for (let problem of problems) { if (result !== "") { result = result+"; "; } result = result+problem; }
+  return result;
+}
+function assessmentOf(entry: authority.Entry, ledger: Ledger, exact: boolean): Assessment {
+  if (!exact) { return {id:entry.id,status:"unchecked",reason:"No validated coverage bound to candidate revision",needs:entry.needs,runtime:"unchecked",runtimeAvailable:false,runtimeReason:"No validated coverage bound to candidate revision"}; }
+  let held: RequirementCoverage | null = findRequirement(ledger,entry.id);
+  if (held === null) { return {id:entry.id,status:"unchecked",reason:"Requirement has no bound coverage assessment",needs:entry.needs,runtime:"unchecked",runtimeAvailable:false,runtimeReason:"Requirement has no bound coverage assessment"}; }
+  let status: string = normalized(held.status); let reason: string = held.reason;
+  for (let id of entry.needs) {
+    let need: NeedCoverage | null = findNeed(ledger,id);
+    if (need === null) { status = "missing"; reason = "Lost requirement need: "+id; continue; }
+    if (need.status === "misleading") { status = "misleading"; reason = "Required behavior misleading: "+id; }
+    else if (need.status === "missing") { if (status !== "misleading") { status = "missing"; reason = "Required behavior missing: "+id; } }
+    else if (need.status !== "covered") { if (status === "covered" || status === "unchecked") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } }
+  }
+  let runtime: string = held.runtime; let available: boolean = held.runtimeAvailable; let runtimeReason: string = held.runtimeReason;
+  if (entry.needs.length > 0) {
+    // Runtime availability is derived from the exact bound needs, never inherited from a stale
+    // requirement row when the authoritative record links a different dependency set.
+    available = true; runtimeReason = "";
+    for (let id of entry.needs) {
+      let need: NeedCoverage | null = findNeed(ledger,id);
+      if (need === null) { available = false; if (runtimeReason === "") { runtimeReason = "Required behavior missing: "+id; } continue; }
+      if (!(need as NeedCoverage).runtimeAvailable) { available = false; if (runtimeReason === "") { runtimeReason = "Required behavior runtime unavailable: "+id+" — "+(need as NeedCoverage).runtimeReason; } }
+    }
+    runtime = "available"; if (!available) { runtime = "unavailable"; }
+  }
+  if (status !== "covered") { available = false; runtime = "unavailable"; if (runtimeReason === "") { runtimeReason = "Requirement is "+status; } }
+  return {id:entry.id,status:status,reason:reason,needs:entry.needs,runtime:runtime,runtimeAvailable:available,runtimeReason:runtimeReason};
+}
+// The shared admission interface consumed by recovery and live refinement: given an exact accepted
+// candidate revision (candidate.revision/candidate.digest together with its bound ledger) and the
+// authoritative requirement record, return exactly one of covered, missing, unchecked or misleading
+// for every requirement plus a separate runtime-availability result. It performs no inference and
+// changes no state; a candidate whose assessment is bound to another revision inherits nothing.
+export function admit(candidate: Candidate, record: authority.Authority): Admission {
+  let exact: boolean = candidate.revision !== "" && candidate.digest !== "" && candidate.ledger.revision === candidate.revision && candidate.ledger.digest === candidate.digest && candidate.ledger.bound;
+  let assessments: Assessment[] = [];
+  for (let entry of record.entries) { assessments[assessments.length] = assessmentOf(entry, candidate.ledger, exact); }
+  let status: string = "covered"; let reason: string = "";
+  if (assessments.length === 0) { status = "unchecked"; reason = "No authoritative requirement to assess"; }
+  for (let assessment of assessments) {
+    if (assessment.status === "misleading") { status = "misleading"; }
+    else if (assessment.status === "missing" && status !== "misleading") { status = "missing"; }
+    else if (assessment.status === "unchecked" && status === "covered") { status = "unchecked"; }
+  }
+  let available: boolean = true; let runtimeReason: string = "";
+  if (assessments.length === 0) { available = false; runtimeReason = reason; }
+  for (let assessment of assessments) {
+    if (!assessment.runtimeAvailable) { available = false; if (runtimeReason === "") { runtimeReason = assessment.id+": "+assessment.runtimeReason; } }
+  }
+  let runtime: string = "available"; if (!available) { runtime = "unavailable"; }
+  return {revision:candidate.revision,digest:candidate.digest,exact:exact,status:status,requirements:assessments,runtime:runtime,runtimeAvailable:available,runtimeReason:runtimeReason};
+}
+// The same admission over a plan's authoritative requirement list (planning replaces the plan's
+// requirement list with the authoritative record's entries).
+export function admitPlan(candidate: Candidate, plan: plans.Plan): Admission {
+  return admit(candidate, authority.record(plan));
+}
+// Verify a specific expected revision identity rather than trusting the candidate object's own pair.
+export function admitRevision(candidate: Candidate, record: authority.Authority, revision: string, digest: string): Admission {
+  let expected: Candidate = {revision:revision,digest:digest,ledger:candidate.ledger};
+  return admit(expected,record);
 }
 // Trace issued needs to actual owners/resources and view source. These are navigation facts, not
 // assertions of coverage: the judge must still inspect the complete source and original constraints.

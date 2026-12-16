@@ -11,6 +11,9 @@ import * as editing from "./editing";
 import * as composer from "./composer";
 import * as bindings from "./bindings";
 import * as plans from "./plan";
+import * as coverage from "./coverage";
+import * as selection from "./selection";
+import * as requirements from "./requirements";
 
 function insist(value: boolean, message: string): void { if (!value) { throw {name:"TEST_FAILED",message:message}; } }
 function fragment(covers: string[], ports: screens.Port[]): screens.Fragment {
@@ -476,5 +479,88 @@ export async function editingRoute(): Promise<string> {
   insist(failed.checks === 1,"a checked replacement that was refused did not report its candidate check");
   insist(failed.deal === current.source.deal && failed.record === screens.encode(base),"a rejected refinement changed the accepted source or record");
   return refined.record;
+}
+// Production-reachable admission checks: a compiling structural or refinement replacement that breaks
+// an independent requirement is rejected after its candidate check and its candidate discarded, a
+// structural rebuild carrying a second non-covered need remains an admissible partial, and a compliant
+// refinement rebinds its coverage ledger to the new revision.
+export async function coverageAdmission(): Promise<null> {
+  let registry: bindings.Registry = bindings.create([]);
+  let bothPlan: plans.Plan = plans.decode("{\"title\":\"Both\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"keep\",\"text\":\"Keep both behaviors\",\"sources\":[\"request\"],\"needs\":[\"a\",\"b\"]}],\"needs\":[{\"id\":\"a\",\"type\":\"content\",\"words\":\"First\",\"quote\":\"First\",\"reads\":[],\"spec\":{}},{\"id\":\"b\",\"type\":\"content\",\"words\":\"Second\",\"quote\":\"Second\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"First Second","");
+  let pair: screens.Composition = record("stack",[slot("a","filled","pair"),slot("b","filled","pair")],[instance("pair","record_log","catalogue",["a","b"],[])],[]);
+  pair.screen.slots[0].allowedKinds = ["record_log"]; pair.screen.slots[1].allowedKinds = ["record_log"];
+  let pairBuilt: composer.Result = await composer.assembleWith(pair,[],registry,composer.chatRoot(pair,null));
+  let pairCurrent: revisions.Revision = await revisions.issue({deal:pairBuilt.source.deal,dealui:pairBuilt.source.dealui});
+  let pairIssued: editing.Issued = {revision:pairCurrent.revision,digest:pairCurrent.digest,target:"screen",needs:["a","b"],record:screens.encode(pair),metadata:s.encode(pairBuilt.metadata),fields:editing.schema(pairBuilt.fields),registry:registry,computations:[],plan:bothPlan,projection:pairCurrent.source,canonical:pairCurrent.source};
+  let broken: editing.Edited = await editing.structuralEdit(pairIssued,s.encode({op:"replace",target:"pair",kind:"note"}),s.encode(instance("memo","note","catalogue",["a"],[])),0.8);
+  insist(!broken.accepted && broken.reason.includes("independent requirement") && broken.candidateId === "","a compiling structural replacement breaking an independent requirement was not rejected: "+broken.reason);
+  insist(broken.deal === pairCurrent.source.deal && broken.revision === pairCurrent.revision,"a rejected structural replacement changed the accepted source");
+  let partialPlan: plans.Plan = plans.decode("{\"title\":\"Partial\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"keep\",\"text\":\"Keep the facts and the note\",\"sources\":[\"request\"],\"needs\":[\"facts\",\"extra\"]}],\"needs\":[{\"id\":\"facts\",\"type\":\"content\",\"words\":\"Facts\",\"quote\":\"Facts\",\"reads\":[],\"spec\":{}},{\"id\":\"extra\",\"type\":\"content\",\"words\":\"Extra\",\"quote\":\"Extra\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"Facts Extra","");
+  let partialBase: screens.Composition = record("stack",[slot("facts","open",null),slot("extra","filled","extra_one")],[instance("extra_one","spotlight","catalogue",["extra"],[])],[]);
+  partialBase.screen.slots[1].allowedKinds = ["spotlight"];
+  let priorLedger: coverage.Ledger = coverage.judge(partialPlan,partialBase.screen,[]);
+  let partialBuilt: composer.Result = await composer.assembleWith(partialBase,[],registry,composer.chatRoot(partialBase,null));
+  let partialCurrent: revisions.Revision = await revisions.issue({deal:partialBuilt.source.deal,dealui:partialBuilt.source.dealui});
+  let partialIssued: editing.Issued = {revision:partialCurrent.revision,digest:partialCurrent.digest,target:"screen",needs:["facts","extra"],record:screens.encode(partialBase),metadata:s.encode(partialBuilt.metadata),fields:editing.schema(partialBuilt.fields),registry:registry,computations:[],plan:partialPlan,projection:partialCurrent.source,canonical:partialCurrent.source,coverage:coverage.bindDigest(priorLedger,partialCurrent.revision,partialCurrent.digest)};
+  let partialEdit: editing.Edited = await editing.structuralEdit(partialIssued,s.encode({op:"add",target:"facts",kind:"note"}),s.encode(instance("facts_note","note","catalogue",["facts"],[])),0.8);
+  insist(partialEdit.accepted,"a structural repair of one gap in a partial plan was refused: "+partialEdit.reason);
+  insist(partialEdit.candidateId !== "" && partialEdit.coverage !== undefined,"a partial structural repair lost its checked candidate or bound coverage");
+  let partialBound: coverage.Ledger = partialEdit.coverage as coverage.Ledger;
+  insist(partialBound.revision === partialEdit.revision && partialBound.digest === partialEdit.digest,"a structural repair's ledger was not bound to its new revision");
+  let partialExtra: string = "";
+  for (let need of partialBound.needs) { if (need.id === "extra") { partialExtra = need.status; } }
+  insist(partialExtra !== "covered","the unrelated non-covered need inherited coverage");
+  // --- The authority-only record shape (no replaceable plan) must also revalidate its changed
+  // candidate rather than rebinding prior covered rows verbatim.
+  let authorityAnswers: selection.Answer[] = [
+    {id:"coverage_extra",selected:"covered",probability:1,accepted:true,probabilities:[{id:"covered",p:1},{id:"missing",p:0},{id:"misleading",p:0}]}
+  ];
+  let authorityLedger: coverage.Ledger = coverage.judge(partialPlan,partialBase.screen,authorityAnswers);
+  let authorityIssued: editing.Issued = {revision:partialCurrent.revision,digest:partialCurrent.digest,target:"screen",needs:["facts","extra"],record:screens.encode(partialBase),metadata:s.encode(partialBuilt.metadata),fields:editing.schema(partialBuilt.fields),registry:registry,computations:[],plan:null,projection:partialCurrent.source,canonical:partialCurrent.source,coverage:coverage.bindDigest(authorityLedger,partialCurrent.revision,partialCurrent.digest),authority:requirements.record(partialPlan)};
+  let authorityEdit: editing.Edited = await editing.structuralEdit(authorityIssued,s.encode({op:"add",target:"facts",kind:"note"}),s.encode(instance("facts_note","note","catalogue",["facts"],[])),0.8);
+  insist(authorityEdit.accepted,"an authority-only partial structural repair was refused: "+authorityEdit.reason);
+  insist(authorityEdit.coverage !== undefined,"an authority-only structural edit returned no coverage ledger");
+  let authorityBound: coverage.Ledger = authorityEdit.coverage as coverage.Ledger;
+  insist(authorityBound.revision === authorityEdit.revision && authorityBound.digest === authorityEdit.digest,"an authority-only structural edit ledger was not rebound to its new revision");
+  let authorityExtra: string = ""; let authorityReason: string = "";
+  for (let need of authorityBound.needs) { if (need.id === "extra") { authorityExtra = need.status; authorityReason = need.reason; } }
+  insist(authorityExtra === "unchecked" && authorityReason.includes("revalidation"),"an authority-only structural edit inherited prior covered behavior");
+  let totalPlan: plans.Plan = plans.decode("{\"title\":\"Total\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"keep\",\"text\":\"Keep the total\",\"sources\":[\"request\"],\"needs\":[\"total\"]}],\"needs\":[{\"id\":\"total\",\"type\":\"content\",\"words\":\"Total\",\"quote\":\"Total\",\"reads\":[],\"spec\":{}}],\"questions\":[]}",[],[],"Total","");
+  let totalRecord: screens.Composition = record("stack",[slot("total","filled","pair")],[instance("pair","record_log","catalogue",["total"],[])],[]);
+  totalRecord.screen.slots[0].allowedKinds = ["record_log"];
+  let totalAnswers: selection.Answer[] = [
+    {id:"coverage_total",selected:"covered",probability:1,accepted:true,probabilities:[{id:"covered",p:1},{id:"missing",p:0},{id:"misleading",p:0}]},
+    {id:"requirement_keep",selected:"covered",probability:1,accepted:true,probabilities:[{id:"covered",p:1},{id:"missing",p:0},{id:"misleading",p:0}]}
+  ];
+  let totalLedger: coverage.Ledger = coverage.judge(totalPlan,totalRecord.screen,totalAnswers);
+  let refineCurrent: revisions.Revision = await revisions.issue({deal:"export class AppState { total: number; }\nexport function main(): void { return; }\n",dealui:"export view Panel(state: app.AppState): View { ui.Text(text: \"a\") }\n"});
+  let boundLedger: coverage.Ledger = coverage.bindDigest(totalLedger,refineCurrent.revision,refineCurrent.digest);
+  // A byte-identical authority-only structural operation keeps the covered local need runtime-available.
+  let totalBuilt: composer.Result = await composer.assembleWith(totalRecord,[],registry,composer.chatRoot(totalRecord,null));
+  let totalCurrent: revisions.Revision = await revisions.issue({deal:totalBuilt.source.deal,dealui:totalBuilt.source.dealui});
+  let totalBound: coverage.Ledger = coverage.bindDigest(totalLedger,totalCurrent.revision,totalCurrent.digest);
+  let unchangedIssued: editing.Issued = {revision:totalCurrent.revision,digest:totalCurrent.digest,target:"screen",needs:["total"],record:screens.encode(totalRecord),metadata:s.encode(totalBuilt.metadata),fields:editing.schema(totalBuilt.fields),registry:registry,computations:[],plan:null,projection:totalCurrent.source,canonical:totalCurrent.source,coverage:totalBound,authority:requirements.record(totalPlan)};
+  let unchanged: editing.Edited = await editing.structuralEdit(unchangedIssued,s.encode({op:"move-to-top",target:"pair"}),"",0.8);
+  insist(unchanged.accepted,"an unchanged authority-only structural operation was refused: "+unchanged.reason);
+  insist(unchanged.coverage !== undefined,"an unchanged authority-only structural edit returned no ledger");
+  let unchangedLedger: coverage.Ledger = unchanged.coverage as coverage.Ledger;
+  let unchangedNeed: coverage.NeedCoverage | null = null;
+  for (let need of unchangedLedger.needs) { if (need.id === "total") { unchangedNeed = need; } }
+  insist(unchangedNeed !== null && (unchangedNeed as coverage.NeedCoverage).status === "covered" && (unchangedNeed as coverage.NeedCoverage).runtimeAvailable,"an unchanged authority-only covered need lost runtime availability");
+  insist(unchangedLedger.revision === unchanged.revision,"an unchanged authority-only ledger was not bound to the new revision");
+  let fieldSchema: string = s.encode([{owner:"pair",name:"total",type:"number",role:"authoritative",key:"f_pair_total"}]);
+  let refineIssued: editing.Issued = {revision:refineCurrent.revision,digest:refineCurrent.digest,target:"screen",needs:["total"],record:screens.encode(totalRecord),metadata:"",fields:"",registry:registry,computations:[],plan:totalPlan,projection:refineCurrent.source,canonical:refineCurrent.source,coverage:boundLedger};
+  let refined: editing.Edited = await editing.refine(refineIssued,{deal:refineCurrent.source.deal+"// refined\n",dealui:refineCurrent.source.dealui},"",fieldSchema,fieldSchema,s.encode({f_pair_total:1}));
+  insist(refined.accepted,"a compliant refinement was refused by coverage admission: "+refined.reason);
+  insist(refined.coverage !== undefined,"a compliant refinement returned no bound coverage ledger");
+  let refinedLedger: coverage.Ledger = refined.coverage as coverage.Ledger;
+  insist(refinedLedger.revision === refined.revision && refinedLedger.digest === refined.digest,"a refinement's coverage ledger was not rebound to its new revision");
+  let refinedStatus: string = "";
+  for (let need of refinedLedger.needs) { if (need.id === "total") { refinedStatus = need.status; } }
+  insist(refinedStatus === "unchecked","a changed refinement source inherited its prior covered need");
+  let lost: editing.Edited = await editing.refine(refineIssued,{deal:refineCurrent.source.deal+"// lost\n",dealui:refineCurrent.source.dealui},"",fieldSchema,"[]",s.encode({f_pair_total:1}));
+  insist(!lost.accepted && lost.reason.includes("independent requirement") && lost.candidateId === "","a compiling refinement breaking an independent requirement was not rejected: "+lost.reason);
+  insist(lost.deal === refineCurrent.source.deal && lost.revision === refineCurrent.revision,"a rejected refinement changed the accepted source");
+  return null;
 }
 export function main(): void { return; }

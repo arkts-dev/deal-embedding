@@ -76,6 +76,7 @@ async function execute(id: string): Promise<Result> {
 }
 // Suppressed preparation validates fresh initialization/restoration, not synthetic
 // interactions. It never promotes its isolate or executes an effect/driver.
+export async function discard(candidateId: string): Promise<void> { await host.discard(candidateId); }
 export async function prepare(id: string): Promise<Result> {
   let report: Record<string, unknown> = await host.step(id,"start",0,"null");
   let diagnostic: string = validate(report);

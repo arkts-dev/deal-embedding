@@ -370,12 +370,22 @@ export function propose(authority: Authority, proposed: readonly plans.Requireme
   }
   return outcome;
 }
+// The requirement record a route already carries in its authoritative plan: every requirement entry
+// keeps its identity, meaning, provenance and need links so coverage reconciliation and candidate
+// admission read one authoritative record rather than a replaceable plan list.
+export function record(plan: plans.Plan): Authority {
+  let result: Authority = {requestId:"plan",intent:plan.title,factIds:[],answers:[],entries:[]};
+  for (let requirement of plan.requirements) {
+    result.entries[result.entries.length] = {id:requirement.id,text:requirement.text,sources:requirement.sources,needs:requirement.needs,constraints:[]};
+  }
+  return result;
+}
 // The decomposition a route implements: the authoritative requirements replace the plan's replaceable
 // requirement list, so a requirement the planner omitted stays actionable beside the ones it proposed.
 export function applied(authority: Authority, plan: plans.Plan): plans.Plan {
-  let requirements: plans.Requirement[] = [];
-  for (let entry of authority.entries) { requirements[requirements.length] = {id:entry.id,text:entry.text,sources:entry.sources,needs:entry.needs}; }
-  return {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:requirements,needs:plan.needs,questions:plan.questions};
+  let entries: plans.Requirement[] = [];
+  for (let entry of authority.entries) { entries[entries.length] = {id:entry.id,text:entry.text,sources:entry.sources,needs:entry.needs}; }
+  return {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:entries,needs:plan.needs,questions:plan.questions};
 }
 // The record as the writer receives it: identities, meaning, provenance, dependencies and the facts each
 // requirement preserves, never a plan. The preserved facts are the writer's preservation obligations, so a
