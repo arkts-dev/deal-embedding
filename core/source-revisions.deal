@@ -13,8 +13,6 @@ export class Applied { accepted: boolean; current: Revision; diagnostics: string
 // digest binds them in the issued order (docs/spec-v0.9.md#source-edits).
 export class RegionRevision { readonly revision: string; readonly digest: string; readonly regions: fragments.Regions; }
 export class RegionApplied { accepted: boolean; current: RegionRevision; diagnostics: string; }
-class WireEdit { file:string; search:string; replace:string; }
-class EditRequest { revision:string; digest:string; edits:WireEdit[]; }
 export async function issue(source: Source): Promise<Revision> {
   let encoded: string = s.encode({deal:source.deal,dealui:source.dealui});
   return {revision:await identity.issue(),digest:await data.sha256(encoded),source:{deal:source.deal,dealui:source.dealui}};
@@ -39,6 +37,24 @@ function match(source: string, search: string): number {
   if (source.indexOf(search,found+1) >= 0) { s.reject("Ambiguous edit search"); }
   return found;
 }
+// One decoded edit request. Malformed text is a rejected writer reply (source feedback), never an
+// operational failure: only issuing the next revision and digest talks to a host mechanism.
+function requestObject(response: string): Record<string, unknown> {
+  let value: unknown = null;
+  try { value = JSON.parse(response); }
+  catch (unknownError) { s.reject("Malformed edit response: not one JSON object"); }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) { s.reject("Malformed edit response: not one JSON object"); }
+  return value as Record<string, unknown>;
+}
+function editValue(value: unknown, ordinal: number): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) { s.reject("Edit "+String(ordinal)+": expected one edit record"); }
+  return value as Record<string, unknown>;
+}
+function locateEdit(ordinal: number, region: string, error: Error, search: string): void {
+  let suffix: string = "";
+  if (search !== "") { suffix = " [search "+s.encode(search)+"]"; }
+  s.reject("Edit "+String(ordinal)+" in region "+region+": "+error.message+suffix);
+}
 function edited(source: string, file: string, edits: Edit[]): string {
   let result: string = ""; let offset: number = 0; let left: number = 0;
   for (let edit of edits) { if (edit.file === file) { left = left+1; } }
@@ -56,21 +72,42 @@ function edited(source: string, file: string, edits: Edit[]): string {
 export async function apply(current: Revision, response: string): Promise<Applied> {
   let next: Source;
   try {
-    const raw: EditRequest = JSON.parse(response);
-    if (raw.revision !== current.revision || raw.digest !== current.digest) { s.reject("Unissued source revision or digest"); }
-    if (raw.edits.length === 0) { s.reject("Empty source edit set"); }
+    let raw: Record<string, unknown> = requestObject(response);
+    s.closed(raw,["revision","digest","edits"],[]);
+    let revision: string = s.text(raw.revision); let digest: string = s.text(raw.digest);
+    if (revision !== current.revision || digest !== current.digest) { s.reject("Unissued source revision or digest"); }
+    if (!Array.isArray(raw.edits)) { s.reject("Malformed edit response: edits must be an array"); }
+    let values: readonly unknown[] = raw.edits as readonly unknown[];
+    if (values.length === 0) { s.reject("Empty source edit set"); }
     let edits: Edit[] = [];
-    for (let value of raw.edits) {
-      let file: string = s.oneOf(value.file,["deal","dealui"]); const search = value.search;
-      let source: string = current.source.deal; if (file === "dealui") { source = current.source.dealui; }
-      let start: number = match(source,search); let edit: Edit = {file:file,search:search,replace:s.text(value.replace),start:start,end:start+search.length};
-      for (let prior of edits) { if (prior.file === edit.file && edit.start < prior.end && prior.start < edit.end) { s.reject("Overlapping source edits"); } }
-      edits[edits.length] = edit;
+    let ordinal: number = 0;
+    for (let value of values) {
+      ordinal = ordinal+1;
+      let label: string = "unknown";
+      try {
+        let wire: Record<string, unknown> = editValue(value,ordinal);
+        if (typeof wire.file === "string") { label = wire.file as string; }
+        s.closed(wire,["file","search","replace"],[]);
+        let file: string = s.oneOf(wire.file,["deal","dealui"]);
+        label = file;
+        let search: string = s.text(wire.search); let replacement: string = s.text(wire.replace);
+        let source: string = current.source.deal; if (file === "dealui") { source = current.source.dealui; }
+        let start: number = 0;
+        try { start = match(source,search); }
+        catch (unknownError) { let error: Error = unknownError as Error; locateEdit(ordinal,file,error,search); }
+        let edit: Edit = {file:file,search:search,replace:replacement,start:start,end:start+search.length};
+        for (let prior of edits) { if (prior.file === edit.file && edit.start < prior.end && prior.start < edit.end) { s.reject("Edit "+String(ordinal)+" in region "+file+": Overlapping source edits [search "+s.encode(search)+"]"); } }
+        edits[edits.length] = edit;
+      } catch (unknownError) {
+        let error: Error = unknownError as Error;
+        if (error.message.startsWith("Edit ")) { throw error; }
+        s.reject("Edit "+String(ordinal)+" in region "+label+": "+error.message);
+      }
     }
     next = {deal:edited(current.source.deal,"deal",edits),dealui:edited(current.source.dealui,"dealui",edits)};
   } catch (unknownError) {
     let error: Error = unknownError as Error;
-    if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
+    // Validation performs no host work, so any refusal here is a malformed or stale writer response.
     return {accepted:false,current:current,diagnostics:error.message};
   }
   // Identity/hash failures are operational; they never authorize another model edit.
@@ -79,35 +116,55 @@ export async function apply(current: Revision, response: string): Promise<Applie
 export async function applyRegions(current: RegionRevision, response: string): Promise<RegionApplied> {
   let next: fragments.Regions;
   try {
-    const raw: EditRequest = JSON.parse(response);
-    if (raw.revision !== current.revision || raw.digest !== current.digest) { s.reject("Unissued source revision or digest"); }
-    if (raw.edits.length === 0) { s.reject("Empty source edit set"); }
+    let raw: Record<string, unknown> = requestObject(response);
+    s.closed(raw,["revision","digest","edits"],[]);
+    let revision: string = s.text(raw.revision); let digest: string = s.text(raw.digest);
+    if (revision !== current.revision || digest !== current.digest) { s.reject("Unissued source revision or digest"); }
+    if (!Array.isArray(raw.edits)) { s.reject("Malformed edit response: edits must be an array"); }
+    let values: readonly unknown[] = raw.edits as readonly unknown[];
+    if (values.length === 0) { s.reject("Empty source edit set"); }
     const names: string[] = ["classes","fields","functions","view"];
     let edits: Edit[] = [];
-    for (let value of raw.edits) {
-      let file: string = s.oneOf(value.file,names); const search = value.search;
-      let start: number = match(region(current.regions,file),search);
-      let edit: Edit = {file:file,search:search,replace:s.text(value.replace),start:start,end:start+search.length};
-      for (let prior of edits) { if (prior.file === edit.file && edit.start < prior.end && prior.start < edit.end) { s.reject("Overlapping source edits"); } }
-      edits[edits.length] = edit;
+    let ordinal: number = 0;
+    for (let value of values) {
+      ordinal = ordinal+1;
+      let label: string = "unknown";
+      try {
+        let wire: Record<string, unknown> = editValue(value,ordinal);
+        if (typeof wire.file === "string") { label = wire.file as string; }
+        s.closed(wire,["file","search","replace"],[]);
+        let file: string = s.oneOf(wire.file,names);
+        label = file;
+        let search: string = s.text(wire.search); let replacement: string = s.text(wire.replace);
+        let start: number = 0;
+        try { start = match(region(current.regions,file),search); }
+        catch (unknownError) { let error: Error = unknownError as Error; locateEdit(ordinal,file,error,search); }
+        let edit: Edit = {file:file,search:search,replace:replacement,start:start,end:start+search.length};
+        for (let prior of edits) { if (prior.file === edit.file && edit.start < prior.end && prior.start < edit.end) { s.reject("Edit "+String(ordinal)+" in region "+file+": Overlapping source edits [search "+s.encode(search)+"]"); } }
+        edits[edits.length] = edit;
+      } catch (unknownError) {
+        let error: Error = unknownError as Error;
+        if (error.message.startsWith("Edit ")) { throw error; }
+        s.reject("Edit "+String(ordinal)+" in region "+label+": "+error.message);
+      }
     }
     next = {classes:edited(current.regions.classes,"classes",edits),fields:edited(current.regions.fields,"fields",edits),functions:edited(current.regions.functions,"functions",edits),view:edited(current.regions.view,"view",edits)};
   } catch (unknownError) {
     let error: Error = unknownError as Error;
-    if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
+    // Validation performs no host work, so any refusal here is a malformed or stale writer response.
     return {accepted:false,current:current,diagnostics:error.message};
   }
   return {accepted:true,current:await issueRegions(next),diagnostics:""};
 }
 // Rejection changes feedback, never the issued pair. Keep the original repair goal distinct from
 // exact applier feedback so retries cannot repeat a format/search failure without seeing its cause.
-function rejection(goal: string, diagnostics: string): string {
-  return "REPAIR GOAL\n"+goal+"\nEDIT REJECTED (source/revision unchanged)\n"+diagnostics;
+function rejection(goal: string, revision: string, digest: string, diagnostics: string): string {
+  return "REPAIR GOAL\n"+goal+"\nCURRENT SOURCE REVISION\n"+revision+" "+digest+"\nEDIT REJECTED (source/revision unchanged)\n"+diagnostics;
 }
 export function rejectedFeedback(goal: string, applied: Applied): string {
-  return rejection(goal,applied.diagnostics);
+  return rejection(goal,applied.current.revision,applied.current.digest,applied.diagnostics);
 }
 export function rejectedRegionFeedback(goal: string, applied: RegionApplied): string {
-  return rejection(goal,applied.diagnostics);
+  return rejection(goal,applied.current.revision,applied.current.digest,applied.diagnostics);
 }
 export function main(): void { return; }

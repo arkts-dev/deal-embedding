@@ -66,10 +66,14 @@ export async function sourceEdits(): Promise<revisions.Revision> {
   await rejectedAs("Empty edit set",base,request(base.revision,base.digest,[]),"Empty source edit set");
   await rejected("Numeric search",base,envelope(s.encode(base.revision),s.encode(base.digest),"[{\"file\":\"deal\",\"search\":7,\"replace\":\"x\"}]"));
   await rejected("Numeric replacement",base,envelope(s.encode(base.revision),s.encode(base.digest),"[{\"file\":\"deal\",\"search\":\"value: 1;\",\"replace\":7}]"));
-  await rejected("Missing replacement",base,envelope(s.encode(base.revision),s.encode(base.digest),"[{\"file\":\"deal\",\"search\":\"value: 1;\"}]"));
+  const missingReplacement: revisions.Applied = await revisions.apply(base,envelope(s.encode(base.revision),s.encode(base.digest),"[{\"file\":\"dealui\",\"search\":\"a😀b\"}]"));
+  exact("Missing replacement",missingReplacement,base);
+  insist(missingReplacement.diagnostics.includes("Edit 1 in region dealui") && missingReplacement.diagnostics.includes("Missing field: replace"),"a malformed edit field lost its region and ordinal: "+missingReplacement.diagnostics);
   await rejected("Extra edit field",base,envelope(s.encode(base.revision),s.encode(base.digest),"[{\"file\":\"deal\",\"search\":\"value: 1;\",\"replace\":\"x\",\"start\":0}]"));
   await rejected("Unknown request field",base,envelope(s.encode(base.revision),s.encode(base.digest),"[{\"file\":\"deal\",\"search\":\"value: 1;\",\"replace\":\"x\"}],\"extra\":1"));
-  await rejected("Malformed request",base,"{\"revision\":");
+  const malformed: revisions.Applied = await revisions.apply(base,"{\"revision\":");
+  exact("Malformed request",malformed,base);
+  insist(malformed.diagnostics.includes("Malformed edit response"),"a malformed reply was not classified as malformed: "+malformed.diagnostics);
   await rejected("Fenced JSON",base,"```json\n"+request(base.revision,base.digest,[edit("deal","value: 1;","value: 3;")])+"\n```");
   await rejected("Null edit list",base,envelope(s.encode(base.revision),s.encode(base.digest),"null"));
   await rejected("Non-record edit",base,envelope(s.encode(base.revision),s.encode(base.digest),"[\"deal\"]"));
@@ -88,6 +92,13 @@ export async function sourceEdits(): Promise<revisions.Revision> {
   await rejectedAs("Duplicate edit",base,request(base.revision,base.digest,[edit("deal","value: 1;","x"),edit("deal","value: 1;","y")]),"Overlapping");
   await rejected("Invalid after valid",base,request(base.revision,base.digest,[edit("deal","value: 1;","value: 9;"),edit("dealui","a😀b","X"),edit("deal","absent","Y")]));
   await rejected("Invalid before valid",base,request(base.revision,base.digest,[edit("deal","absent","Y"),edit("deal","value: 1;","value: 9;")]));
+  // A localized failure inside a multi-edit set names the failed region, its edit ordinal and the exact
+  // search rejection, while feedback also carries the current source revision identity.
+  const located: revisions.Applied = await revisions.apply(base,request(base.revision,base.digest,[edit("deal","value: 1;","value: 9;"),edit("dealui","a😀b","X"),edit("deal","absent","Y")]));
+  exact("Located multi-edit failure",located,base);
+  insist(located.diagnostics.includes("Edit 3 in region deal") && located.diagnostics.includes("Missing edit search") && located.diagnostics.includes("search \"absent\""),"a localized multi-edit failure lost its region, ordinal or exact search rejection: "+located.diagnostics);
+  const locatedFeedback: string = revisions.rejectedFeedback("Keep the current source",located);
+  insist(locatedFeedback.includes("CURRENT SOURCE REVISION") && locatedFeedback.includes(base.revision+" "+base.digest),"rejection feedback was not located to the current revision: "+locatedFeedback);
   await rejected("Overlap among valid",base,request(base.revision,base.digest,[edit("dealui","a😀b","X"),edit("deal","value: 1;","v"),edit("deal","1;","z")]));
   insist(base.source.deal === dealSource && base.source.dealui === uiSource,"Rejections changed the accepted source pair");
   return applied.current;
@@ -190,6 +201,11 @@ export async function regionEdits(): Promise<revisions.RegionRevision> {
   await regionRejected("Invalid after valid",base,regionRequest(base.revision,base.digest,[edit("functions","state.value >)","state.value <)"),edit("classes","absent","Y")]));
   await regionRejected("Invalid before valid",base,regionRequest(base.revision,base.digest,[edit("classes","absent","Y"),edit("functions","state.value >)","state.value <)")]));
   await regionRejected("Overlap among valid",base,regionRequest(base.revision,base.digest,[edit("view","Retained","Kept"),edit("functions","action.value","v"),edit("functions","value};}","z")]));
+  const locatedRegion: revisions.RegionApplied = await revisions.applyRegions(base,regionRequest(base.revision,base.digest,[edit("view","Retained 😀","Blocked"),edit("functions","absent","Y")]));
+  regionExact("Located region multi-edit failure",locatedRegion,base);
+  insist(locatedRegion.diagnostics.includes("Edit 2 in region functions") && locatedRegion.diagnostics.includes("Missing edit search") && locatedRegion.diagnostics.includes("search \"absent\""),"a localized region failure lost its region, ordinal or exact search rejection: "+locatedRegion.diagnostics);
+  const regionFeedback: string = revisions.rejectedRegionFeedback("Keep the working regions",locatedRegion);
+  insist(regionFeedback.includes("CURRENT SOURCE REVISION") && regionFeedback.includes(base.revision+" "+base.digest),"region rejection feedback was not located to the current revision: "+regionFeedback);
   // Continued invalid syntax: an accepted region edit may leave the draft unparsable and it stays the
   // editable internal revision, so the next localised edit applies to those exact bytes.
   const broken: revisions.RegionApplied = await revisions.applyRegions(base,regionRequest(base.revision,base.digest,[edit("functions","return {value: action.value};","return {value: action.value")]));
