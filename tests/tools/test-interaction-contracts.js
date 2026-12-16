@@ -137,9 +137,9 @@ function lookupReply(need){
   if(vm.runInContext('finished',context)){
    assert.equal(vm.runInContext('failure',context),null);
    if(transport)await transport.close();
-   // Concurrent, cached and re-asked lookups: one batch per uncached set. Nineteen dispatched batches
-   // before the last live batched lookup test and its re-ask, one of them the first three-need batch.
-   assert.equal(lookupBatches.length,22,'lookup batches dispatched: '+lookupBatches.length);
+   // Concurrent, cached and re-asked lookups: one batch per uncached set, including the cache-key
+   // tests that change the query or the frozen inputs, and the first three-need batch.
+   assert.equal(lookupBatches.length,26,'lookup batches dispatched: '+lookupBatches.length);
    assert.deepEqual(lookupBatches[0].needs.map(need=>need.id),['alpha','beta','gamma'],'the first lookup batch');
    assert.equal(lookupBatches.filter(batch=>batch.needs.some(need=>need.id==='delta')).length,1,'a scoped refusal was re-asked');
    assert.equal(lookupBatches.filter(batch=>batch.needs.some(need=>need.id==='epsilon')).length,2,'a bare refusal was not re-asked');

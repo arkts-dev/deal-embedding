@@ -293,6 +293,34 @@ export async function lookupContracts(): Promise<null> {
   insist(refusedByProvider[0].status === "refused" && refusedByProvider[0].scoped && (refusedByProvider[0].reason).includes("content filtered"),"Provider refusal: "+s.encode(refusedByProvider[0]));
   let providerAgain: lookup.Outcome[] = await lookup.resolve(provider,[providerNeed],reference(targets([providerNeed],issued),"digest-9"));
   insist(provider.used === 1 && providerAgain[0].status === "refused","A single-need provider refusal was asked twice");
+  // Cache keys cover the need, the issued query and the frozen-input digest: identical lookups reuse
+  // the validated result, while a changed query or changed frozen prerequisite is dispatched again.
+  let keyed: lookup.Session = lookup.session();
+  let keyedNeed: plans.Need = lookupNeed("alpha");
+  let keyIssued: lookup.Issued = reference(targets([keyedNeed],issued),"digest-key");
+  let keyFirst: lookup.Outcome[] = await lookup.resolve(keyed,[keyedNeed],keyIssued);
+  insist(keyed.used === 1 && keyFirst[0].status === "found","First keyed lookup accounting: used="+String(keyed.used));
+  let keyReuse: lookup.Outcome[] = await lookup.resolve(keyed,[keyedNeed],keyIssued);
+  insist(keyed.used === 1 && keyReuse[0].status === "found","Identical lookup query was dispatched again: used="+String(keyed.used));
+  let changedNeed: plans.Need = {id:"alpha",type:"content",words:"alpha changed behavior",quote:"",reads:[],required:true,spec:{}};
+  let keyChangedQuery: lookup.Outcome[] = await lookup.resolve(keyed,[changedNeed],keyIssued);
+  insist(keyed.used === 2 && keyChangedQuery[0].status === "found","A changed lookup query was served from the cache: used="+String(keyed.used));
+  let changedFrozen: lookup.Issued = reference(targets([keyedNeed],issued),"digest-key");
+  changedFrozen.facts = "[{\"id\":\"fact\",\"text\":\"changed\"}]";
+  let keyChangedFrozen: lookup.Outcome[] = await lookup.resolve(keyed,[keyedNeed],changedFrozen);
+  insist(keyed.used === 3 && keyChangedFrozen[0].status === "found","A changed frozen input was served from the cache: used="+String(keyed.used));
+  let keyChangedDigest: lookup.Outcome[] = await lookup.resolve(keyed,[keyedNeed],reference(targets([keyedNeed],issued),"digest-key-changed"));
+  insist(keyed.used === 4 && keyChangedDigest[0].status === "found","A changed frozen-input digest was served from the cache: used="+String(keyed.used));
+  // The frozen-input digest covers every shared frozen input, not the contracts alone: a changed
+  // request, fact set or plan changes it even when the contracts are identical.
+  let baseFrozen: lookup.Frozen = {definitions:"[{\"kind\":\"spotlight\"}]",targets:targets([keyedNeed],issued),contracts:"catalogue contracts",original:"Add a timer",facts:"[]",plan:"{\"title\":\"Timer\"}"};
+  let baseDigest: string = await lookup.frozenDigest(baseFrozen);
+  let otherRequest: lookup.Frozen = {definitions:"[{\"kind\":\"spotlight\"}]",targets:targets([keyedNeed],issued),contracts:"catalogue contracts",original:"Add another timer",facts:"[]",plan:"{\"title\":\"Timer\"}"};
+  insist(await lookup.frozenDigest(otherRequest) !== baseDigest,"A changed frozen request kept the contracts-only digest");
+  let otherFacts: lookup.Frozen = {definitions:"[{\"kind\":\"spotlight\"}]",targets:targets([keyedNeed],issued),contracts:"catalogue contracts",original:"Add a timer",facts:"[{\"id\":\"fact\",\"text\":\"changed\"}]",plan:"{\"title\":\"Timer\"}"};
+  insist(await lookup.frozenDigest(otherFacts) !== baseDigest,"A changed frozen fact set kept the digest");
+  let otherPlan: lookup.Frozen = {definitions:"[{\"kind\":\"spotlight\"}]",targets:targets([keyedNeed],issued),contracts:"catalogue contracts",original:"Add a timer",facts:"[]",plan:"{\"title\":\"Other timer\"}"};
+  insist(await lookup.frozenDigest(otherPlan) !== baseDigest,"A changed frozen plan kept the digest");
   return null;
 }
 

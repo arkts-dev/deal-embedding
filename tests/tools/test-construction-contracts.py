@@ -160,4 +160,13 @@ assert 'fault:guard.fault' in formula_source and 'if (reported === "") { reporte
     'a recorded contradiction is not carried through a conditional condition or a boolean conjunction'
 assert 'measure: string; scale: number; known: boolean; currency: string; fault: string;' in formula_source, \
     'a formula expression does not carry its declared measure, scale, determinedness, currency and recorded contradiction'
+# The missing-need lookup keys reuse by need, issued query and frozen-input digest, and the
+# construction route supplies the digest over every frozen lookup input rather than contracts alone.
+assert 'let frozen: lookup.Frozen = {definitions:s.encode(offered),targets:targets,contracts:context.contracts,original:context.original,facts:context.facts,plan:s.encode(plan)}' in construction and \
+    'digest:await lookup.frozenDigest(frozen)' in construction, \
+    'the construction route supplies a contracts-only lookup digest'
+lookup_source = (ROOT / 'core/lookup.deal').read_text()
+assert 'export class Entry { need: string; query: string; digest: string;' in lookup_source and \
+    'entry.need === need && entry.query === query && entry.digest === digest' in lookup_source, \
+    'the lookup cache key omits the need, query or frozen-input digest'
 print(f'construction contracts: {time.monotonic() - started:.2f}s', flush=True)

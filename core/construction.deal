@@ -688,7 +688,8 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     }
     let offered: catalogue.Definition[] = [];
     for (let definition of catalogue.definitions()) { if (catalogue.offered(definition)) { offered[offered.length] = definition; } }
-    let issued: lookup.Issued = {definitions:s.encode(offered),targets:targets,contracts:context.contracts,digest:await lookup.digestOf(context.contracts),original:context.original,facts:context.facts,plan:s.encode(plan)};
+    let frozen: lookup.Frozen = {definitions:s.encode(offered),targets:targets,contracts:context.contracts,original:context.original,facts:context.facts,plan:s.encode(plan)};
+    let issued: lookup.Issued = {definitions:frozen.definitions,targets:frozen.targets,contracts:frozen.contracts,digest:await lookup.frozenDigest(frozen),original:frozen.original,facts:frozen.facts,plan:frozen.plan};
     let outcomes: lookup.Outcome[] = await lookup.resolve(lookupSession,missing,issued);
     for (let outcome of outcomes) {
       if (outcome.status === "found") {
