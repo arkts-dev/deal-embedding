@@ -498,14 +498,16 @@ async function run(mode){
     const writes=asks.filter(r=>r.stage==='custom-whole');assert.equal(writes.length,2);
     const contract=writes[0].input.split('\nRESPONSE FORMAT\n')[1];
     assert(contract&&writes.every(r=>r.input.endsWith(contract)));
-    assert(contract.includes('export view Name(state: app.AppState): View'));
-    assert(contract.includes('Else When(condition) { ... }'));
-    assert(contract.includes('When(has(state.row.entry)) to test presence'));
-    assert(contract.includes('Use Object.hasOwn(state.row, "entry") only in DEAL code.'));
+    const guidance=writes[0].input.split('\nDEAL UI SYNTAX\n')[1].split('\nRESPONSE FORMAT\n')[0];
+    assert(guidance.includes('When(has(state.row.entry)) to test presence'));
+    assert(guidance.includes('Use Object.hasOwn(state.row, "entry") only in DEAL code.'));
+    assert(writes[1].input.includes('\nDEAL UI SYNTAX\n'+guidance+'\nRESPONSE FORMAT\n'));
     assert(writes[1].diagnostics.endsWith(contract));
     assert(writes[1].diagnostics.startsWith(mode==='format-empty'?'Empty view region.':'Unexpected text outside response regions.'));
     const edit=asks.find(r=>r.stage==='custom-edit');assert(edit);assert(edit.diagnostics.includes("Expected 'view'"));
+    assert(edit.input.includes('\nDEAL UI SYNTAX\n'+guidance+'\nCURRENT ISSUED SOURCE REVISION\n'));
     assert(!edit.input.includes('\nRESPONSE FORMAT\n'));assert(!edit.diagnostics.includes('\nRESPONSE FORMAT\n'));
+    assert(edit.input.includes('Return one raw JSON edit object only'));
     assert.deepEqual(writes.map(r=>[r.ask,r.maxTokens,r.thinking]),[[1,8000,false],[2,8000,false]]);
    }
    else if(mode==='syntax-guidance'){
