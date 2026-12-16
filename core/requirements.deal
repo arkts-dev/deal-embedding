@@ -161,19 +161,20 @@ function mentions(data: string, spelling: string): boolean {
   }
   return false;
 }
-// Every spelling the retained answers carry: the text the host recorded and, for a manual choice, the declared
-// label of the option it selected. An option's registry identity names a row, not the value the choice states,
-// so a resolved option answer supplies what its label says. They are the only evidence that may authorize a
-// change to a preserved fact, because an answer is the one explicit user instruction that can change intent.
+// Every spelling the retained answers carry: the text the host recorded and, for an explicit manual choice,
+// the declared label of the option it selected. An option's registry identity names a row, not the value the
+// choice states, so it is never value evidence; a defaulted answer is not an explicit instruction and supplies
+// nothing. They are the only evidence that may authorize a change to a preserved fact, because an explicit
+// answer is the one user instruction that can change intent.
 function answerEvidence(answers: readonly Record<string, unknown>[]): string {
   let parts: string[] = [];
   for (let answer of answers) {
+    let marker: unknown = answer.defaulted;
+    if (typeof marker === "boolean") { if (marker as boolean) { continue; } }
     let text: unknown = answer.text;
     if (typeof text === "string") { parts[parts.length] = text as string; }
     let label: unknown = answer.optionLabel;
     if (typeof label === "string") { parts[parts.length] = label as string; }
-    let option: unknown = answer.optionId;
-    if (typeof option === "string") { parts[parts.length] = option as string; }
   }
   return parts.join("\n");
 }

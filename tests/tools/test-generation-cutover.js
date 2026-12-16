@@ -831,8 +831,8 @@ async function run(mode){
     assert.equal(snapshot.result.classificationReason,'One complete Surface');
     assert(!asks.some(r=>['planning','selection-first','selection-second'].includes(r.stage)),'whole classification entered the ordinary stages');
     assert(!asks.some(r=>r.stage==='custom-whole'),'whole classification used the plan-based writer');
-    assert.deepEqual(asks.map(r=>r.stage),['classification','surface-whole','coverage']);
-    assert.equal(surfaceAsks,1);assert.equal(asks[1].maxTokens,14000);
+    assert.deepEqual(asks.map(r=>r.stage),['classification','requirement-review','surface-whole','coverage']);
+    assert.equal(surfaceAsks,1);assert.equal(asks[2].maxTokens,14000);
     assert.equal(checks,1);assert.equal(snapshot.result.attempts,1,'the whole Surface candidate check is one attempt');
    } else if(mode==='classified-part'||mode==='classified-part-gap') {
     assert.equal(classificationAsks,1);
@@ -1837,6 +1837,7 @@ async function run(mode){
      }
      else if(r.stage==='surface-whole'){
       surfaceAsks++;assert.equal(r.maxTokens,14000);assert(r.input.includes('one complete Surface'));
+      if(mode==='classified-whole')assert(r.input.includes('\nAUTHORITATIVE REQUIREMENTS (data)\n')&&r.input.includes('"id":"surface"'),'the whole Surface writer did not receive the reviewed requirement record: '+r.input.slice(-900));
       value={content:authoredRegions,finish:'stop',refusal:''};
      }
      else if(r.stage==='requirement-review'){
@@ -1845,8 +1846,9 @@ async function run(mode){
       requirementReviews++;assert.equal(r.ask,1);assert.equal(r.maxTokens,6000);assert.equal(r.thinking,false);assert.equal(r.questions,'');
       assert(r.input.startsWith('Review the complete requested outcome'),'the review prompt lost its subject: '+r.input.slice(0,160));
       assert(r.input.includes('RequirementReview { requirements: Requirement[] }'),'the review prompt lost the declared reply schema');
+      if(mode==='classified-whole')assert(r.input.includes('\nCURRENT PLAN\nnull'),'the whole Surface review required a plan: '+r.input.slice(-200));
       const current=JSON.parse(r.input.split('\nCURRENT PLAN\n')[1]);
-      value={content:JSON.stringify({requirements:current?current.requirements:[]}),finish:'stop',refusal:''};
+      value={content:JSON.stringify({requirements:current?current.requirements:mode==='classified-whole'?[{id:'surface',text:'Draw the requested Surface',sources:['request'],needs:[]}]:[]}),finish:'stop',refusal:''};
      }
      else if(r.stage==='planning'){assert(r.input.includes('\nFROZEN TARGET\n'+frozenTarget+'\n'));value={content:mode==='chat-whole'||mode==='chat-edited'||mode==='chat-edited-broken'?'{"title":"Unusable':JSON.stringify(chosenPlan),finish:'stop',refusal:''};}
      else if(['selection-first','selection-second'].includes(r.stage)) {

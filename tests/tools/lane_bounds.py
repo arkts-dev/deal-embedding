@@ -26,12 +26,12 @@ LANE_SLACK = 10
 
 # The contract harnesses (`test-catalogue.py`, `test-construction-contracts.py`) each drive one node
 # group. One catalogue runtime section group and the `all`/`local` bundles are wider because the bundle
-# runs every section in one process. The reference cost is 71 s for the coldest group and 294 s for the
-# default bundle; a host running several gates at once measured 95 s for one contract group, 157 s for
-# one section group and 696 s for that default bundle, so each bound contains better than twice its
-# measured cost on the loaded host and a slow host still reports the assertion that failed instead of an
-# unnamed timeout.
-CONTRACT_NODE = 270
+# runs every section in one process. The construction-contract group's grounded figure cases enumerate
+# bounded whole grids and took over 640 s when stopped on a host running several gates at once, while a
+# catalogue section group measured 157 s and the default bundle 696 s. The bound keeps ample headroom
+# over that loaded cost so a slow host still reports the assertion that failed instead of an unnamed
+# timeout.
+CONTRACT_NODE = 1800
 # The two interaction harnesses drive their own compiled policy fixtures and no section suite: the chat,
 # lookup and hole-body exports in one process, and the Surface exploration's whole frame window in the
 # other. Both measured under 20 s of CPU warm, 40 s on a loaded gate host and over 120 s on a host
@@ -48,9 +48,9 @@ CATALOGUE_GROUP = 420
 CATALOGUE_SUITE = 1500
 CATALOGUE_BUNDLES = ('all', 'local')
 # The constructive calculation lane drives a complete Food allocation and a whole-basket Equipment
-# comparison over actual records: 145 s measured on this loaded gate host, and 180 s was the bound that
-# killed it there, so the declaration this harness reads contains better than three times that cost.
-CONSTRUCTIVE_NODE = 480
+# comparison over actual records; a loaded gate host also stalled its compiler child past the old 60 s
+# build timeout, so the lane keeps headroom over that loaded cost.
+CONSTRUCTIVE_NODE = 720
 
 # The composer's own lane: `--contracts-only` compiles the fixtures, runs three JVM assertion classes
 # and then one node group per composer group it drives.
@@ -58,13 +58,16 @@ COMPOSER_GROUPS = ['validation', 'basics', 'clocks', 'operations', 'entries', 'p
 COMPOSER_JVM_ASSERTIONS = 3
 # One node group drives the fixture through one long-lived syntax transport and waits for it to settle,
 # so the group's own settle deadline is a stage inside the stage that starts it. The validation group
-# measured 10.3 s idle and 44 s on the loaded gate host, where it completed 371 of its 411 syntax calls
-# inside the 40 s wall it used to declare for itself and was reported as an unsettled composer. The
-# settle deadline contains more than twice that loaded cost, and the stage bound contains the deadline
+# reached 607 of its syntax calls when a 120 s deadline stopped it on a gate host running several other
+# lanes, and later stalled a syntax call past the old 15 s transport bound, so the settle deadline
+# contains the loaded cost with the headroom such a host needs and the stage bound contains the deadline
 # plus the process start and the group's own assertions, so the harness still names a composer that
 # never settles before an outer kill arrives.
-COMPOSER_SETTLE = 120
+COMPOSER_SETTLE = 600
 COMPOSER_NODE = COMPOSER_SETTLE + 60
+# The composer harness closes its persistent compiler JVM stdin and waits this long for it to exit
+# before killing it; the wait is part of the lane's declared bound rather than a private literal.
+COMPOSER_REAP = 5
 
 # One emitted-pair compile, and the node assertions a pair lane drives. Three pair lanes share the host,
 # so the compiler call keeps a wide wall and every assertion stage uses the same one: a pair's compile
@@ -166,11 +169,11 @@ def catalogue_lane(group):
 
 def composer_lane(groups=len(COMPOSER_GROUPS)):
     assertion = ASSERTION + KILL_GRACE
-    return _lane(*preparation(), *(COMPOSER_JVM_ASSERTIONS * [assertion]), *(groups * [COMPOSER_NODE + KILL_GRACE]))
+    return _lane(*preparation(), *(COMPOSER_JVM_ASSERTIONS * [assertion]), *(groups * [COMPOSER_NODE + KILL_GRACE]), COMPOSER_REAP)
 
 
 def composer_prepare_lane():
-    return _lane(*preparation())
+    return _lane(*preparation(), COMPOSER_REAP)
 
 
 def pair_lane(pair):

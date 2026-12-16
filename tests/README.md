@@ -275,11 +275,12 @@ configures the frozen contracts on the host sandbox, and drives each control thr
 against a stubbed adapter, so the dispatch, the recorded pending attempt and the reply reconciliation are
 executed rather than inspected.
 These four Python harnesses check dependency pins and take the repository build lock (busy exit 75).
-Each subprocess tree is bounded (normally 120 seconds, the construction-contract lane 270 seconds, the
-catalogue contract lane 270 seconds, the interaction lane 270 seconds, the structure and storage lanes
-270 seconds, the Surface-script lane 360 seconds, the catalogue runtime lane 420 seconds per section group
-and 1500 seconds for the `all` and `local` bundles, one composer group's settle deadline 120 seconds
-inside the 180 second stage that starts it, the constructive Food/Equipment lane 480 seconds,
+Each subprocess tree is bounded (normally 120 seconds, the construction-contract lane 1800 seconds, the
+catalogue contract lane 1800 seconds, the interaction lane 270 seconds, the structure and storage lanes
+1800 seconds, the Surface-script lane 360 seconds, the catalogue runtime lane 420 seconds per section group
+and 1500 seconds for the `all` and `local` bundles, one composer group's settle deadline 600 seconds
+inside the 660 second stage that starts it, the composer worker reap wait 5 seconds, the constructive
+Food/Equipment lane 720 seconds,
 one composer pair's compiler call 300 seconds since three of them share the host, a fixture Java compile
 90 seconds and a cold fixture module graph 300 seconds);
 timeouts fail, and terminate descendant JVMs too. Those bounds and the shared preparation bounds are

@@ -11,7 +11,7 @@ module.exports=async function openCompiler(classpath){
  const exited=new Promise(resolve=>child.once('close',code=>{dead=true;process.removeListener('exit',cleanup);fs.rmSync(directory,{recursive:true,force:true});resolve(code);}));
  try {
   await new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('Compiler worker startup timed out'));},15000);
+   const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('Compiler worker startup timed out'));},60000);
    let text='';
    const fail=error=>{clearTimeout(timer);reject(error);};
    child.once('error',fail);

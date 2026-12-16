@@ -45,14 +45,19 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   // Classification is decided once, before any plan dispatch, and is never revisited.
   let classified: classification.Outcome = await classification.run(request.intent,disclosed,contracts,target);
   let trace: string = classified.classification; let reason: string = classified.reason;
+  let input: planning.Input = {requestId:await identity.issue(),request:request.intent,facts:disclosed,factIds:factIds,sourceIds:[],contracts:contracts,specification:assets.planningSpecification(),target:target,classification:classified.classification};
   if (classified.classification === "whole") {
     // A whole classification writes one complete Surface without a plan and never enters the
-    // ordinary stages, even when an ordinary composition would have been runnable.
-    let surfaceInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:target,plan:null,answers:[],wholeSurface:true,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs};
+    // ordinary stages, even when an ordinary composition would have been runnable. The independent
+    // requirement review still reviews the full outcome with no plan and its record reaches the writer.
+    let held: planning.Result = {plan:null,diagnostics:"",answers:[],asks:0,review:[],closed:[],requirements:authority.ground(input.requestId,input.request,factIds,[])};
+    let reviewed: planning.Result = await planning.review(input,held);
+    let surfaceInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:target,plan:null,answers:reviewed.answers,requirements:authority.summary(reviewed.requirements),wholeSurface:true,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs};
     let surface: writing.Result = await writing.run(surfaceInput);
-    return {candidateId:surface.candidateId,attempts:surface.attempts,diagnostics:surface.diagnostics,origin:"generated",classification:trace,classificationReason:reason};
+    let diagnostics: string = surface.diagnostics;
+    if (reviewed.diagnostics !== "") { diagnostics = reviewed.diagnostics+(diagnostics === "" ? "" : "; "+diagnostics); }
+    return {candidateId:surface.candidateId,attempts:surface.attempts,diagnostics:diagnostics,origin:"generated",classification:trace,classificationReason:reason};
   }
-  let input: planning.Input = {requestId:await identity.issue(),request:request.intent,facts:disclosed,factIds:factIds,sourceIds:[],contracts:contracts,specification:assets.planningSpecification(),target:target,classification:classified.classification};
   let result: planning.Result = await planning.review(input,await planning.run(input));
   // A part classification enters the plan as exactly one scene need that reads the plan inputs.
   if (result.plan !== null && classified.classification === "part") { classification.scene(result.plan as plans.Plan,request.intent,factIds); }

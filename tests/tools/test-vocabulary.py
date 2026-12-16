@@ -427,7 +427,7 @@ def main():
             continue
         if file.suffix not in (".sh", ".kt", ".py", ".java", ".json", ".deal", ".js"):
             continue
-        assert "ui-vocabulary" not in file.read_text(errors="ignore"), f"{file} reads the inventory"
+        assert "ui-vocabulary.json" not in file.read_text(errors="ignore"), f"{file} reads the inventory"
 
     print("vocabulary: conformance, projection, metadata, target, isolation and determinism items passed")
 

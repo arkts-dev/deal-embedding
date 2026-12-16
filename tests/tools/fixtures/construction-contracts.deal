@@ -196,6 +196,13 @@ export function schemas(): null {
   insist(disclosure.quoteEvidence("Plan a shopping list.","{}",selectedAnswers,"Bread").basis === "answer","A selected option's label lost its answer basis");
   insist(disclosure.admitsNeedQuote("Plan a shopping list.","{}",selectedAnswers,"Bread"),"The user-owned replacement rule refused an option-label quote");
   insist(disclosure.quoteEvidence("Plan a shopping list.","{}",selectedAnswers,"Butter").status === "fabricated","A quote no answer, request or identified fact carries was admitted");
+  // An option's registry identity names a row, not the value the choice states: it is never quote evidence,
+  // and a defaulted answer is not an explicit instruction either.
+  let optionIdOnly: Record<string, unknown>[] = [{id:"q1",optionId:"Bread",text:null}];
+  insist(disclosure.quoteEvidence("Plan a shopping list.","{}",optionIdOnly,"Bread").status === "fabricated","An option ID was admitted as quote evidence");
+  insist(!disclosure.admitsNeedQuote("Plan a shopping list.","{}",optionIdOnly,"Bread"),"The user-owned replacement rule admitted an option ID as quote evidence");
+  let defaultedLabel: Record<string, unknown>[] = [{id:"q1",optionId:"bread",text:null,optionLabel:"Bread",defaulted:true}];
+  insist(disclosure.quoteEvidence("Plan a shopping list.","{}",defaultedLabel,"Bread").status === "fabricated","A defaulted answer was admitted as quote evidence");
   let rejected: boolean = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"second\",\"probabilities\":[{\"id\":\"first\",\"p\":0.5},{\"id\":\"second\",\"p\":0.5}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Wrong tie winner");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":1}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Missing option");
   rejected = false; try { selection.decode("{\"answers\":[{\"id\":\"choice\",\"selected\":\"first\",\"probabilities\":[{\"id\":\"first\",\"p\":0.66},{\"id\":\"second\",\"p\":0.33}]}]}",issued); } catch (error) { rejected = true; } insist(rejected,"Rounded sum is invalid; never renormalize Jev answers");
@@ -748,6 +755,7 @@ export async function reviewAdmission(): Promise<null> {
   let at: planning.Result = await planning.review(reviewInput("request-at"),seeded(questionPlan(humanQuestion("q1")),[]));
   insist(at.review[0].admitted && at.asks === 2,"Inclusive human-question threshold");
   insist((at.answers[0].optionId as string) === "a" && (at.plan as plans.Plan).questions.length === 1,"Default-only resolution changed the plan");
+  insist(s.truth(at.answers[0].defaulted) && !Object.hasOwn(at.answers[0],"optionLabel"),"An unanswered question default was not distinguished from an explicit selection");
   // A nondefault option answer triggers exactly one answered replan that preserves requirement ids
   // and clears the question list.
   let changed: planning.Result = await planning.review(reviewInput("request-changed"),seeded(questionPlan(humanQuestion("q1")),[]));
@@ -798,6 +806,12 @@ export async function reviewAdmission(): Promise<null> {
   try { await planning.review(reviewInput("request-cancel"),seeded(questionPlan(humanQuestion("q1")),[])); }
   catch (errorUnknown) { let error: Error = errorUnknown as Error; cancelled = error.name === "CANCELLED"; }
   insist(cancelled,"Cancelled question did not end generation");
+  // An explicit selection of the issued default is an answer, not an unanswered default: it carries the
+  // declared label of the option and reaches the answered replan like any other explicit answer.
+  let explicitDefault: planning.Result = await planning.review(reviewInput("request-explicit-default"),seeded(questionPlan(humanQuestion("q1")),[]));
+  insist(explicitDefault.asks === 3 && explicitDefault.review[0].admitted,"An explicit default selection did not answer the question");
+  insist((explicitDefault.answers[0].optionId as string) === "a" && !s.truth(explicitDefault.answers[0].defaulted) && (explicitDefault.answers[0].optionLabel as string) === "A","An explicit selection of the issued default was mistaken for unanswered defaulting: "+s.encode(explicitDefault.answers));
+  insist((explicitDefault.plan as plans.Plan).questions.length === 0,"An explicit answer left its question open in the plan");
   return null;
 }
 function figurePlan(decimals: string): string { return "{\"title\":\"t\",\"constants\":[],\"requirements\":[],\"questions\":[],\"inputs\":[{\"id\":\"limit\",\"label\":\"Limit\",\"kind\":\"amount\",\"measure\":\"money\",\"value\":10}],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"limit\"],\"spec\":{\"label\":\"Total\",\"format\":\"money\",\"unit\":\"EUR\",\"formula\":\"limit\",\"decimals\":"+decimals+",\"example\":{\"inputs\":{\"limit\":10},\"result\":10}}}]}"; }
@@ -926,6 +940,13 @@ export async function requirementAuthority(): Promise<null> {
   insist(supplied.authority.entries[0].constraints[1].detail.includes("\"value\":12"),"A supplied answer did not adopt the value it named: "+s.encode(supplied.authority.entries[0].constraints));
   let unsupplied: string = refusedProposal(record,valuePlan("12").requirements,valuePlan("14"));
   insist(unsupplied === "CONSTRUCTION_SCHEMA:requirement preserve: preserved input limit changed under unchanged identity","A value no answer supplied was adopted: "+unsupplied);
+  // An option's registry identity names a row, not the value the choice states: an answer carrying only the
+  // option ID cannot supply a changed unit, while its explicit declared label can and a defaulted answer cannot.
+  let beforeUnit: string = s.encode({unit:"USD",value:10});
+  let afterUnit: string = s.encode({unit:"europe",value:10});
+  insist(!authority.supplied([{id:"q1",optionId:"europe",text:null}],beforeUnit,afterUnit),"An option ID alone supplied a changed unit");
+  insist(authority.supplied([{id:"q1",optionId:"q1_option",text:null,optionLabel:"europe",defaulted:false}],beforeUnit,afterUnit),"An explicit option label did not supply the changed unit");
+  insist(!authority.supplied([{id:"q1",optionId:"q1_option",text:null,optionLabel:"europe",defaulted:true}],beforeUnit,afterUnit),"An unanswered default supplied a changed unit");
   let meaningChange: string = refusedProposal(record,[{id:"preserve",text:"A different meaning",sources:["request"],needs:["total"]}],valuePlan("10"));
   insist(meaningChange === "CONSTRUCTION_SCHEMA:requirement preserve: meaning changed under unchanged identity","A changed meaning was admitted under an explicit answer: "+meaningChange);
   let lostNeed: string = refusedProposal(record,[{id:"preserve",text:"Keep the request",sources:["request"],needs:[]}],plainPlan());

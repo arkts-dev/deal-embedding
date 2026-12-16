@@ -20,7 +20,7 @@ assert.strictEqual(vm.runInContext('recordHoleRefused',context),true,'Hole in a 
 let ids=0,dispatches=0,planningDispatches=0,reviews=0,replans=0,hostQuestions=0,classificationAsks=0,selectionAsks=0,requirementReviews=0,lastStage='';
 // The human-question review winners, in the order the fixture's scenarios dispatch them. The driver
 // only serves mechanisms; every admission assertion lives in the production policy under test.
-const reviewScript=[{winner:'ask',p:0.59},{winner:'ask',p:0.6},{winner:'ask',p:0.75},{winner:'default',p:0.9},{malformed:true},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},
+const reviewScript=[{winner:'ask',p:0.59},{winner:'ask',p:0.6},{winner:'ask',p:0.75},{winner:'default',p:0.9},{malformed:true},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},{winner:'ask',p:0.9},
  // The two requirement-authority scenarios that admit a question and answer it with a nondefault option:
  // the first replan keeps the reviewed requirement, the second redefines an authoritative one.
  {winner:'ask',p:0.9},{winner:'ask',p:0.9},
@@ -32,7 +32,7 @@ const reviewScript=[{winner:'ask',p:0.59},{winner:'ask',p:0.6},{winner:'ask',p:0
 const hostScript=[{optionId:null,text:null,cancelled:false},{optionId:'b',text:null,cancelled:false},{optionId:null,text:null,cancelled:false},{optionId:null,text:null,cancelled:false},{optionId:null,text:'x'.repeat(4096),cancelled:false},
  // A non-BMP character is two UTF-16 units: 2048 astral pairs are 4096 units, 2049 pairs are 4098.
  {optionId:null,text:'\u{1F600}'.repeat(2048),cancelled:false},{optionId:null,text:'\u{1F600}'.repeat(2049),cancelled:false},
- {optionId:null,text:'x'.repeat(4097),cancelled:false},{optionId:null,text:'   ',cancelled:false},{optionId:'b',text:'free text',cancelled:false},{optionId:'zzz',text:null,cancelled:false},{optionId:null,text:null,cancelled:true},
+ {optionId:null,text:'x'.repeat(4097),cancelled:false},{optionId:null,text:'   ',cancelled:false},{optionId:'b',text:'free text',cancelled:false},{optionId:'zzz',text:null,cancelled:false},{optionId:null,text:null,cancelled:true},{optionId:'a',text:null,cancelled:false},
  // The two requirement-authority answers: each one instructs the replan explicitly.
  {optionId:'b',text:null,cancelled:false},{optionId:'b',text:null,cancelled:false},
  {optionId:null,text:'Set the limit to 12',cancelled:false},{optionId:'twelve',text:null,cancelled:false},
@@ -230,8 +230,8 @@ const classificationScript=[
   }
   if(vm.runInContext('finished',context)){
    assert.equal(vm.runInContext('failure',context),null);assert.equal(dispatches,2);assert.equal(planningDispatches,10);assert(ids>=4,'the host issues every construction identity');
-   assert.equal(reviews,reviewScript.length,'every review scenario dispatched once');assert.equal(hostQuestions,hostScript.length);assert.equal(replans,9,'only a nondefault option or free text replans');
-   assert.equal(requirementReviews,27,'every independent requirement review dispatched once');
+   assert.equal(reviews,reviewScript.length,'every review scenario dispatched once');assert.equal(hostQuestions,hostScript.length);assert.equal(replans,10,'only an explicit option or free text answer replans');
+   assert.equal(requirementReviews,28,'every independent requirement review dispatched once');
    assert.equal(classificationAsks,classificationScript.length,'every classification scenario asked exactly once');assert.equal(alignments,alignmentScript.length,'every alignment batch dispatched once');
    assert.equal(selectionAsks,selectScript.length,'every selection batch dispatched exactly once');
    console.log('construction contracts: schemas, selection batches with an unusable first batch, ordered alignment rounds, atomic revisions, charged dispatch limits, the events question, human question review and repair admission passed');return;

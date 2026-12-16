@@ -153,19 +153,21 @@ export async function review(input: Input, result: Result): Promise<Result> {
     let admitted: boolean = ask && blocking.length < 2 && question.options.length >= 2 && question.options.length <= 4;
     trace[trace.length] = {id:question.id,selected:selected,probability:probability,threshold:reviewThreshold,admitted:admitted};
     if (admitted) { blocking[blocking.length] = question; }
-    else { defaults[defaults.length] = {id:question.id,optionId:question.default,text:null}; }
+    else { defaults[defaults.length] = {id:question.id,optionId:question.default,text:null,defaulted:true}; }
   }
   let resolution: questions.Resolution = await questions.resolve(input.requestId,blocking,result.closed);
   for (let answer of resolution.answers) { defaults[defaults.length] = answer; }
   // A manual choice is an explicit instruction too, and what it instructs is the declared label of the option
   // the user selected: an option's registry identity names a row, not the value the choice states. Every
-  // explicit answer is retained with that label, so the record judges the instruction the answer made. A
-  // defaulted answer is not an instruction and carries no label.
+  // explicit answer is retained with that label, including an explicit selection of the issued default; a
+  // defaulted answer is not an instruction, is marked defaulted and carries no label.
   for (let answer of defaults) {
     let questionId: unknown = answer.id; let optionId: unknown = answer.optionId;
+    let marker: unknown = answer.defaulted;
+    if (typeof marker === "boolean") { if (marker as boolean) { continue; } }
     if (typeof questionId !== "string" || typeof optionId !== "string") { continue; }
     for (let question of current.questions) {
-      if (question.id !== questionId || optionId === question.default) { continue; }
+      if (question.id !== questionId) { continue; }
       for (let option of question.options) {
         let issued: unknown = option.id; let label: unknown = option.label;
         if (typeof issued === "string" && issued === optionId && typeof label === "string") { answer.optionLabel = s.nonblank(label); }

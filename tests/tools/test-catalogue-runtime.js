@@ -76,7 +76,7 @@ async function liveAdmission(source){
  fs.copyFileSync(path.join(root,'build/embedding-consumer/assets/distribution/embedding/policy.deal'),path.join(directory,'src/embedding/policy.deal'));
  fs.copyFileSync(path.join(root,'api/probe.d.deal'),path.join(directory,'host.d.deal'));
  fs.writeFileSync(path.join(directory,'deal.json'),JSON.stringify({languageVersion:'1.6',backend:'js',moduleRoots:['src'],externals:{'embedding/probe':{declaration:'host.d.deal'}}}));
- const compiled=cp.spawnSync('java',['-Ddeal.home='+path.resolve(process.env.DEAL_ROOT||'dependencies/deal'),'-cp',classpath,'deal.Main','compile',path.join(directory,'src/probe.deal'),'--backend','js','--output',path.join(directory,'js')],{encoding:'utf8',timeout:30000});
+ const compiled=cp.spawnSync('java',['-Ddeal.home='+path.resolve(process.env.DEAL_ROOT||'dependencies/deal'),'-cp',classpath,'deal.Main','compile',path.join(directory,'src/probe.deal'),'--backend','js','--output',path.join(directory,'js')],{encoding:'utf8',timeout:120000});
  if(compiled.error)throw compiled.error;
  assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
  const files={},emitted=path.join(directory,'js');
@@ -124,7 +124,7 @@ async function open(mode,source,capabilities){
   // every other group compiles a smaller screen inside the default one, which the owning lane contains.
   // A timers or issued-bodies pair carries the private clock machinery for each clock instance, so
   // its production compile keeps the same wider bound the bigger fixtures use.
-  const compileBound=(group==='day'||group==='calendar'||group==='all'||group==='local'||group==='timers'||group==='issued-bodies')?120000:30000;
+  const compileBound=(group==='day'||group==='calendar'||group==='all'||group==='local'||group==='timers'||group==='issued-bodies')?240000:120000;
   const compiled=cp.spawnSync('python3',['tests/tools/compile-pair.py',directory,classpath,'screen','false','--seconds',String(compileBound/1000)],{encoding:'utf8',timeout:compileBound+10000,env:await compilerEnv()});
   if(compiled.error)throw Error('catalogue '+mode+' compile failed or exceeded '+String(compileBound/1000)+'s: '+compiled.error.message);
   assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);

@@ -113,7 +113,7 @@ else:
         if _worker is not None and _worker.stdin:
             try: _worker.stdin.close()
             except OSError: pass
-            try: _worker.wait(timeout=5)
+            try: _worker.wait(timeout=lane_bounds.COMPOSER_REAP)
             except Exception: _worker.kill()
     _atexit.register(_reap_worker)
     if args.prepare_only:

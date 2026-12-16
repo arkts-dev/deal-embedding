@@ -30,17 +30,20 @@ export async function resolve(requestId: string, questions: plans.HumanQuestion[
     if (response.cancelled) { throw {name:"CANCELLED",message:"Question cancelled"}; }
     if (response.optionId !== null && response.text !== null) { s.reject("Option and text are mutually exclusive"); }
     let optionId: string | null = response.optionId; let text: string | null = response.text;
+    // An explicit selection is an answer even when it selects the issued default; only a null host reply
+    // defaults because the question went unanswered. The retained record marks the difference so no later
+    // stage mistakes an unanswered default for an explicit instruction.
+    let explicit: boolean = text !== null || optionId !== null;
     if (text !== null) {
       if (text.trim() === "" || text.length > 4096) { s.reject("Question text length"); }
-      result.changed = true;
     } else {
       if (optionId === null) { optionId = question.default; }
       let present: boolean = false;
       for (let option of question.options) { if ((option.id as string) === optionId) { present = true; } }
       if (!present) { s.reject("Unissued question option"); }
-      if (optionId !== question.default) { result.changed = true; }
     }
-    result.answers[result.answers.length] = {id:question.id,optionId:optionId,text:text};
+    if (explicit) { result.changed = true; }
+    result.answers[result.answers.length] = {id:question.id,optionId:optionId,text:text,defaulted:!explicit};
   }
   return result;
 }

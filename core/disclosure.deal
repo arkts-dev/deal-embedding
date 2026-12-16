@@ -193,14 +193,18 @@ function factSupport(facts: string, quote: string): boolean {
   }
   return false;
 }
-// One retained answer supports a quote when the quote is an exact span of the instruction that answer made:
-// the text the host recorded, the declared label of the option a manual choice selected, or that option's own
-// identity. A manual choice records no text, so its label is the wording its instruction carries, and the
-// authoritative requirement record judges exactly this domain (`requirements.answerEvidence`): an answer that
-// supplies a requirement's fact is also the evidence a need's quote may cite, never only one of the two.
+// One retained answer supports a quote when the quote is an exact span of the explicit instruction that
+// answer made: the text the host recorded or the declared label of the option a manual choice selected. An
+// option's registry identity names a row, not the value the choice states, and a defaulted answer is not an
+// instruction, so neither is value evidence. A manual choice records no text, so its label is the wording its
+// instruction carries, and the authoritative requirement record judges exactly this domain
+// (`requirements.answerEvidence`): an answer that supplies a requirement's fact is also the evidence a need's
+// quote may cite, never only one of the two.
 function answerSupport(answers: readonly Record<string, unknown>[], quote: string): boolean {
   for (let answer of answers) {
-    for (let field of ["text","optionLabel","optionId"]) {
+    let marker: unknown = answer.defaulted;
+    if (typeof marker === "boolean") { if (marker as boolean) { continue; } }
+    for (let field of ["text","optionLabel"]) {
       let value: unknown = answer[field];
       if (typeof value === "string" && (value as string).includes(quote)) { return true; }
     }

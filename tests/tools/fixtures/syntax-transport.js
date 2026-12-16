@@ -5,7 +5,9 @@
 // releases it. No admission/assertion verdict is cached. Ordering and failures remain mechanism-owned.
 const cp=require('child_process');
 module.exports=function openTransport(classpath,className){
- const callTimeout=process.env.DEAL_SYNTAX_TIMEOUT_MS===undefined?15000:Number(process.env.DEAL_SYNTAX_TIMEOUT_MS);
+ // A loaded gate host can stall a single mechanism call for tens of seconds; retain a finite per-call
+ // bound that still catches a hung process without turning host contention into a transport failure.
+ const callTimeout=process.env.DEAL_SYNTAX_TIMEOUT_MS===undefined?120000:Number(process.env.DEAL_SYNTAX_TIMEOUT_MS);
  if(!Number.isSafeInteger(callTimeout)||callTimeout<=0)throw Error('Invalid diagnostic syntax timeout');
  const child=cp.spawn('java',['-cp',classpath,className||'FragmentMechanisms','serve'],{stdio:['pipe','pipe','inherit']});
  let text='',waiter=null,closed=false,exitCode=null,reset=true;

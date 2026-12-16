@@ -8,7 +8,7 @@
 // never read as an admission.
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert'),cp=require('child_process');
 const stage=path.resolve(process.argv[2]),base=path.join(stage,'js'),classpath=process.argv[3],root=process.cwd(),sources={};
-// Retain the shared 15s syntax-call bound and the lane's 480s bound during integration.
+// Retain the shared syntax-call bound and the lane's bound during integration.
 // A slow or broken mechanism must still fail; unresolved controls never establish safety.
 const transport=require('./fixtures/syntax-transport.js')(classpath);
 function walk(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())walk(file);else if(name.endsWith('.js'))sources[path.relative(base,file)]=fs.readFileSync(file,'utf8');}}
@@ -60,8 +60,8 @@ function open(mode,source){
   fs.writeFileSync(path.join(directory,'experience.deal'),source.deal);
   fs.writeFileSync(path.join(directory,'experience.dealui'),source.dealui);
   fs.writeFileSync(path.join(directory,'metadata.json'),JSON.stringify(source.metadata));
-  const compiled=cp.spawnSync('java',['-Ddeal.home=dependencies/deal','-cp',classpath,'CompileComposer',root,directory,'screen',path.join(directory,'metadata.json'),'false'],{encoding:'utf8',timeout:60000});
-  if(compiled.error)throw Error('constructive '+mode+' compile failed or exceeded 60s: '+compiled.error.message);
+  const compiled=cp.spawnSync('java',['-Ddeal.home=dependencies/deal','-cp',classpath,'CompileComposer',root,directory,'screen',path.join(directory,'metadata.json'),'false'],{encoding:'utf8',timeout:240000});
+  if(compiled.error)throw Error('constructive '+mode+' compile failed or exceeded 240s: '+compiled.error.message);
   assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
   const emitted=path.join(root,'build/v08-cutover/constructive-runtime/composed-executable/js'),files={};
   (function visit(dir){for(const name of fs.readdirSync(dir)){const file=path.join(dir,name);if(fs.statSync(file).isDirectory())visit(file);else if(name.endsWith('.js'))files[path.relative(emitted,file)]=fs.readFileSync(file,'utf8');}})(emitted);
