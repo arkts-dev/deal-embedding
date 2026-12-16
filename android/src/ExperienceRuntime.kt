@@ -3,6 +3,7 @@ package dev.deal.embedding
 import android.content.Context
 import androidx.javascriptengine.JavaScriptSandbox
 import org.json.JSONObject
+import org.json.JSONArray
 import dev.deal.embedding.capabilities.*
 import java.io.File
 import java.util.UUID
@@ -13,7 +14,13 @@ internal data class ExperienceSource(val deal: String, val ui: String)
 internal data class SavedWorkspace(val id: String, val title: String, val origin: WorkspaceOrigin, val attempts: Int, val target: String?)
 
 /** A saved pair admitted for restore: the source bytes beside the original request they were consumed for. */
-internal class RestoredSource(val source: ExperienceSource, val request: FrozenRequest?)
+internal class RestoredSource(val source: ExperienceSource, val request: FrozenRequest?) {
+    var provenance: SavedProvenance? = null
+    var composition: String? = null
+    var metadata: String? = null
+    var coverage: String? = null
+    var admission: String? = null
+}
 
 /** Issued metadata only; suppressed preparation isolates are discarded before retention. */
 internal class PreparedWorkspace(val token:String, val id:String, val title:String, val session:String, val candidate:CheckedCandidate, val trace:String, var persisted:Boolean=false)
@@ -22,7 +29,7 @@ internal class LiveWorkspace internal constructor(val id: String, val title: Str
 /** One prepared accepted-source replacement for a live Session: the checked replacement pair, the
  * authoritative record copied from the replaced store, and the artifact the compiled refinement checked.
  * Only a commit mounts it and disposes the replaced store; an abort reclaims its staging only. */
-internal class PreparedRefinement(val token:String, val id:String, val session:String, val source:ExperienceSource, val output:File, val record:String, val metadata:String, val checks:Int, var committed:Boolean=false)
+internal class PreparedRefinement(val token:String, val id:String, val session:String, val source:ExperienceSource, val output:File, val record:String, val metadata:String, val checks:Int, var committed:Boolean=false, val coverage:String?=null, val admission:String?=null)
 
 /** The compiled refinement's own verdict: a prepared replacement to commit, or the refusal's located
  * diagnostics with the candidate checks the route performed, which the caller counts as attempts. */
@@ -50,14 +57,17 @@ internal class ExperienceRuntime(private val context: Context, private val capab
     /** Check saved or host-supplied source without inference; activation remains a separate decision. */
     /** The Experience origin is a Session fact compiled admission reads; it is never inferred from source. */
     private fun originName(origin: WorkspaceOrigin): String = when (origin) { WorkspaceOrigin.AI_SOURCE -> "generated"; WorkspaceOrigin.CATALOGUE -> "catalogue"; WorkspaceOrigin.SAVED_SOURCE -> "supplied" }
+    private var pendingRestore: RestoredSource? = null
     /** Provenance is trusted host metadata, never an assertion from application source. */
     fun check(source: ExperienceSource, origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, attempts: Int = 0, request: FrozenRequest? = null): CheckedCandidate = guarded(live = false) {
         val log = EmbeddingLog(context, config.execution)
         val identity = UUID.randomUUID().toString()
         log.event("route", "saved", candidate = identity)
         val revision = catalogRevision(config)
-        val output = log.operation("check", candidate = identity) { child -> CandidateChecks(context,config,sandbox(),child).use { it.check(source) } }
-        CheckedCandidate(context,source, output, revision, attempts, log, identity, origin, request, savedIdentity(output, contractsIdentity(config.contracts)))
+        val restored = pendingRestore?.takeIf { it.source.deal == source.deal && it.source.ui == source.ui }
+        if (restored != null) pendingRestore = null
+        val output = log.operation("check", candidate = identity) { child -> CandidateChecks(context,config,sandbox(),child).use { it.check(source, restored?.metadata ?: "") } }
+        CheckedCandidate(context,source, output, revision, attempts, log, identity, origin, request, savedIdentity(output, contractsIdentity(config.contracts)), restored?.provenance, restored?.composition, restored?.metadata ?: compositionMetadata(output), restored?.coverage, restored?.admission)
     }
     /**
      * The shipped build's own identity, immutable per build: the compiler imports exactly one pack, so the
@@ -84,7 +94,17 @@ internal class ExperienceRuntime(private val context: Context, private val capab
             throw ProtocolFailure("INCOMPATIBLE_SOURCE", "Saved source is incompatible: $reason")
         }
         val source = storage.source(id) ?: throw ProtocolFailure("INVALID_HANDLE", "Saved source missing")
-        return RestoredSource(source, record.request?.frozen())
+        val restored = RestoredSource(source, record.request?.frozen())
+        // An incompatible text edit invalidates the composition projection, not the original
+        // requirements: stale composition metadata is ignored while provenance remains authoritative.
+        val currentDigest = sourceDigest(source.deal,source.ui)
+        restored.provenance = record.provenance
+        restored.composition = restoredComposition(record,currentDigest)
+        restored.metadata = restoredMetadata(record,currentDigest)
+        restored.coverage = record.coverage
+        restored.admission = record.admission
+        pendingRestore = restored
+        return restored
     }
     fun savedWorkspaces(): List<SavedWorkspace> = storage.savedWorkspaces()
     fun forgetWorkspace(id: String) { closeWorkspace(id); storage.forgetWorkspace(id); ExperienceScopedStorage.forget(context, config.storageName, id); EmbeddingLog(context, config.execution).event("storage", "deleted", workspace = id) }
@@ -99,8 +119,14 @@ internal class ExperienceRuntime(private val context: Context, private val capab
     internal fun persistPrepared(token:String) {
         val store=prepared[token] ?: throw ProtocolFailure("INVALID_HANDLE","Unknown prepared store")
         val candidate=store.candidate
-        storage.saveWorkspace(store.id,store.title,candidate.source,candidate.origin,candidate.attempts,config.target,
-            SavedRecord(candidate.frozen?.let(SavedRequest::of), candidate.compiled))
+        val record = SavedRecord(candidate.frozen?.let(SavedRequest::of), candidate.compiled)
+        record.provenance = candidate.provenance
+        record.composition = candidate.composition
+        record.metadata = candidate.metadata
+        record.coverage = candidate.coverage
+        record.admission = candidate.admission
+        if (record.composition != null || record.metadata != null) record.compositionSource = sourceDigest(candidate.source.deal,candidate.source.ui)
+        storage.saveWorkspace(store.id,store.title,candidate.source,candidate.origin,candidate.attempts,config.target, record)
         store.persisted=true
     }
     internal fun activatePrepared(token:String):Pair<LiveWorkspace,JSONObject> {
@@ -133,6 +159,20 @@ internal class ExperienceRuntime(private val context: Context, private val capab
      * data exactly as they were; nothing is mounted or disposed, and only the refused attempt's count is
      * recorded against the Experience.
      */
+    /** Whether every authoritative field identity and exact type the old pair declared still exists. */
+    private fun schemaCompatible(before:String,after:String):Boolean {
+        val prior=runCatching{JSONArray(before)}.getOrNull() ?: return false
+        val next=runCatching{JSONArray(after)}.getOrNull() ?: return false
+        for(i in 0 until prior.length()) {
+            val field=prior.getJSONObject(i); var found=false
+            for(j in 0 until next.length()) {
+                val candidate=next.getJSONObject(j)
+                if(candidate.optString("owner")==field.optString("owner") && candidate.optString("name")==field.optString("name") && candidate.optString("type")==field.optString("type") && candidate.optString("role")==field.optString("role") && candidate.optString("key")==field.optString("key")) { found=true }
+            }
+            if(!found) return false
+        }
+        return true
+    }
     internal fun refinePrepare(id:String,session:String,source:ExperienceSource):RefinementPreparation = guarded(live = false) {
         val live=workspaces[id] ?: throw ProtocolFailure("INVALID_HANDLE","No live Session to refine")
         // The Session trace is issued once for the Session identity and survives a refinement, so the
@@ -141,6 +181,7 @@ internal class ExperienceRuntime(private val context: Context, private val capab
         // A store that issues no authoritative record has nothing to copy, so the refinement is refused
         // instead of mounting a replacement over invented state.
         val record=live.session.authoritativeRecord() ?: throw ProtocolFailure("PERSISTENCE_ROLES","The live store issues no authoritative state roles")
+        val previous=storage.record(id)
         val before=stateRoles(live)
         // The replacement source is staged once to read the roles the copy compares. A source the
         // compiler refuses is the candidate check the compiled route would have performed first: the
@@ -158,7 +199,11 @@ internal class ExperienceRuntime(private val context: Context, private val capab
             // The replacement's own compiled roles are read from a suppressed staging compile: they are
             // the types the copy compares, never a field table a caller supplies.
             val after=DealSessionBindings.stateRoles(context,config,sandbox(),staging)
-            val outcome=ExperienceGenerator(context,config,sandbox(),capabilities).refine(config.target,live.source,source,"",before,after,record,log)
+            // An incompatible text edit invalidates the composition projection, never the persisted
+            // requirements: the old composition metadata is offered only while every retained field
+            // identity and exact type still agrees with the replacement.
+            val metadataForCheck=if(previous?.metadata!=null && schemaCompatible(before,after)) previous?.metadata!! else ""
+            val outcome=ExperienceGenerator(context,config,sandbox(),capabilities).refine(config.target,live.source,source,metadataForCheck,before,after,record,log,previous?.provenance?.provenance ?: "",previous?.coverage ?: "")
             // A refused check is still a check, and the mechanism's reply is the declared Refinement in
             // full: a refusal names the pair the Experience still runs, never the replacement it refused,
             // so the compiled controller counts the check and raises the located reason without a
@@ -167,7 +212,7 @@ internal class ExperienceRuntime(private val context: Context, private val capab
             val checkedSource=outcome.source ?: throw ProtocolFailure("REFINEMENT_REFUSED","The compiled refinement issued no replacement source")
             val checkedOutput=outcome.output ?: throw ProtocolFailure("REFINEMENT_REFUSED","The compiled refinement issued no checked artifact")
             // The compiled copy is what mounts: the replaced store's record is only the policy's input.
-            val prepared=PreparedRefinement(UUID.randomUUID().toString(),id,session,checkedSource,checkedOutput,outcome.record,"",outcome.checks)
+            val prepared=PreparedRefinement(UUID.randomUUID().toString(),id,session,checkedSource,checkedOutput,outcome.record,outcome.metadata ?: metadataForCheck,outcome.checks,false,outcome.coverage,outcome.admission)
             refinements[prepared.token]=prepared
             return@guarded RefinementPreparation(prepared,JSONObject().put("accepted",true).put("diagnostics","").put("checks",outcome.checks).put("deal",checkedSource.deal).put("dealui",checkedSource.ui))
         } finally {
@@ -228,11 +273,20 @@ internal class ExperienceRuntime(private val context: Context, private val capab
         // Session, its source and its saved data exactly as they were.
         val attempts=live.attempts+prepared.checks
         try {
-            // The saved record keeps the request the Experience consumed and the identity of the pair this
-            // build just compiled: a refinement replaces the source, never the original request bytes.
+            // The saved record keeps the original request, requirements, evidence, answers and provenance
+            // independently of the composition projection, and commits the replacement source, coverage
+            // and state together. Only an unchanged source preserves the old composition record.
             val previous=storage.record(prepared.id)
+            val unchanged=prepared.source.deal==live.source.deal && prepared.source.ui==live.source.ui
+            val nextRecord=SavedRecord(previous?.request,shippedIdentity())
+            nextRecord.provenance=previous?.provenance
+            nextRecord.composition=if(unchanged)previous?.composition else null
+            nextRecord.metadata=prepared.metadata.takeIf{it.isNotBlank()} ?: if(unchanged)previous?.metadata else null
+            nextRecord.coverage=prepared.coverage ?: if(unchanged)previous?.coverage else null
+            nextRecord.admission=prepared.admission ?: if(unchanged)previous?.admission else null
+            if (nextRecord.composition != null || nextRecord.metadata != null) nextRecord.compositionSource = sourceDigest(prepared.source.deal,prepared.source.ui)
             val state=if(config.retainState) replacement.persistedState() else null
-            storage.saveWorkspace(prepared.id,live.title,prepared.source,live.origin,attempts,config.target,SavedRecord(previous?.request,shippedIdentity()),state)
+            storage.saveWorkspace(prepared.id,live.title,prepared.source,live.origin,attempts,config.target,nextRecord,state)
             if(state===null)retainedStates.remove(prepared.id) else retainedStates[prepared.id]=state
         }catch(error:Throwable){
             // The replacement never became this Session: the live Session, its source and its data stay

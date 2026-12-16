@@ -534,8 +534,12 @@ class LiveRefinementTest(unittest.TestCase):
                          'the accepted replacement is persisted for every host, not only a retaining one')
         self.assertIn('if(config.retainState)replacement.persistedState()elsenull', commit,
                       'only the state blob depends on saved-state retention')
+        self.assertIn('valnextRecord=SavedRecord(previous?.request,shippedIdentity())', commit,
+                      'the accepted pair keeps the original request and the shipped identity')
+        self.assertIn('nextRecord.provenance=previous?.provenance', commit,
+                      'the refinement preserves the persisted requirement provenance')
         self.assertIn('storage.saveWorkspace(prepared.id,live.title,prepared.source,live.origin,attempts,'
-                      'config.target,SavedRecord(previous?.request,shippedIdentity()),state)', commit,
+                      'config.target,nextRecord,state)', commit,
                       'the accepted pair, its origin, its counted attempts and the record are committed unconditionally')
         refusal = runtime[runtime.index('privatefunrefusedRefinement'):]
         refusal = refusal[:refusal.index('internalfunrefineCommit')]

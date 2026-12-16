@@ -19,7 +19,7 @@ async function refine(input,answers={}){
  for(const name of ['sandbox.js','generation-contracts.js','protocol-contracts.js','protocol-host.js','generation-session.js'])vm.runInContext(fs.readFileSync(path.join(assets,'embedding/bindings',name),'utf8'),context);
  context.input=input;
  vm.runInContext(`const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));
-  runRefinement(factories,{target:'screen',accepted:input.accepted,acceptedUi:input.acceptedUi,deal:input.deal,dealui:input.dealui,metadata:input.metadata,before:input.before,after:input.after,record:input.record});`,context);
+  runRefinement(factories,{target:'screen',accepted:input.accepted,acceptedUi:input.acceptedUi,deal:input.deal,dealui:input.dealui,metadata:input.metadata,before:input.before,after:input.after,record:input.record,requirements:input.requirements,coverage:input.coverage});`,context);
  const calls=[];
  for(let turn=0;turn<200;turn++){
   await new Promise(resolve=>setImmediate(resolve));
@@ -37,6 +37,9 @@ async function refine(input,answers={}){
     if(request.module==='embedding/construction-identity'&&request.function==='issue')value=crypto.randomUUID();
     else if(request.module==='embedding/policy-data'&&request.function==='sha256')value=crypto.createHash('sha256').update(args[0],'utf8').digest('hex');
     else if(request.module==='embedding/checker'&&request.function==='compile'&&answers.compile)value=answers.compile;
+    else if(request.module==='embedding/checker'&&request.function==='step'&&answers.accepted)value={ok:true,diagnostics:'',tree:JSON.stringify({component:'Text',structural:'root',keyKind:'none',keyString:'',keyNumber:0,props:[],children:[]}),handlers:0,providerCalls:0};
+    else if(request.module==='embedding/checker'&&request.function==='finish'&&answers.accepted)value=null;
+    else if(request.module==='embedding/checker'&&request.function==='discard'&&answers.accepted)value=null;
     else throw Error('a refused copy reached a mechanism no copy needs: '+request.module+'/'+request.function);
    }catch(failure){error={code:'UNISSUED',message:failure.message};}
    replies.push(error?{id:request.id,ok:false,error}:{id:request.id,ok:true,value});
@@ -92,5 +95,34 @@ const roles=entries=>({owner:'ledger',name:'total',type:entries.type,role:'autho
  assert.equal(Object.hasOwn(checked.verdict,'diagnostics'),false,'a checked refusal carried a diagnostics field the mechanism reads instead of its reason');
  assert(checked.calls.includes('embedding/checker/compile'),'the compiled refinement never compiled its replacement candidate: '+checked.calls);
  assert(!checked.calls.includes('embedding/checker/step'),'a refused compilation still executed its candidate view: '+checked.calls);
+ // A persisted requirement record and bound coverage ledger reach the compiled refinement through the
+ // transport: the authority is preserved, the ledger is rebound to the accepted revision/digest and the
+ // shared admission result is returned for the host to store.
+ const requirements=JSON.stringify({requestId:'request-1',intent:'Keep the value',factIds:[],answers:[],entries:[{id:'keep',text:'Keep the value',sources:['request'],needs:['total'],constraints:[]}]});
+ const coverage=JSON.stringify({needs:[{id:'total',status:'covered',reason:'',instances:['ledger'],evidence:'ledger',runtime:'available',runtimeAvailable:true,runtimeReason:''}],requirements:[{id:'keep',status:'covered',reason:'',needs:['total'],evidence:'total=ledger',runtime:'available',runtimeAvailable:true,runtimeReason:''}],revision:'rev-1',digest:'digest-1',bound:true,runtime:'available',runtimeAvailable:true,runtimeReason:''});
+ const manifest={imports:[],providers:[],packDigests:[],issuedPackDigest:'',packVersions:[],issuedPackVersion:'',declarations:[],fresh:false};
+ const persisted=await refine({
+  accepted:accepted.deal,acceptedUi:accepted.dealui,deal:accepted.deal+'// refined\n',dealui:accepted.dealui,
+  metadata:'{}',before:JSON.stringify([roles({type:'number'})]),after:JSON.stringify([roles({type:'number'})]),record:JSON.stringify({f_ledger_total:3}),requirements,coverage},
+  {compile:{accepted:true,candidateId:'candidate-persisted',diagnostics:'',manifest},accepted:true});
+ assert.equal(persisted.verdict.accepted,true,'a refinement with persisted requirement provenance was refused: '+persisted.verdict.reason);
+ assert.equal(persisted.verdict.authority.requestId,'request-1','the refinement lost the persisted requirement record');
+ assert.equal(persisted.verdict.authority.entries[0].id,'keep','the refinement lost the requirement evidence');
+ assert.equal(persisted.verdict.coverage.revision,persisted.verdict.revision,'the rebounded coverage ledger did not name the accepted revision');
+ assert.equal(persisted.verdict.coverage.digest,persisted.verdict.digest,'the rebounded coverage ledger did not name the accepted digest');
+ assert.equal(persisted.verdict.coverage.bound,true,'the rebounded coverage ledger was not bound');
+ assert.equal(persisted.verdict.admission.exact,true,'the admission result was not bound to the accepted revision');
+ assert.equal(persisted.verdict.admission.revision,persisted.verdict.revision,'the admission result named another revision');
+ assert.equal(persisted.verdict.admission.digest,persisted.verdict.digest,'the admission result named another digest');
+ assert(persisted.calls.includes('embedding/checker/compile'),'the persisted refinement never checked its candidate: '+persisted.calls);
+ // The transport sentinel for an unset optional DEAL field is not a coverage ledger: it is a located
+ // refusal of the persisted state, never an aborting mechanism error.
+ const sentinel=await refine({
+  accepted:accepted.deal,acceptedUi:accepted.dealui,deal:accepted.deal+'// refined\n',dealui:accepted.dealui,
+  metadata:'{}',before:JSON.stringify([roles({type:'number'})]),after:JSON.stringify([roles({type:'number'})]),record:JSON.stringify({f_ledger_total:3}),requirements,coverage:'{}'});
+ assert.equal(sentinel.verdict.accepted,false,'an empty-object coverage sentinel was accepted');
+ assert.match(sentinel.verdict.reason,/^Persisted refinement state rejected: .*Missing field: needs/,sentinel.verdict.reason);
+ assert.equal(sentinel.verdict.checks,0,'a rejected persisted record counted a candidate check');
+ assert(!sentinel.calls.includes('embedding/checker/compile'),'a rejected persisted record compiled a candidate: '+sentinel.calls);
  console.log('test-refinement-entry: the packaged refinement entry refuses with its located reason and check count');
 })().catch(error=>{console.error(error&&error.stack||error);process.exit(1);});

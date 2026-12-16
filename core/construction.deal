@@ -27,7 +27,7 @@ import * as editing from "./editing";
 import * as inference from "./inference";
 import * as identity from "embedding/construction-identity";
 
-export class Result { candidateId: string; attempts: number; diagnostics: string; runnable: boolean; outcome: string; coverage?: coverage.Ledger; fallback?: writing.Fallback; }
+export class Result { candidateId: string; attempts: number; diagnostics: string; runnable: boolean; outcome: string; coverage?: coverage.Ledger; fallback?: writing.Fallback; composition?: string; }
 // Explicit outcomes for the one ordinary construction route: built is a checked runnable candidate
 // (complete or admissible partial); no candidate with repairable evidence is recoverable-not-built;
 // an authority, admission or operational verdict is terminal-failure and permits no fallback partial.
@@ -36,10 +36,11 @@ export function outcomeOf(candidateId: string, diagnostics: string): string {
   if (!checker.repairable(diagnostics)) { return "terminal-failure"; }
   return "recoverable-not-built";
 }
-function outcomeResult(candidateId: string, attempts: number, diagnostics: string, ledger: coverage.Ledger | null, fallback: writing.Fallback | null): Result {
+function outcomeResult(candidateId: string, attempts: number, diagnostics: string, ledger: coverage.Ledger | null, fallback: writing.Fallback | null, composition: string | null): Result {
   let result: Result = {candidateId:candidateId,attempts:attempts,diagnostics:diagnostics,runnable:candidateId !== "",outcome:outcomeOf(candidateId,diagnostics)};
   if (ledger !== null) { result.coverage = ledger as coverage.Ledger; }
   if (fallback !== null) { result.fallback = fallback as writing.Fallback; }
+  if (composition !== null && composition !== "") { result.composition = composition; }
   return result;
 }
 // A catalogue body that reverted to its default or was abandoned is disclosed on its need.
@@ -168,12 +169,12 @@ async function revertBodies(composition: screens.Composition, computations: comp
     }
     coverage.refresh(fresh,plan);
     let bound: coverage.Ledger = await coverage.bind(fresh,rechecked.candidateId as string,replacement.source.deal,replacement.source.dealui);
-    return outcomeResult(rechecked.candidateId as string,total,kept,bound,null);
+    return outcomeResult(rechecked.candidateId as string,total,kept,bound,null,screens.encode(composition));
   }
   let explanation: string = kept;
   let reverted: string = rechecked.diagnostics as string;
   if (reverted !== "") { explanation = explanation+"reverted pair: "+reverted; }
-  let failed: Result = outcomeResult("",total,explanation,null,null);
+  let failed: Result = outcomeResult("",total,explanation,null,null,null);
   failed.outcome = outcomeOf("",reverted);
   return failed;
 }
@@ -611,7 +612,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     // No answer from the invalid batch is recovered. Previously settled choices and read authority
     // remain evidence; a read requiring an unanswered argument still cannot be bound.
     let diagnostic: string = "Unusable second selection batch";
-    return outcomeResult("",0,diagnostic,null,{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates});
+    return outcomeResult("",0,diagnostic,null,{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates},null);
   }
   // Every decision this request settled, from the batch that settled it: an unusable first batch moves
   // its unanswered questions into the second, so the ownership, real-data and live answers are read here
@@ -847,7 +848,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   }
   if (composition.screen.instances.length === 0) {
     let diagnostic: string = "No runnable ordinary implementation; "+reasons;
-    return outcomeResult("",0,diagnostic,null,{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates});
+    return outcomeResult("",0,diagnostic,null,{diagnostics:diagnostic,first:first,second:second,scalarCandidates:scalarCandidates},null);
   }
   // A chat projection discloses every need it omitted as missing, and a catalogue body that reverted to
   // its default or was abandoned is disclosed on its need. Both notices join the composition before
@@ -861,7 +862,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // admission").
   let providers: string[] = []; for (let contract of registry.contracts) { providers[providers.length] = contract.module; }
   let notAdmitted: admission.Verdict = await admission.composition(composition.screen.instances,providers);
-  if (notAdmitted.code !== "") { return outcomeResult("",0,notAdmitted.message,null,null); }
+  if (notAdmitted.code !== "") { return outcomeResult("",0,notAdmitted.message,null,null,null); }
   let assembled: composer.Result = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan));
   let questions: selections.Question[] = coverage.questions(plan,composition.screen);
   let judged: selections.Answer[] = await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+coverage.evidence(composition)+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(assembled.source)},plan,questions,false);
@@ -955,7 +956,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   for (let requirement of ledger.requirements) { if (requirement.status === "misleading") { misleading[misleading.length] = "requirement_"+requirement.id; } }
   if (misleading.length > 0) {
     diagnostics = diagnostics+"Misleading behavior: "+s.encode(misleading)+"; ";
-    return outcomeResult("",attempts,diagnostics,null,null);
+    return outcomeResult("",attempts,diagnostics,null,null,null);
   }
   // A validated coverage gap on behavior a catalogue section implements authorizes one structural
   // repair: the selector chooses another issued kind at the structural-edit threshold and the edit route
@@ -972,17 +973,19 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     if (committed.accepted) {
       let boundLedger: coverage.Ledger | null = null;
       if (Object.hasOwn(committed,"coverage")) { boundLedger = committed.coverage as coverage.Ledger; }
-      return outcomeResult(committed.candidateId,attempts,diagnostics+"structural edit committed: "+committed.candidateId+"; ",boundLedger,null);
+      let editComposition: string | null = null;
+      if (Object.hasOwn(committed,"composition")) { editComposition = screens.encode(committed.composition as screens.Composition); }
+      return outcomeResult(committed.candidateId,attempts,diagnostics+"structural edit committed: "+committed.candidateId+"; ",boundLedger,null,editComposition);
     }
     diagnostics = diagnostics+"structural edit refused: "+committed.reason+"; ";
   }
-  let wrote: boolean = false;
+  let wrote: boolean = false; let noticed: boolean = false;
   // A checked gap candidate may ship directly. Carry final evidence and notices for all behavior
   // withheld from that writer, not only quote refusals. Do not mark repairable work missing in advance.
   // Missing requirements are disclosed before any section writer runs, so a written candidate that
   // extends this composition retains the visible reason for every gap it did not close.
   for (let id of missingRequirements) {
-    if (!carriesNotice(composition,"requirement_"+id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("requirement_"+id,"Requirement "+id+": missing or unchecked original behavior"); }
+    if (!carriesNotice(composition,"requirement_"+id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("requirement_"+id,"Requirement "+id+": missing or unchecked original behavior"); noticed = true; }
   }
   let evidence: writing.Evidence[] = [];
   for (let need of ledger.needs) {
@@ -990,7 +993,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     let quoteUnchecked: boolean = need.status === "unchecked" && needReason(uncheckedEvidence,need.id) !== "";
     if (!s.contains(writeable,need.id) || quoteUnchecked) {
       evidence[evidence.length] = {need:need.id,status:need.status,reason:need.reason};
-      if (!s.contains(omittedIds,need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); }
+      if (!s.contains(omittedIds,need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); noticed = true; }
     }
   }
   if (writeable.length > 0) {
@@ -999,12 +1002,14 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     // The writer's own draft is admitted before emission too; its verdict is an authority decision
     // that ends the request instead of falling back to a partial composition. One predicate decides
     // both classifications: a non-repairable diagnostic is never source feedback.
-    if (written.candidateId === "" && !checker.repairable(written.diagnostics)) { return outcomeResult("",attempts,written.diagnostics,null,null); }
+    if (written.candidateId === "" && !checker.repairable(written.diagnostics)) { return outcomeResult("",attempts,written.diagnostics,null,null,null); }
     // A non-verdict failure falls through to the original composition and discloses its remaining work.
     if (written.candidateId !== "") {
       let writtenLedger: coverage.Ledger | null = null;
       if (Object.hasOwn(written,"ledger")) { writtenLedger = written.ledger as coverage.Ledger; }
-      return outcomeResult(written.candidateId,attempts,diagnostics+written.diagnostics,writtenLedger,null);
+      let writtenComposition: string | null = null;
+      if (Object.hasOwn(written,"composition")) { writtenComposition = written.composition as string; }
+      return outcomeResult(written.candidateId,attempts,diagnostics+written.diagnostics,writtenLedger,null,writtenComposition);
     }
     wrote = true;
   }
@@ -1012,8 +1017,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // ran for it, so an unhandled need is never silently dropped. A need whose notice the composition
   // already carries is not disclosed twice, and an omitted need already carries the projection's own
   // notice: its ledger row is a disclosure, not new missing behavior to announce here.
-  let noticed: boolean = false;
-  for (let need of ledger.needs) { if (need.status !== "covered") { if (s.contains(omittedIds,need.id)) { continue; } if (!carriesNotice(composition,"notice_"+need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); } noticed = true; } }
+  for (let need of ledger.needs) { if (need.status !== "covered") { if (s.contains(omittedIds,need.id)) { continue; } if (!carriesNotice(composition,"notice_"+need.id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_"+need.id,need.id+": "+need.status+" — "+need.reason); noticed = true; } } }
   if (noticed || wrote) { assembled = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan)); }
   if (missingRequirements.length > 0) {
     for (let id of missingRequirements) { if (!carriesNotice(composition,"requirement_"+id)) { composition.screen.instances[composition.screen.instances.length] = screens.notice("requirement_"+id,"Requirement "+id+": missing or unchecked original behavior"); } }
@@ -1033,13 +1037,13 @@ export async function run(input: writing.Input, context: selecting.Context, plan
     let admitted: coverage.Admission = admittedStatus(bound,plan,checked.candidateId as string);
     if (plan.requirements.length > 0 && admitted.status === "misleading") {
       await checker.discard(checked.candidateId as string);
-      return outcomeResult("",attempts,diagnostics+"Misleading behavior: "+admitted.status+"; ",null,null);
+      return outcomeResult("",attempts,diagnostics+"Misleading behavior: "+admitted.status+"; ",null,null,null);
     }
     if (!meaningfulCoverage(bound)) {
       await checker.discard(checked.candidateId as string);
-      return outcomeResult("",attempts,diagnostics+"No meaningful behavioral coverage; ",null,null);
+      return outcomeResult("",attempts,diagnostics+"No meaningful behavioral coverage; ",null,null,null);
     }
-    return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null);
+    return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null,screens.encode(composition));
   }
   // An admission or authority verdict is not source feedback: it authorizes no repair and leaves the
   // accepted source and saved data untouched (generation-recovery-and-source-editing "Checking and
@@ -1073,7 +1077,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
             let bound: coverage.Ledger = await coverage.bind(fresh,checked.candidateId as string,repairedSource.deal,repairedSource.dealui);
             let admitted: coverage.Admission = admittedStatus(bound,plan,checked.candidateId as string);
             if (plan.requirements.length > 0 && admitted.status === "misleading") { regression = "misleading behavior"; }
-            else { return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null); }
+            else { return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null,null); }
           }
           await checker.discard(checked.candidateId as string);
           diagnostic = "Coverage regression in repaired candidate: "+regression;
@@ -1093,7 +1097,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // the checked pair failed a repairable diagnostic, exhausted its repair asks or carried an authority
   // verdict a body can have caused.
   if (reverting(composition,authoredBodies)) { return await revertBodies(composition,computations,registry,plan,authoredBodies,diagnostics,diagnostic,attempts,ledger); }
-  return outcomeResult("",attempts,diagnostic,null,null);
+  return outcomeResult("",attempts,diagnostic,null,null,null);
 }
 export function main(): void { return; }
 

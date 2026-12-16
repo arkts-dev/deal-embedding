@@ -13,7 +13,19 @@ enum class WorkspaceOrigin { AI_SOURCE, CATALOGUE, SAVED_SOURCE }
 class GenerationRejected(val attempts: Int, val reason: Reason, val diagnostics: String) : IllegalStateException("Generation rejected ($reason, attempts=$attempts): ${diagnostics.take(4000)}") {
     enum class Reason { NOT_BUILT }
 }
-internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, internal val frozen: FrozenRequest? = null, internal val compiled: SavedIdentity) : AutoCloseable {
+/** The compiler's issued composition metadata from an admitted pair's manifest, when it carries one. */
+internal fun compositionMetadata(output: File): String? {
+    val manifest = runCatching { JSONObject(File(output, "admission.json").readText()) }.getOrNull() ?: return null
+    if (!manifest.has("composition") || manifest.isNull("composition")) return null
+    val value = manifest.opt("composition")
+    return when (value) {
+        is JSONObject -> value.takeIf { it.length() > 0 }?.toString()
+        is String -> value.takeIf { it.isNotBlank() && it.trim() != "{}" }
+        else -> null
+    }
+}
+
+internal class CheckedCandidate internal constructor(private val context:Context, internal val source: ExperienceSource, internal val output: File, internal val revision: String, val attempts: Int, internal val log: EmbeddingLog, internal val identity: String = UUID.randomUUID().toString(), val origin: WorkspaceOrigin = WorkspaceOrigin.SAVED_SOURCE, internal val frozen: FrozenRequest? = null, internal val compiled: SavedIdentity, internal var provenance: SavedProvenance? = null, internal var composition: String? = null, internal var metadata: String? = null, internal var coverage: String? = null, internal var admission: String? = null) : AutoCloseable {
     internal var consumed = false
     override fun close() { if (!consumed) StagingReclamation.remove(context,output.parentFile) }
 }
@@ -53,7 +65,14 @@ internal class ExperienceGenerator(private val context: Context, private val con
                     if(id.isEmpty())throw GenerationRejected(result.getInt("attempts"),GenerationRejected.Reason.NOT_BUILT,result.getString("diagnostics"))
                     val candidate=checked.take(id)
                     log.event("request","completed",candidate=id)
-                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request,savedIdentity(candidate.second, contractsIdentity(config.contracts))).also{accepted=it}
+                    val requirements = optionalArrayText(result,"requirements")
+                    val evidence = optionalObjectText(result,"evidence")
+                    val answers = optionalArrayText(result,"answers")
+                    val provenance = optionalObjectText(result,"provenance")
+                    val stored = SavedProvenance(requirements,evidence,answers,provenance)
+                    val composed = optionalStringText(result,"composition")
+                    val coverage = optionalObjectText(result,"coverage")
+                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request,savedIdentity(candidate.second, contractsIdentity(config.contracts)),stored.takeUnless{stored.isEmpty()},composed,compositionMetadata(candidate.second),coverage,null).also{accepted=it}
                 }
                 val requests=JSONArray(program.evaluateString("dealCapabilities.take()"))
                 for(i in 0 until requests.length()){
@@ -152,7 +171,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
      * for; every refusal returns no artifact and the live store stays untouched. Inference, questions,
      * lookup and fragment syntax are absent: a refinement replays no external work.
      */
-    fun refine(target:String,accepted:ExperienceSource,replacement:ExperienceSource,metadata:String,before:String,after:String,record:String,log:EmbeddingLog):RefinementOutcome {
+    fun refine(target:String,accepted:ExperienceSource,replacement:ExperienceSource,metadata:String,before:String,after:String,record:String,log:EmbeddingLog,requirements:String="",coverage:String=""):RefinementOutcome {
         val checked=CandidateChecks(context,config,engine,log)
         val program=SandboxProgram(engine,512*1024,config.execution)
         var failure:Throwable?=null;var acceptedOutcome:RefinementOutcome?=null
@@ -161,6 +180,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
         val input=JSONObject().put("target",target).put("accepted",accepted.deal).put("acceptedUi",accepted.ui)
             .put("deal",replacement.deal).put("dealui",replacement.ui).put("metadata",metadata)
             .put("before",before).put("after",after).put("record",record)
+            .put("requirements",requirements).put("coverage",coverage)
         try {
             val bundle=log.stage("refinement-bundle"){SandboxBundle.build(context,listOf("generation-contracts.js","protocol-contracts.js","protocol-host.js","generation-session.js"),"","runRefinement(factories, $input)",assetRoot=config.generationAssets)}
             log.stage("refinement-initialize"){program.evaluate(bundle)}
@@ -178,7 +198,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
                     // The compiled copy, not the replaced store's raw record: a removed field is gone and an
                     // introduced one keeps its initializer, so the mounted replacement holds exactly the
                     // state the compiled refinement decided and the checked candidate was validated with.
-                    return RefinementOutcome(true,"",checks,result.getString("record"),taken.first,taken.second).also{acceptedOutcome=it}
+                    return RefinementOutcome(true,"",checks,result.getString("record"),taken.first,taken.second,optionalObjectText(result,"coverage"),optionalObjectText(result,"admission"),compositionMetadata(taken.second)).also{acceptedOutcome=it}
                 }
                 val requests=JSONArray(program.evaluateString("dealCapabilities.take()"))
                 for(i in 0 until requests.length()) {
@@ -215,4 +235,4 @@ internal class ExperienceGenerator(private val context: Context, private val con
 
 /** One accepted-source-replacement verdict: the checked replacement's staged pair and artifact when the
  * compiled refinement accepted, and its diagnostics with the candidate checks it performed otherwise. */
-internal class RefinementOutcome(val accepted:Boolean,val diagnostics:String,val checks:Int,val record:String,val source:ExperienceSource?,val output:File?)
+internal class RefinementOutcome(val accepted:Boolean,val diagnostics:String,val checks:Int,val record:String,val source:ExperienceSource?,val output:File?,val coverage:String?=null,val admission:String?=null,val metadata:String?=null)

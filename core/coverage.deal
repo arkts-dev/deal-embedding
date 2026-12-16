@@ -2,6 +2,7 @@ import * as plans from "./plan";
 import * as screens from "./screen";
 import * as selection from "./selection";
 import * as authority from "./requirements";
+import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as data from "embedding/policy-data";
 
@@ -561,4 +562,31 @@ export function evidence(composition: screens.Composition): string {
   }
   return s.encode({needs:result,owners:owners});
 }
+// The persistent coverage result (docs/spec-v0.9.md#execution-and-provider-workflows): one assessed
+// ledger bound to an exact candidate revision and digest. Restoring its closed shape never decides
+// coverage or treats a malformed record as an admissible assessment.
+export function persisted(ledger: Ledger): string { return s.encode(ledger); }
+function status(value: unknown): string { return s.oneOf(value,["covered","missing","unchecked","misleading"]); }
+function availability(value: unknown): string { return s.oneOf(value,["available","unavailable"]); }
+function restoreNeed(value: Record<string, unknown>): NeedCoverage {
+  s.closed(value,["id","status","reason","instances","evidence","runtime","runtimeAvailable","runtimeReason"],[]);
+  return {id:s.nonblank(value.id),status:status(value.status),reason:s.text(value.reason),instances:decoded.strings(value.instances),evidence:s.text(value.evidence),runtime:availability(value.runtime),runtimeAvailable:s.truth(value.runtimeAvailable),runtimeReason:s.text(value.runtimeReason)};
+}
+function restoreRequirement(value: Record<string, unknown>): RequirementCoverage {
+  s.closed(value,["id","status","reason","needs","evidence","runtime","runtimeAvailable","runtimeReason"],[]);
+  return {id:s.nonblank(value.id),status:status(value.status),reason:s.text(value.reason),needs:decoded.strings(value.needs),evidence:s.text(value.evidence),runtime:availability(value.runtime),runtimeAvailable:s.truth(value.runtimeAvailable),runtimeReason:s.text(value.runtimeReason)};
+}
+export function restore(raw: string): Ledger {
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(raw); }
+  catch (unknownError) { let error: Error = unknownError as Error; s.reject("Malformed coverage ledger: "+error.message); }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) { s.reject("Malformed coverage ledger"); }
+  let value: Record<string, unknown> = parsed as Record<string, unknown>;
+  s.closed(value,["needs","requirements","revision","digest","bound","runtime","runtimeAvailable","runtimeReason"],[]);
+  let needs: NeedCoverage[] = []; for (let item of decoded.records(value.needs)) { needs[needs.length] = restoreNeed(item); }
+  let requirements: RequirementCoverage[] = []; for (let item of decoded.records(value.requirements)) { requirements[requirements.length] = restoreRequirement(item); }
+  return {needs:needs,requirements:requirements,revision:s.text(value.revision),digest:s.text(value.digest),bound:s.truth(value.bound),runtime:availability(value.runtime),runtimeAvailable:s.truth(value.runtimeAvailable),runtimeReason:s.text(value.runtimeReason)};
+}
+export function encode(ledger: Ledger): string { return persisted(ledger); }
+export function decode(raw: string): Ledger { return restore(raw); }
 export function main(): void { return; }

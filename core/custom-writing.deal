@@ -25,7 +25,7 @@ import * as mechanisms from "./mechanisms";
 
 export class Fallback { diagnostics: string; first: selecting.Result; second: selecting.Result; scalarCandidates: scalar.Candidate[]; }
 export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; requirements?: Record<string, unknown>; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; separate?: boolean; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: chat.Omission[]; evidence?: Evidence[]; fallback?: Fallback; ledger?: coverageEvidence.Ledger; }
-export class Result { candidateId: string; attempts: number; diagnostics: string; outcome: string; ledger?: coverageEvidence.Ledger; }
+export class Result { candidateId: string; attempts: number; diagnostics: string; outcome: string; ledger?: coverageEvidence.Ledger; composition?: string; }
 // Explicit candidate outcomes for every route: a checked runnable candidate is built (complete or
 // admissible partial); no candidate with repairable evidence is recoverable-not-built; an authority,
 // admission or operational verdict is terminal-failure and prohibits older partial publication.
@@ -37,8 +37,10 @@ export function outcomeOf(candidateId: string, diagnostics: string): string {
 function failed(attempts: number, diagnostics: string): Result {
   return {candidateId:"",attempts:attempts,diagnostics:diagnostics,outcome:outcomeOf("",diagnostics)};
 }
-function built(candidateId: string, attempts: number, diagnostics: string, ledger: coverageEvidence.Ledger): Result {
-  return {candidateId:candidateId,attempts:attempts,diagnostics:diagnostics,outcome:"built",ledger:ledger};
+function built(candidateId: string, attempts: number, diagnostics: string, ledger: coverageEvidence.Ledger, composition: string): Result {
+  let result: Result = {candidateId:candidateId,attempts:attempts,diagnostics:diagnostics,outcome:"built",ledger:ledger};
+  if (composition !== "") { result.composition = composition; }
+  return result;
 }
 // Bind an accepted written candidate to its exact checked revision/digest and consume the shared
 // admission interface over the authoritative requirement record before it can be returned. A candidate
@@ -84,7 +86,7 @@ function blockedRequirements(input: Input): plans.Requirement[] {
   return blocked;
 }
 // The emitted pair with the issued assembly metadata the compiler and checking admission consume.
-export class Assembled { deal: string; dealui: string; metadata: string; }
+export class Assembled { deal: string; dealui: string; metadata: string; composition: string; }
 function readers(input: Input): screens.Port[] {
   let result: screens.Port[] = []; let names: string[] = [];
   const plan = input.plan;
@@ -422,7 +424,7 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
   let root: composer.ChatRoot | null = composer.chatRoot(composition,input.plan);
   let result: composer.Result = await composer.assembleWith(composition,computations,active,root);
   // The issued metadata is carried with the pair and reaches the compiler and checking admission.
-  return {deal:result.source.deal,dealui:result.source.dealui,metadata:s.encode(result.metadata)};
+  return {deal:result.source.deal,dealui:result.source.dealui,metadata:s.encode(result.metadata),composition:screens.encode(composition)};
 }
 export class Coverage {
   covered: number; implemented: number; missing: string[]; unchecked: string[]; misleading: string[];
@@ -616,8 +618,8 @@ async function surface(input: Input): Promise<Result> {
     previous = response.content;
     if (response.refusal !== "") { diagnostics = "Whole Surface refused: "+response.refusal; break; }
     if (response.content.trim() === "") { diagnostics = "Whole Surface returned empty text (finish="+response.finish+")"; break; }
-    let source: revisions.Source | null = null; let metadata: string = ""; let fresh: boolean = true;
-    try { let built: Assembled = await assemble(response.content,input); let pair: revisions.Source = {deal:built.deal,dealui:built.dealui}; source = pair; metadata = built.metadata; }
+    let source: revisions.Source | null = null; let metadata: string = ""; let fresh: boolean = true; let composed: string = "";
+    try { let built: Assembled = await assemble(response.content,input); let pair: revisions.Source = {deal:built.deal,dealui:built.dealui}; source = pair; metadata = built.metadata; composed = built.composition; }
     catch (unknownError) {
       let error: Error = unknownError as Error;
       if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) { diagnostics = error.message; }
@@ -632,15 +634,17 @@ async function surface(input: Input): Promise<Result> {
         let judged: Coverage = await judgeCoverage(input,current);
         if (judged.diagnostics === "") {
           let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,checked.candidateId as string,current.deal,current.dealui);
-          return built(checked.candidateId as string,attempts,"",bound);
+          return built(checked.candidateId as string,attempts,"",bound,composed);
         }
         let surfaceDraftGaps: number = judged.draftMissing.length+judged.draftUnchecked.length;
         if (judged.misleading.length === 0 && surfaceDraftGaps === 0 && (judged.covered > 0 || judged.implemented > 0)) {
           let retainedSource: revisions.Source = current;
           let finalId: string = checked.candidateId as string;
+          let retainedComposition: string = composed;
           if (judged.details.length > 0) {
             retainedSource = await withNotices(current,judged.details);
             if (retainedSource.dealui !== current.dealui || retainedSource.deal !== current.deal) {
+              retainedComposition = "";
               attempts = attempts+1;
               let rechecked: checking.Result = await checking.run(retainedSource.deal,retainedSource.dealui,metadata,fresh,"");
               if (rechecked.accepted) {
@@ -655,7 +659,7 @@ async function surface(input: Input): Promise<Result> {
             }
           }
           let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,finalId,retainedSource.deal,retainedSource.dealui);
-          return built(finalId,attempts,judged.diagnostics,bound);
+          return built(finalId,attempts,judged.diagnostics,bound,retainedComposition);
         }
         await checker.discard(checked.candidateId as string);
         diagnostics = judged.diagnostics;
@@ -673,7 +677,7 @@ export async function run(input: Input): Promise<Result> {
   if (Object.hasOwn(input,"wholeSurface") && (input.wholeSurface as boolean)) { return await surface(input); }
   let operation: inference.Operation = inference.operation(await identity.issue(),7);
   let previous: string = ""; let diagnostics: string = ""; let attempts: number = 0;
-  let metadata: string = ""; let fresh: boolean = true;
+  let metadata: string = ""; let fresh: boolean = true; let composition: string = "";
   let draft: revisions.Revision | null = null; let raw: revisions.RegionRevision | null = null; let edits: number = 0; let wholes: number = 0; let thinkingUsed: boolean = false;
   let repairGoal: string = ""; let behaviorEdit: boolean = false; let truncated: boolean = false;
   // Repair stagnation: the signature of the syntax diagnostics the last repair was asked to resolve.
@@ -736,7 +740,7 @@ export async function run(input: Input): Promise<Result> {
         if (appliedRegions.accepted) {
           raw = appliedRegions.current;
           let rebuilt: revisions.Source | null = null;
-          try { let assembledPair: Assembled = await assembleRegions((raw as revisions.RegionRevision).regions,input); rebuilt = {deal:assembledPair.deal,dealui:assembledPair.dealui}; metadata = assembledPair.metadata; }
+          try { let assembledPair: Assembled = await assembleRegions((raw as revisions.RegionRevision).regions,input); rebuilt = {deal:assembledPair.deal,dealui:assembledPair.dealui}; metadata = assembledPair.metadata; composition = assembledPair.composition; }
           catch (unknownError) {
             let error: Error = unknownError as Error;
             if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) {
@@ -775,7 +779,7 @@ export async function run(input: Input): Promise<Result> {
               else { throw error; }
             }
           }
-          if (shape !== "") { diagnostics = shape; } else { draft = applied.current; source = applied.current.source; fresh = false; }
+          if (shape !== "") { diagnostics = shape; } else { draft = applied.current; source = applied.current.source; fresh = false; composition = ""; }
         }
         else { diagnostics = revisions.rejectedFeedback(repairGoal,applied); }
         // Rejected edits preserve the accepted revision and source diagnostics.
@@ -783,7 +787,7 @@ export async function run(input: Input): Promise<Result> {
     } else {
       draft = null; raw = null; edits = 0;
       // A freshly assembled whole or gap draft is again the pair its issued metadata describes.
-      try { let built: Assembled = await assemble(response.content,input); let pair: revisions.Source = {deal:built.deal,dealui:built.dealui}; source = pair; metadata = built.metadata; fresh = true; }
+      try { let built: Assembled = await assemble(response.content,input); let pair: revisions.Source = {deal:built.deal,dealui:built.dealui}; source = pair; metadata = built.metadata; composition = built.composition; fresh = true; }
       catch (unknownError) {
         let error: Error = unknownError as Error;
         if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007","E8010","FRAGMENT_SYNTAX"],error.name)) {
@@ -807,7 +811,7 @@ export async function run(input: Input): Promise<Result> {
         let judged: Coverage = await judgeCoverage(input,value);
         if (judged.diagnostics === "") {
           let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,checked.candidateId as string,value.deal,value.dealui);
-          return built(checked.candidateId as string,attempts,"",bound);
+          return built(checked.candidateId as string,attempts,"",bound,composition);
         }
         // A draft that implemented every behavior it was asked to write has no repairable draft gap;
         // a non-covered original requirement caused by a withheld/rejected sibling need is an
@@ -819,9 +823,11 @@ export async function run(input: Input): Promise<Result> {
           // and the bound ledger still refers to the accepted retained candidate revision.
           let retainedSource: revisions.Source = value;
           let finalId: string = checked.candidateId as string;
+          let retainedComposition: string = composition;
           if (judged.details.length > 0) {
             retainedSource = await withNotices(value,judged.details);
             if (retainedSource.dealui !== value.dealui || retainedSource.deal !== value.deal) {
+              retainedComposition = "";
               attempts = attempts+1;
               let rechecked: checking.Result = await checking.run(retainedSource.deal,retainedSource.dealui,metadata,fresh,"");
               if (!rechecked.accepted) {
@@ -835,7 +841,7 @@ export async function run(input: Input): Promise<Result> {
             }
           }
           let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,finalId,retainedSource.deal,retainedSource.dealui);
-          return built(finalId,attempts,judged.diagnostics,bound);
+          return built(finalId,attempts,judged.diagnostics,bound,retainedComposition);
         }
         await checker.discard(checked.candidateId as string);
         diagnostics = judged.diagnostics; repairGoal = diagnostics; behaviorEdit = true;
@@ -879,7 +885,7 @@ export async function run(input: Input): Promise<Result> {
       // Appended gap notices are disclosure, not new behavior: the assessed behavior still binds to
       // this exact retained candidate revision and source digest.
       let bound: coverageEvidence.Ledger = await admittedLedger(input,held as coverageEvidence.Ledger,checked.candidateId,retained.deal,retained.dealui);
-      return built(checked.candidateId,attempts,"Missing or unchecked original behavior: "+s.encode(bestMissing),bound);
+      return built(checked.candidateId,attempts,"Missing or unchecked original behavior: "+s.encode(bestMissing),bound,"");
     }
     // A retained draft rejected by an authority verdict is not downgraded to a partial: the verdict is
     // the request's result and authorizes no repair.

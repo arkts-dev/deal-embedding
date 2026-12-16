@@ -1329,8 +1329,24 @@ async function run(mode){
   else if(mode.startsWith('structural-')||['ordinary','repair','catalogue','catalogue-empty','catalogue-pair','catalogue-sections','catalogue-readonly','catalogue-readonly-empty','catalogue-undisclosed','catalogue-refused','recovery-reader','recovery-addition','catalogue-owned','catalogue-owned-unchecked','catalogue-owned-fabricated','catalogue-authored-minority','owned-alignment','scalar-read','provider-text','text-generation','text-generation-sections','mixed','partial','units-rejected'].includes(mode)) {
     assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));assert(snapshot.result.candidateId,mode+' '+JSON.stringify(snapshot.result));assert(checks>=1);
     assert(!asks.some(r=>r.stage==='custom-whole'),'Runnable ordinary result must never enter whole writing: '+mode+' '+JSON.stringify(asks.map(r=>r.stage)));
-    if(mode==='repair'){assert.equal(checks,2);assert.equal(snapshot.result.attempts,2,'a failed check plus an accepted repair is two attempts');assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,1);}
-    if(mode==='ordinary'){assert.equal(snapshot.result.outcome,'built');assert.equal(checks,1);assert.equal(snapshot.result.attempts,1,'candidate checks are counted as attempts');assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-first','selection-second','coverage']);}
+    if(mode==='repair'){
+     assert.equal(checks,2);assert.equal(snapshot.result.attempts,2,'a failed check plus an accepted repair is two attempts');assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,1);
+     // A repaired pair is no longer the composition's deterministic projection, so the result carries
+     // no reproducible composition record while its requirements, evidence, answers and provenance stay.
+     assert.equal(typeof snapshot.result.composition,'object');assert.equal(Object.keys(snapshot.result.composition).length,0,'a repaired candidate persisted a stale composition record');
+     assert(Array.isArray(snapshot.result.requirements)&&snapshot.result.requirements.length>0,'a repaired candidate lost its requirement record');
+     assert(snapshot.result.provenance&&Array.isArray(snapshot.result.provenance.entries),'a repaired candidate lost its provenance');
+    }
+    if(mode==='ordinary'){
+     assert.equal(snapshot.result.outcome,'built');assert.equal(checks,1);assert.equal(snapshot.result.attempts,1,'candidate checks are counted as attempts');assert.deepEqual(asks.map(r=>r.stage),['planning','requirement-review','selection-first','selection-second','coverage']);
+     // Generation provenance is emitted beside the accepted source independently of the optional
+     // reproducible composition record.
+     assert(Array.isArray(snapshot.result.requirements)&&snapshot.result.requirements.some(r=>r.id==='preserve'),'the generation result lost the authoritative requirement record');
+     assert(snapshot.result.evidence&&snapshot.result.evidence.requestId&&Array.isArray(snapshot.result.evidence.factIds),'the generation result lost its evidence provenance');
+     assert(Array.isArray(snapshot.result.answers),'the generation result lost its resolved answers');
+     assert(snapshot.result.provenance&&Array.isArray(snapshot.result.provenance.entries)&&snapshot.result.provenance.entries.length>0,'the generation result lost its full requirement provenance');
+     assert(typeof snapshot.result.composition==='string'&&snapshot.result.composition.includes('"screen"'),'the generation result lost its reproducible composition record');
+    }
     if(mode==='catalogue'){assert(asks.some(r=>r.stage==='content'));assert(asks.some(r=>r.stage==='alignment'));
      // Alignment round one offered the reader the accepted checklist already publishes, at the
      // nonlive-alignment threshold copied from the decision table, and only that reader: the need's

@@ -49,14 +49,97 @@ internal data class SavedRequest(val title: String, val intent: String, val cont
 }
 
 /**
- * The saved Experience's compatibility record: the original request/context it consumed beside the
- * compiler, pack and contract identities its accepted source pair was compiled under. It is data only:
- * the decision that compares it with the shipped build is [incompatibility], and neither outcome rewrites,
+ * Generation provenance persisted beside the source, independently of the optional reproducible
+ * composition. Requirements, their evidence, retained answers and the originating record are exact JSON
+ * values: an incompatible text edit invalidates the composition projection, never this record.
+ */
+/** An unset optional DEAL field is transported as an empty object; it is absence, not a record. */
+internal fun optionalObjectText(container: JSONObject, name: String): String? {
+    if (!container.has(name) || container.isNull(name)) return null
+    val value = container.opt(name)
+    return if (value is JSONObject && value.length() > 0) value.toString() else null
+}
+
+internal fun optionalArrayText(container: JSONObject, name: String): String? {
+    if (!container.has(name) || container.isNull(name)) return null
+    val value = container.opt(name)
+    return if (value is JSONArray && value.length() > 0) value.toString() else null
+}
+
+internal fun optionalStringText(container: JSONObject, name: String): String? {
+    if (!container.has(name) || container.isNull(name)) return null
+    val value = container.opt(name)
+    return if (value is String && value.isNotBlank() && value.trim() != "{}") value else null
+}
+
+private fun recordedText(value: String?): String? = value?.takeIf { it.isNotBlank() && it.trim() != "{}" }
+
+/** The accepted source bytes' identity for the optional composition projection gate. */
+internal fun sourceDigest(deal: String, ui: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest((deal + "\u0000" + ui).toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+internal fun compositionCurrent(compositionSource: String?, digest: String): Boolean =
+    compositionSource == null || compositionSource == digest
+
+internal fun restoredComposition(record: SavedRecord, digest: String): String? =
+    if (compositionCurrent(record.compositionSource, digest)) recordedText(record.composition) else null
+
+internal fun restoredMetadata(record: SavedRecord, digest: String): String? =
+    if (compositionCurrent(record.compositionSource, digest)) recordedText(record.metadata) else null
+
+internal data class SavedProvenance(
+    val requirements: String? = null,
+    val evidence: String? = null,
+    val answers: String? = null,
+    val provenance: String? = null,
+) {
+    fun isEmpty(): Boolean = requirements == null && evidence == null && answers == null && provenance == null
+
+    fun json(): JSONObject = JSONObject().also { root ->
+        recordedText(requirements)?.let { root.put("requirements", it) }
+        recordedText(evidence)?.let { root.put("evidence", it) }
+        recordedText(answers)?.let { root.put("answers", it) }
+        recordedText(provenance)?.let { root.put("provenance", it) }
+    }
+
+    companion object {
+        fun parse(value: JSONObject): SavedProvenance? {
+            fun text(name: String): String? = recordedText(if (value.has(name) && !value.isNull(name)) value.optString(name) else null)
+            val parsed = SavedProvenance(text("requirements"), text("evidence"), text("answers"), text("provenance"))
+            return if (parsed.isEmpty()) null else parsed
+        }
+    }
+}
+
+/**
+ * The saved Experience's record: the original request/context it consumed beside the compiler, pack and
+ * contract identities its accepted source pair was compiled under, plus generation provenance, optional
+ * reproducible composition/metadata and the bound coverage/admission result. It is data only: the
+ * decision that compares it with the shipped build is [incompatibility], and neither outcome rewrites,
  * migrates or deletes the record or the source beside it.
  */
-internal data class SavedRecord(val request: SavedRequest?, val identity: SavedIdentity) {
-    fun encode(): String = JSONObject().put("version", RECORD_VERSION).put("identity", identity.json())
-        .also { root -> request?.let { root.put("request", it.json()) } }.toString()
+internal data class SavedRecord(
+    val request: SavedRequest?,
+    val identity: SavedIdentity,
+    var provenance: SavedProvenance? = null,
+    var composition: String? = null,
+    var metadata: String? = null,
+    var coverage: String? = null,
+    var admission: String? = null,
+    var compositionSource: String? = null,
+) {
+    fun encode(): String {
+        val root = JSONObject().put("version", RECORD_VERSION).put("identity", identity.json())
+        request?.let { root.put("request", it.json()) }
+        provenance?.takeUnless { it.isEmpty() }?.let { root.put("provenance", it.json()) }
+        recordedText(composition)?.let { root.put("composition", it) }
+        recordedText(metadata)?.let { root.put("metadata", it) }
+        recordedText(coverage)?.let { root.put("coverage", it) }
+        recordedText(admission)?.let { root.put("admission", it) }
+        recordedText(compositionSource)?.let { root.put("compositionSource", it) }
+        return root.toString()
+    }
 
     /**
      * Null when the saved source may be restored under [shipped]; otherwise the located reason it is
@@ -91,10 +174,12 @@ internal data class SavedRecord(val request: SavedRequest?, val identity: SavedI
             }
             val identity = root.optJSONObject("identity")
                 ?: throw ProtocolFailure("INCOMPATIBLE_SOURCE", "Saved record is incompatible: it records no compiler, pack and contract identity")
+            fun text(name: String): String? = recordedText(if (root.has(name) && !root.isNull(name)) root.optString(name) else null)
             return SavedRecord(root.optJSONObject("request")?.let { saved ->
                 SavedRequest(saved.optString("title", ""), saved.optString("intent", ""),
                     saved.optString("contextSchema", ""), saved.optString("context", ""))
-            }, SavedIdentity.parse(identity))
+            }, SavedIdentity.parse(identity), root.optJSONObject("provenance")?.let(SavedProvenance::parse),
+                text("composition"), text("metadata"), text("coverage"), text("admission"), text("compositionSource"))
         }
     }
 }

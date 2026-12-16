@@ -28,7 +28,15 @@ export class GenerationInput { intent: string; context: embedding.GenerationCont
 // and the construction result (generation-recovery-and-source-editing "Construction classification").
 // outcome is explicit: built (checked runnable, complete or admissible partial), recoverable-not-built,
 // or terminal-failure (authority/admission/operational verdict prohibiting older partial publication).
-export class GenerationResult { candidateId: string; attempts: number; diagnostics: string; origin: string; classification: string; classificationReason: string; outcome: string; coverage?: coverage.Ledger; }
+export class GenerationResult {
+  candidateId: string; attempts: number; diagnostics: string; origin: string; classification: string; classificationReason: string; outcome: string;
+  coverage?: coverage.Ledger;
+  requirements?: Record<string, unknown>[];
+  evidence?: Record<string, unknown>;
+  answers?: Record<string, unknown>[];
+  provenance?: Record<string, unknown>;
+  composition?: string;
+}
 export async function generate(request: GenerationInput): Promise<GenerationResult> {
   let target: string = s.oneOf(request.target,["screen","chat","card"]);
   // The clock driver interval and wall-clock tolerance are host configuration: both are finite and
@@ -61,7 +69,9 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     if (reviewed.diagnostics !== "") { diagnostics = reviewed.diagnostics+(diagnostics === "" ? "" : "; "+diagnostics); }
     let surfaceLedger: coverage.Ledger | null = null;
     if (Object.hasOwn(surface,"ledger")) { surfaceLedger = surface.ledger as coverage.Ledger; }
-    return generationResult(surface.candidateId,surface.attempts,diagnostics,trace,reason,surface.outcome,surfaceLedger);
+    let surfaceComposition: string | null = null;
+    if (Object.hasOwn(surface,"composition")) { surfaceComposition = surface.composition as string; }
+    return generationResult(surface.candidateId,surface.attempts,diagnostics,trace,reason,surface.outcome,surfaceLedger,reviewed.requirements,reviewed.answers,surfaceComposition);
   }
   let result: planning.Result = await planning.review(input,await planning.run(input));
   // A part classification enters the plan as exactly one scene need that reads the plan inputs.
@@ -82,10 +92,14 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     if (ordinary.outcome === "built" || ordinary.outcome === "terminal-failure") {
       let held: coverage.Ledger | null = null;
       if (Object.hasOwn(ordinary,"coverage")) { held = ordinary.coverage as coverage.Ledger; }
-      return generationResult(ordinary.candidateId,ordinary.attempts,ordinary.diagnostics,trace,reason,ordinary.outcome,held);
+      let builtComposition: string | null = null;
+      if (Object.hasOwn(ordinary,"composition")) { builtComposition = ordinary.composition as string; }
+      return generationResult(ordinary.candidateId,ordinary.attempts,ordinary.diagnostics,trace,reason,ordinary.outcome,held,result.requirements,result.answers,builtComposition);
     }
     if (!Object.hasOwn(ordinary,"fallback")) {
-      return generationResult(ordinary.candidateId,ordinary.attempts,ordinary.diagnostics,trace,reason,ordinary.outcome,null);
+      let failedComposition: string | null = null;
+      if (Object.hasOwn(ordinary,"composition")) { failedComposition = ordinary.composition as string; }
+      return generationResult(ordinary.candidateId,ordinary.attempts,ordinary.diagnostics,trace,reason,ordinary.outcome,null,result.requirements,result.answers,failedComposition);
     }
     writingInput.fallback = ordinary.fallback as writing.Fallback;
     ordinaryDiagnostics = ordinary.diagnostics+"; ";
@@ -110,11 +124,22 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   let finalDiagnostics: string = checker.repairable(written.diagnostics)?ordinaryDiagnostics+quoted+written.diagnostics:written.diagnostics;
   let writtenLedger: coverage.Ledger | null = null;
   if (Object.hasOwn(written,"ledger")) { writtenLedger = written.ledger as coverage.Ledger; }
-  return generationResult(written.candidateId,written.attempts,finalDiagnostics,trace,reason,written.outcome,writtenLedger);
+  let writtenComposition: string | null = null;
+  if (Object.hasOwn(written,"composition")) { writtenComposition = written.composition as string; }
+  return generationResult(written.candidateId,written.attempts,finalDiagnostics,trace,reason,written.outcome,writtenLedger,result.requirements,result.answers,writtenComposition);
 }
-function generationResult(candidateId: string, attempts: number, diagnostics: string, trace: string, reason: string, outcome: string, ledger: coverage.Ledger | null): GenerationResult {
+function generationResult(candidateId: string, attempts: number, diagnostics: string, trace: string, reason: string, outcome: string, ledger: coverage.Ledger | null, record: authority.Authority, routeAnswers: readonly Record<string, unknown>[], composition: string | null): GenerationResult {
   let result: GenerationResult = {candidateId:candidateId,attempts:attempts,diagnostics:diagnostics,origin:"generated",classification:trace,classificationReason:reason,outcome:outcome};
   if (ledger !== null) { result.coverage = ledger as coverage.Ledger; }
+  // Generation provenance is persisted beside the source independently of any optional reproducible
+  // composition: identities, meaning, evidence, constraints and retained answers never depend on the
+  // composition projection that a later incompatible text edit may invalidate.
+  let stored: Record<string, unknown> = JSON.parse(authority.persisted(record)) as Record<string, unknown>;
+  result.requirements = decoded.records(stored.entries);
+  result.answers = decoded.records(routeAnswers);
+  result.evidence = {requestId:stored.requestId,intent:stored.intent,factIds:stored.factIds};
+  result.provenance = stored;
+  if (composition !== null && composition !== "") { result.composition = composition; }
   return result;
 }
 export function main(): void { return; }
@@ -139,10 +164,34 @@ export function editSchema(assembled: composer.Field[]): string { return editing
 // The source the Session already runs is the accepted revision this route binds, so the copy, the
 // compatibility rejection, the revision-bound atomic edit and the candidate check with the copied record
 // all run in the one compiled refinement route - and only its acceptance disposes the replaced store.
-export async function refineSource(target: string, acceptedDeal: string, acceptedDealui: string, deal: string, dealui: string, metadata: string, before: string, after: string, record: string): Promise<editing.Edited> {
+export async function refineSource(target: string, acceptedDeal: string, acceptedDealui: string, deal: string, dealui: string, metadata: string, before: string, after: string, record: string, requirementsJson: string, coverageJson: string): Promise<editing.Edited> {
   let accepted: revisions.Source = {deal:acceptedDeal,dealui:acceptedDealui};
   let held: revisions.Revision = await revisions.issue(accepted);
   let contracts: embedding.CapabilityContract[] = [];
-  let issued: editing.Issued = {revision:held.revision,digest:held.digest,target:target,needs:[],record:"",metadata:"",fields:"",registry:bindings.create(contracts),computations:[],plan:null,projection:accepted,canonical:accepted};
+  let authorityRecord: authority.Authority | null = null;
+  let heldLedger: coverage.Ledger | null = null;
+  let invalid: string = "";
+  try {
+    if (requirementsJson.trim() !== "") { authorityRecord = authority.restore(requirementsJson); }
+    if (coverageJson.trim() !== "") { heldLedger = coverage.decode(coverageJson); }
+  } catch (unknownError) {
+    let error: Error = unknownError as Error;
+    if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
+    invalid = error.message;
+  }
+  if (invalid !== "") {
+    let refused: editing.Edited = {accepted:false,reason:"Persisted refinement state rejected: "+invalid,dispose:false,checks:0,revision:held.revision,digest:held.digest,deal:accepted.deal,dealui:accepted.dealui,record:"",metadata:"",fields:"",candidateId:""};
+    if (authorityRecord !== null) { refused.authority = authorityRecord; }
+    return refused;
+  }
+  let needs: string[] = [];
+  if (authorityRecord !== null) {
+    for (let entry of (authorityRecord as authority.Authority).entries) {
+      for (let id of entry.needs) { if (!s.contains(needs,id)) { needs[needs.length] = id; } }
+    }
+  }
+  let issued: editing.Issued = {revision:held.revision,digest:held.digest,target:target,needs:needs,record:"",metadata:"",fields:"",registry:bindings.create(contracts),computations:[],plan:null,projection:accepted,canonical:accepted};
+  if (authorityRecord !== null) { issued.authority = authorityRecord; }
+  if (heldLedger !== null) { issued.coverage = heldLedger; }
   return await refine(issued,deal,dealui,metadata,before,after,record);
 }

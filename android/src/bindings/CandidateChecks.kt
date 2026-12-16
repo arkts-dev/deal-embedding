@@ -72,15 +72,15 @@ internal class CandidateChecks(private val context:Context,private val config:Ru
         val id=UUID.randomUUID().toString()
         candidates[id]=Candidate(source,output,restored=restored,ownsOutput=false)
         var failure:Throwable?=null
-        try{execute(source,id)}catch(error:Throwable){failure=error;throw error}
+        try{execute(source,id,"")}catch(error:Throwable){failure=error;throw error}
         finally{try{discard(id)}catch(error:Throwable){if(failure==null)throw error else failure.addSuppressed(error)}}
     }
-    fun check(source:ExperienceSource):File = execute(source,null)
-    private fun execute(source:ExperienceSource,preparedId:String?):File {
+    fun check(source:ExperienceSource, composition:String=""):File = execute(source,null,composition)
+    private fun execute(source:ExperienceSource,preparedId:String?, composition:String=""):File {
         val policy=SandboxProgram(engine,256*1024,config.execution)
         var failure:Throwable?=null
         try {
-            policy.evaluate(SandboxBundle.build(context,listOf("generation-contracts.js","protocol-contracts.js","protocol-host.js","checking-policy.js"),"","startCheckingPolicy(factories,${JSONObject().put("deal",source.deal).put("dealui",source.ui)},${preparedId?.let(JSONObject::quote) ?: "null"})",assetRoot=config.generationAssets))
+            policy.evaluate(SandboxBundle.build(context,listOf("generation-contracts.js","protocol-contracts.js","protocol-host.js","checking-policy.js"),"","startCheckingPolicy(factories,${JSONObject().put("deal",source.deal).put("dealui",source.ui)},${preparedId?.let(JSONObject::quote) ?: "null"},${JSONObject.quote(composition)})",assetRoot=config.generationAssets))
             while(true) {
                 val snapshot=JSONObject(policy.evaluateString("checkingPolicySnapshot()"))
                 if(snapshot.getBoolean("done")) {

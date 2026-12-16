@@ -1,4 +1,5 @@
 import * as plans from "./plan";
+import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 
 // The authoritative requirement record of one Request, independent of every replaceable plan.
@@ -400,4 +401,43 @@ export function summary(authority: Authority): Record<string, unknown> {
   }
   return {intent:authority.intent,requirements:entries,answers:authority.answers};
 }
+// The persistent requirement record (docs/spec-v0.9.md#execution-and-provider-workflows): identities,
+// meaning, provenance, dependencies, constraints, disclosed fact identities and retained answers travel
+// together independently of any replaceable plan or optional reproducible composition. The record is
+// data only; restoring it validates its closed shape and never invents an intent or a source.
+export function persisted(authority: Authority): string { return s.encode(authority); }
+export function restore(raw: string): Authority {
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(raw); }
+  catch (unknownError) { let error: Error = unknownError as Error; s.reject("Malformed requirement record: "+error.message); }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) { s.reject("Malformed requirement record"); }
+  let value: Record<string, unknown> = parsed as Record<string, unknown>;
+  s.closed(value,["requestId","intent","factIds","answers","entries"],[]);
+  let result: Authority = {requestId:s.nonblank(value.requestId),intent:s.nonblank(value.intent),factIds:[],answers:[],entries:[]};
+  for (let id of decoded.strings(value.factIds)) {
+    let clean: string = s.nonblank(id);
+    if (s.contains(result.factIds,clean)) { s.reject("Duplicate requirement fact id: "+clean); }
+    result.factIds[result.factIds.length] = clean;
+  }
+  for (let answer of decoded.records(value.answers)) { result.answers[result.answers.length] = answer; }
+  let ids: string[] = [];
+  for (let item of decoded.records(value.entries)) {
+    s.closed(item,["id","text","sources","needs","constraints"],[]);
+    let id: string = s.identifier(item.id);
+    if (s.contains(ids,id)) { s.reject("Duplicate authoritative requirement identity: "+id); }
+    ids[ids.length] = id;
+    let sources: string[] = provenance(result,decoded.strings(item.sources),id);
+    let needs: string[] = [];
+    for (let need of decoded.strings(item.needs)) { let clean: string = s.identifier(need); if (!s.contains(needs,clean)) { needs[needs.length] = clean; } }
+    let constraints: Constraint[] = [];
+    for (let entry of decoded.records(item.constraints)) {
+      s.closed(entry,["kind","subject","detail"],[]);
+      constraints[constraints.length] = {kind:s.nonblank(entry.kind),subject:s.nonblank(entry.subject),detail:s.text(entry.detail)};
+    }
+    result.entries[result.entries.length] = {id:id,text:s.nonblank(item.text),sources:sources,needs:needs,constraints:constraints};
+  }
+  return result;
+}
+export function encode(authority: Authority): string { return persisted(authority); }
+export function decode(raw: string): Authority { return restore(raw); }
 export function main(): void { return; }

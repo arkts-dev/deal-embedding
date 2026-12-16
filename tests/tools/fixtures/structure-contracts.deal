@@ -563,4 +563,29 @@ export async function coverageAdmission(): Promise<null> {
   insist(lost.deal === refineCurrent.source.deal && lost.revision === refineCurrent.revision,"a rejected refinement changed the accepted source");
   return null;
 }
+// Requirement and coverage persistence are data-only: the authoritative record keeps meaning,
+// provenance, dependencies, constraints and answers independently of any composition projection,
+// and malformed records are located rejections.
+export async function persistencePolicy(): Promise<null> {
+  let empty: plans.Plan = {title:"",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[],questions:[]};
+  let record: requirements.Authority = requirements.ground("request-1","Keep the disclosed value",["fact-1"],[{id:"q1",optionId:"yes",text:null,defaulted:false}]);
+  requirements.propose(record,[{id:"keep",text:"Keep the value",sources:["request","fact-1","answer:q1"],needs:[]}],empty,"plan");
+  let restored: requirements.Authority = requirements.restore(requirements.persisted(record));
+  insist(restored.intent === "Keep the disclosed value" && restored.requestId === "request-1" && restored.factIds[0] === "fact-1","the restored requirement record lost its provenance");
+  insist(restored.answers.length === 1 && (restored.answers[0].optionId as string) === "yes","the restored requirement record lost its answers");
+  insist(restored.entries.length === 1 && restored.entries[0].text === "Keep the value" && restored.entries[0].sources.join(",") === "request,fact-1,answer:q1","the restored requirement record lost its evidence");
+  let malformed: boolean = false;
+  try { requirements.restore("not json"); } catch (error) { malformed = true; }
+  insist(malformed,"a malformed requirement record was admitted");
+  malformed = false;
+  try { requirements.restore("{\"requestId\":\"r\"}"); } catch (error) { malformed = true; }
+  insist(malformed,"a partial requirement record was admitted");
+  let ledger: coverage.Ledger = {needs:[{id:"total",status:"covered",reason:"",instances:["pair"],evidence:"pair",runtime:"available",runtimeAvailable:true,runtimeReason:""}],requirements:[{id:"keep",status:"covered",reason:"",needs:["total"],evidence:"total=pair",runtime:"available",runtimeAvailable:true,runtimeReason:""}],revision:"rev-1",digest:"digest-1",bound:true,runtime:"available",runtimeAvailable:true,runtimeReason:""};
+  let restoredLedger: coverage.Ledger = coverage.decode(coverage.persisted(ledger));
+  insist(restoredLedger.revision === "rev-1" && restoredLedger.digest === "digest-1" && restoredLedger.bound && restoredLedger.needs.length === 1 && restoredLedger.requirements.length === 1,"the restored coverage ledger lost its bound result");
+  malformed = false;
+  try { coverage.decode("[]"); } catch (error) { malformed = true; }
+  insist(malformed,"a malformed coverage ledger was admitted");
+  return null;
+}
 export function main(): void { return; }

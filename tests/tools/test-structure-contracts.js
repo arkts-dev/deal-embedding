@@ -105,5 +105,6 @@ async function phase(call){
  assert.equal(compiles-admComp,6,'coverage admission compiles each structural/refinement candidate once: '+(compiles-admComp));
  assert.equal(finishes-admFin,6,'checked structural/refinement candidates are finished before admission decides: '+(finishes-admFin));
  assert.equal(discards-admDisc,2,'rejected regression candidates are discarded and the compliant refinement is promoted: '+(discards-admDisc));
+ await phase(()=>vm.runInContext('checks.persistencePolicy.$f()',context));
  console.log('structure contracts: revision-bound structural add/remove/replace/move, publisher preservation, the catalogue bound, the chat root labels the plan issued, the state-preserving schema copy, the production assemble-commit edit route, refused-edit retention and regression coverage admission passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -120,6 +120,18 @@ class SavedRecordTest(unittest.TestCase):
                                       'the shipped identity carries the pack, compiler and contract identities')
         self.assertTrue(matched, description)
 
+    def test_the_composition_projection_is_digest_gated_for_restore_and_commit(self):
+        runtime = flat(RUNTIME)
+        for expected, description in [
+            ('restored.composition=restoredComposition(record,currentDigest)', 'restore gates composition by the accepted source digest'),
+            ('restored.metadata=restoredMetadata(record,currentDigest)', 'restore gates composition metadata by the accepted source digest'),
+            ('record.compositionSource=sourceDigest(candidate.source.deal,candidate.source.ui)', 'persistPrepared records the accepted source digest'),
+            ('nextRecord.compositionSource=sourceDigest(prepared.source.deal,prepared.source.ui)', 'refineCommit records the accepted replacement source digest'),
+            ('restored.provenance=record.provenance', 'restore preserves requirement provenance independently of composition'),
+        ]:
+            matched, message = expect(runtime, expected, description)
+            self.assertTrue(matched, message)
+
     def test_the_identity_is_compared_before_the_saved_bytes_are_decided_on(self):
         runtime = flat(RUNTIME)
         # The comparison reads the record and the shipped build's own identity, and reports a mismatch

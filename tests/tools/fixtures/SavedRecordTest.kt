@@ -63,6 +63,64 @@ fun main() {
     check(SavedRecord.decode(SavedRecord(null, compiled).encode()).request == null) { "a supplied Experience's record invented a request" }
     check(SavedRecord.decode(encoded).encode() == encoded) { "re-encoding the saved record changed it" }
 
+    // Generation provenance, optional reproducible composition and the stored coverage/admission result
+    // round-trip independently: invalidating the composition projection never drops requirements, evidence,
+    // answers or provenance.
+    val provenance = SavedProvenance(
+        "[{\"id\":\"keep\",\"text\":\"Keep the value\",\"sources\":[\"request\"],\"needs\":[\"value\"],\"constraints\":[]}]",
+        "{\"requestId\":\"request-1\",\"intent\":\"Record the value\",\"factIds\":[\"amount\"]}",
+        "[{\"id\":\"q1\",\"optionId\":\"yes\",\"text\":null,\"defaulted\":false}]",
+        "{\"requestId\":\"request-1\",\"intent\":\"Record the value\",\"factIds\":[\"amount\"],\"entries\":[],\"answers\":[]}")
+    val full = SavedRecord(request, compiled, provenance, "{\"screen\":{}}", "{\"slots\":[]}",
+        "{\"needs\":[],\"requirements\":[],\"revision\":\"r\",\"digest\":\"d\",\"bound\":true,\"runtime\":\"available\",\"runtimeAvailable\":true,\"runtimeReason\":\"\"}",
+        "{\"revision\":\"r\",\"digest\":\"d\",\"exact\":true,\"status\":\"covered\",\"requirements\":[],\"runtime\":\"available\",\"runtimeAvailable\":true,\"runtimeReason\":\"\"}")
+    val fullDecoded = SavedRecord.decode(full.encode())
+    check(fullDecoded == full) { "the saved record lost its provenance, composition, coverage or admission" }
+    check(fullDecoded.provenance?.requirements == provenance.requirements && fullDecoded.provenance?.evidence == provenance.evidence &&
+        fullDecoded.provenance?.answers == provenance.answers && fullDecoded.provenance?.provenance == provenance.provenance) {
+        "the saved record changed generation provenance"
+    }
+    val invalidated = SavedRecord.decode(full.encode())
+    invalidated.composition = null
+    invalidated.metadata = null
+    val invalidatedDecoded = SavedRecord.decode(invalidated.encode())
+    check(invalidatedDecoded.composition == null && invalidatedDecoded.metadata == null) { "an invalidated composition survived" }
+    check(invalidatedDecoded.request == request && invalidatedDecoded.provenance == provenance) { "an incompatible text edit invalidated the original requirements or request" }
+    check(invalidatedDecoded.coverage == full.coverage && invalidatedDecoded.admission == full.admission) { "composition invalidation dropped the stored coverage result" }
+
+    // An unset optional DEAL field is transported as an empty JSON object, not a record. Reading it
+    // structurally keeps absence absent instead of poisoning the saved record with a fabricated "{}".
+    val emptyResult = JSONObject().put("coverage", JSONObject()).put("admission", JSONObject())
+        .put("composition", "{}").put("requirements", JSONObject())
+    check(optionalObjectText(emptyResult, "coverage") == null) { "an unset optional coverage object became a real record" }
+    check(optionalObjectText(emptyResult, "admission") == null) { "an unset optional admission object became a real record" }
+    check(optionalStringText(emptyResult, "composition") == null) { "an unset optional composition string became a real record" }
+    check(optionalArrayText(emptyResult, "requirements") == null) { "an unset optional requirements array became a real record" }
+    val realResult = JSONObject().put("coverage", JSONObject().put("needs", org.json.JSONArray()))
+        .put("composition", "{\"screen\":{}}")
+    check(optionalObjectText(realResult, "coverage") != null) { "a real optional coverage object was dropped" }
+    check(optionalStringText(realResult, "composition") != null) { "a real optional composition string was dropped" }
+    val poisonedRecord = SavedRecord(request, compiled, coverage = "{}", admission = "{}", composition = "{}", metadata = "{}")
+    val cleanRecord = SavedRecord.decode(poisonedRecord.encode())
+    check(cleanRecord.coverage == null && cleanRecord.admission == null && cleanRecord.composition == null && cleanRecord.metadata == null) {
+        "an empty-object sentinel was persisted as real record data"
+    }
+    // The optional composition projection is trusted only for the exact accepted source digest:
+    // an incompatible text edit restores neither composition nor metadata, while the original
+    // provenance, coverage and admission stay authoritative.
+    val acceptedDigest = sourceDigest("deal accepted", "dealui accepted")
+    val editedDigest = sourceDigest("deal edited", "dealui accepted")
+    check(acceptedDigest != editedDigest) { "different accepted source bytes shared a digest" }
+    val gated = SavedRecord.decode(SavedRecord(request, compiled, provenance, "{\"screen\":{}}", "{\"slots\":[]}",
+        full.coverage, full.admission, acceptedDigest).encode())
+    check(restoredComposition(gated, acceptedDigest) == "{\"screen\":{}}") { "a current composition projection was not restored" }
+    check(restoredMetadata(gated, acceptedDigest) == "{\"slots\":[]}") { "current composition metadata was not restored" }
+    check(restoredComposition(gated, editedDigest) == null) { "a stale composition projection was restored" }
+    check(restoredMetadata(gated, editedDigest) == null) { "stale composition metadata was restored" }
+    check(gated.provenance == provenance && gated.coverage == full.coverage && gated.admission == full.admission) {
+        "composition invalidation dropped requirement provenance, coverage or admission"
+    }
+
     // A cold reopen restores the request into the prepared candidate's frozen request, and the host's own
     // determination of it is published again: one exact target and the validated argument snapshot it binds,
     // which is what compiled admission admits as the request-disclosed mutation with no confirmation at all.
