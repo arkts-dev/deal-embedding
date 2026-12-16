@@ -47,6 +47,13 @@ class CutoverInstrumentation : Instrumentation() {
             scenarioInput?.let { runScenarios(it,result);return }
             fun answer(id:String,selected:String,options:List<String>)=JSONObject().put("id",id).put("selected",selected).put("probabilities",JSONArray(options.map { JSONObject().put("id",it).put("p",if(it==selected)1 else 0) }))
             fun questions(input:String)=JSONArray(input)
+            fun unavailableLookup(input:String, expected:Set<String>):String {
+                val marker="\nMISSING NEED\n"
+                check(input.contains(marker)){"Lookup is missing its issued need"}
+                val need=input.substringAfter(marker).substringBefore('\n')
+                check(need in expected){"Unexpected lookup need: $need"}
+                return JSONObject().put("need",need).put("status","unavailable").toString()
+            }
             fun coveredAnswers(input:String)=JSONObject().put("answers",JSONArray(questions(input).let { issued ->
                 (0 until issued.length()).map { i ->
                     val question=issued.getJSONObject(i)
@@ -76,20 +83,36 @@ class CutoverInstrumentation : Instrumentation() {
                     when(request.stage) {
                         "planning"->{check(request.diagnostics.isBlank()){"$mode planning: ${request.diagnostics}"};plan.toString()}
                         "requirement-review"->"""{"requirements":[]}"""
-                        "selection-first","selection-second","alignment"->{val issued=questions(request.questions);val answers=JSONArray();for(i in 0 until issued.length()){val q=issued.getJSONObject(i);val id=q.getString("id");val opts=q.getJSONArray("options");val options=(0 until opts.length()).map{opts.getJSONObject(it).getString("id")};val selected=when{id.startsWith("ownership_")->"authored";id.startsWith("formula_")->"formula";id.startsWith("units_")->"preserved";id=="calculate"->"part_calculate";id=="items"->"cat_items_checklist";id=="align_summary"->"cat_summary_list_summary";else->"unavailable"};answers.put(answer(id,selected,options))};JSONObject().put("answers",answers).toString()}
+                        "selection-first","selection-second","alignment"->{val issued=questions(request.questions);val answers=JSONArray();for(i in 0 until issued.length()){val q=issued.getJSONObject(i);val id=q.getString("id");val opts=q.getJSONArray("options");val options=(0 until opts.length()).map{opts.getJSONObject(it).getString("id")};val selected=when{id.startsWith("ownership_")->"authored";id.startsWith("formula_")->"formula";id.startsWith("units_")->"preserved";id=="addition_extra"->if(mode=="gap-reader")"existing" else "added";id=="calculate"->"part_calculate";id=="items"->"cat_items_checklist";id=="align_summary"->"cat_summary_list_summary";else->"unavailable"};answers.put(answer(id,selected,options))};JSONObject().put("answers",answers).toString()}
                         "content"->"""{"sections":[{"need":"items","parameters":{"title":"Disclosed checklist 😀","items":[{"id":"first","label":"First item"},{"id":"second","label":"Second item","done":true}]}},{"need":"summary","parameters":{}}]}"""
                         "coverage"->coveredAnswers(request.questions)
+                        "lookup"->unavailableLookup(request.input,setOf("extra"))
                         "custom-section"->{
                             check(request.maxTokens==6000)
                             if(mode=="syntax-recovery" && stages.count{it=="custom-section"}==1) {
                                 return@InferenceProvider """<classes></classes><fields></fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Text(text: "broken"}</view>"""
                             }
-                            if(mode=="syntax-recovery")check(request.diagnostics.contains("Expected ')'") && request.previous.contains("broken")){"View syntax failure did not reach bounded repair: ${request.diagnostics}"}
                             if(mode=="gap-reader") {
-                                check(request.input.contains("Issued read-only ports"))
+                                val marker="\nISSUED WRITER INTERFACE (only these existing state aliases are usable)\n"
+                                check(request.input.contains(marker))
+                                val readable=JSONObject(request.input.substringAfter(marker).lineSequence().first())
+                                    .getJSONObject("readable").getJSONObject("calculate")
+                                check(readable.getString("calculate_ready")=="boolean" && readable.getString("calculate_display")=="number")
                                 return@InferenceProvider """<classes></classes><fields></fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column() {When(state.calculate_ready) {ui.Text(text:"Borrowed result") When(state.calculate_display > 10) {ui.Text(text:"Above ten")}}}}</view>"""
                             }
                             if(mode=="partial")"" else """<classes>export class Change {value: string;}</classes><fields>text: string = "Extra 😀";</fields><functions>export function change(state: AppState, action: Change): AppState { return {text:action.value}; }</functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.TextField(label:"Extra",value:state.text,onChange:action app.Change {value:payload})}</view>"""}
+                        "custom-edit"->{
+                            check(mode=="syntax-recovery" && request.diagnostics.contains("Expected ')'") && request.previous.isEmpty()){"Unexpected repair: ${request.diagnostics}"}
+                            val marker="\nCURRENT ISSUED SOURCE REVISION\n"
+                            check(request.input.contains(marker))
+                            val issued=JSONObject(request.input.substringAfter(marker).substringBefore("\nReturn only "))
+                            val view=issued.getJSONObject("regions").getString("view")
+                            check(view.contains("ui.Text(text: \"broken\"}"))
+                            JSONObject().put("revision",issued.getString("revision")).put("digest",issued.getString("digest"))
+                                .put("edits",JSONArray().put(JSONObject().put("file","view")
+                                    .put("search","ui.Text(text: \"broken\"}")
+                                    .put("replace","ui.Text(text: \"fixed\")}"))).toString()
+                        }
                         else->error("Unexpected stage in $mode: ${request.stage}: ${request.diagnostics}")
                     }
                 })
@@ -100,8 +123,9 @@ class CutoverInstrumentation : Instrumentation() {
                     val experience=api.generate(api.request("Construction fixture","Double the edited value; toggle First item and Second item; retain extra text",context))
                     val source=api.source(experience);check(!source.deal.contains("f_whole_"));check(!stages.contains("custom-whole"));check(experience.attempts==1)
                     if(mode=="catalogue"){check(source.deal.contains("f_section_items_"));check(source.dealui.contains("Disclosed checklist 😀"));check(stages.contains("alignment"))}
-                    if(mode=="syntax-recovery")check(stages.count{it=="custom-section"}==2)
-                    if(mode=="mixed" || mode=="syntax-recovery")check(source.deal.contains("f_gap_Change") && source.deal.contains("f_parts_value"))
+                    if(mode=="syntax-recovery")check(stages.count{it=="custom-section"}==1 && stages.count{it=="custom-edit"}==1 && source.dealui.contains("fixed")){"Expected the repaired view in the checked source; stages=$stages"}
+                    if(mode=="mixed" || mode=="syntax-recovery")check(source.deal.contains("f_parts_value"))
+                    if(mode=="mixed")check(source.deal.contains("f_gap_Change")){"Expected an authored gap beside the calculation; stages=$stages"}
                     if(mode=="partial")check(source.dealui.contains("notice_extra"))
                     val session=api.run(experience);val before=api.next(session,"").snapshot;check(before.fault.isEmpty());val slot=actions(before.tree).first().first
                     api.dispatch(session,slot,if(mode=="catalogue")"0" else "9")
@@ -138,9 +162,37 @@ class CutoverInstrumentation : Instrumentation() {
                 providerStages.add(request.stage)
                 when(request.stage) {
                     "requirement-review"->"""{"requirements":[]}"""
-                    "planning"->if(providerMode=="scalar-argument")"""{"title":"Scalar argument","inputs":[{"id":"value","label":"Value","kind":"count","measure":"count","value":21,"min":0,"max":100}],"constants":[],"requirements":[],"needs":[{"id":"read","type":"live","words":"Read actual result for value","reads":["value"],"spec":{"label":"Scalar","measure":"number","unit":"","query":"host/probe.read"}},{"id":"double","type":"figure","words":"Double result","reads":["read"],"spec":{"label":"Doubled","format":"plain","unit":"","formula":"read*2","example":{"inputs":{"read":42},"result":84}}}],"questions":[]}""" else if(providerMode=="custom" || providerMode=="mutation")"""{"title":"Explicit provider","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"read","type":"other","words":"Explicitly load the provider value","reads":[],"spec":{}}],"questions":[]}""" else """{"title":"Scalar provider","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"read","type":"live","words":"Explicitly read the scalar value","reads":[],"spec":{"label":"Scalar","measure":"number","unit":"","query":"host/probe.read"}},{"id":"double","type":"figure","words":"Double the actual result","reads":["read"],"spec":{"label":"Doubled","format":"plain","unit":"","formula":"read*2","example":{"inputs":{"read":42},"result":84}}}],"questions":[]}"""
-                    "selection-first","selection-second","alignment"->{val issued=questions(request.questions);val answers=JSONArray();for(i in 0 until issued.length()){val q=issued.getJSONObject(i);val opts=q.getJSONArray("options");val options=(0 until opts.length()).map{opts.getJSONObject(it).getString("id")};answers.put(answer(q.getString("id"),when{(providerMode=="custom" || providerMode=="mutation") && "unavailable" in options->"unavailable";q.getString("id").startsWith("real_")->"read";q.getString("id").startsWith("formula_")->"formula";q.getString("id").startsWith("units_")->"preserved";q.getString("id").startsWith("argument_")->"bound";q.getString("id")=="read"->"scalar_0";q.getString("id")=="double"->"part_double";else->options.last()},options))};JSONObject().put("answers",answers).toString()}
-                    "custom-whole"->if(providerMode=="mutation")"""<classes>import * as probe from "host/probe"; export class Load {sequence:number;} export class Loaded { value:string; }</classes><fields>value: string = "Unavailable";</fields><functions>export function start(state:AppState,action:Load):AppState {return {value:state.value};} export async function load(state:AppState,action:Load):Promise<Loaded> {let message:string="ADMITTED"; try { let changed:boolean=await probe.write(1); message=JSON.stringify(changed) as string; } catch(unknownError) { let error:Error = unknownError as Error; message=error.name; } return {value:message};} export function loaded(state:AppState,action:Loaded):AppState {return {value:action.value};}</functions><view>import * as app from "./experience";import * as ui from "./platform.dealui-pack";export view Panel(state:app.AppState):View {ui.Column(){ui.Button(text:"Load",value:0,onClick:action app.Load {sequence:payload}) ui.Text(text:state.value)}}</view>""" else """<classes>import * as probe from "host/probe"; export class Load {sequence:number;} export class Loaded { value:string; }</classes><fields>value: string = "Unavailable";</fields><functions>export function start(state:AppState,action:Load):AppState {return {value:state.value};} export async function load(state:AppState,action:Load):Promise<Loaded> {let value:number=await probe.read();return {value:JSON.stringify(value) as string};} export function loaded(state:AppState,action:Loaded):AppState {return {value:action.value};}</functions><view>import * as app from "./experience";import * as ui from "./platform.dealui-pack";export view Panel(state:app.AppState):View {ui.Column(){ui.Button(text:"Load",value:0,onClick:action app.Load {sequence:payload}) ui.Text(text:state.value)}}</view>"""
+                    "planning"->if(providerMode=="scalar-argument")"""{"title":"Scalar argument","inputs":[{"id":"value","label":"Value","kind":"count","measure":"count","value":21,"min":0,"max":100}],"constants":[],"requirements":[],"needs":[{"id":"read","type":"live","words":"Read actual result for value","reads":["value"],"spec":{"label":"Scalar","measure":"number","unit":"","query":"host/probe.read"}},{"id":"double","type":"figure","words":"Double result","reads":["read"],"spec":{"label":"Doubled","format":"plain","unit":"","formula":"read*2","example":{"inputs":{"read":42},"result":84}}}],"questions":[]}""" else if(providerMode=="custom")"""{"title":"Explicit provider","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"read","type":"action","words":"Explicitly load the provider value","quote":"Explicitly load the provider value","reads":[],"spec":{"on":"other","operation":"host/probe/read"}}],"questions":[]}""" else if(providerMode=="mutation")"""{"title":"Explicit provider","inputs":[],"constants":[{"id":"value","label":"Fixture value","value":1,"measure":"count"}],"requirements":[],"needs":[{"id":"write","type":"action","words":"Stage the fixture value for native review","quote":"Stage the fixture value for native review","reads":["value"],"spec":{"on":"other","operation":"host/probe/write","arguments":{"value":"value"}}}],"questions":[]}""" else """{"title":"Scalar provider","inputs":[],"constants":[],"requirements":[],"needs":[{"id":"read","type":"live","words":"Explicitly read the scalar value","reads":[],"spec":{"label":"Scalar","measure":"number","unit":"","query":"host/probe.read"}},{"id":"double","type":"figure","words":"Double the actual result","reads":["read"],"spec":{"label":"Doubled","format":"plain","unit":"","formula":"read*2","example":{"inputs":{"read":42},"result":84}}}],"questions":[]}"""
+                    "selection-first","selection-second","alignment"->{
+                        // Exercise the whole writer with the issued exact-name action, not an ordinary
+                        // operation button. No rejected selection answer can bind a different function.
+                        if(request.stage=="selection-second" && providerMode in listOf("custom","mutation"))return@InferenceProvider ""
+                        val issued=questions(request.questions);val answers=JSONArray()
+                        for(i in 0 until issued.length()){
+                            val q=issued.getJSONObject(i);val id=q.getString("id");val opts=q.getJSONArray("options")
+                            val options=(0 until opts.length()).map{opts.getJSONObject(it).getString("id")}
+                            val selected=when {
+                                id.startsWith("real_")->"read"
+                                id.startsWith("formula_")->"formula"
+                                id.startsWith("units_")->"preserved"
+                                id.startsWith("argument_")->"bound"
+                                id.startsWith("multistep_")->"preserve"
+                                id.startsWith("ownership_")->"authored"
+                                id.startsWith("addition_")->"existing"
+                                id=="read"->"scalar_0"
+                                id=="double"->"part_double"
+                                else->"unavailable"
+                            }
+                            answers.put(answer(id,selected,options))
+                        }
+                        JSONObject().put("answers",answers).toString()
+                    }
+                    "custom-whole"->{
+                        check(providerMode=="custom" || providerMode=="mutation"){"Unexpected whole writer for $providerMode: $providerStages; ${request.diagnostics}"}
+                        val call=if(providerMode=="mutation")"probe.write(state.value)" else "probe.read()"
+                        val type=if(providerMode=="mutation")"boolean" else "number"
+                        """<classes>import * as probe from "host/probe"; export class Load {sequence:number;} export class Loaded {accepted:boolean; code?:string; text?:string;}</classes><fields>value: number = 1; status: string = "Unavailable";</fields><functions>export function start(state:AppState,action:Load):AppState {return {value:state.value,status:state.status};} export async function load(state:AppState,action:Load):Promise<Loaded> {let result:$type=await $call;return {accepted:true,text:JSON.stringify(result) as string};} export function loaded(state:AppState,action:Loaded):AppState {let status:string="Unavailable";if (action.accepted && typeof action.text === "string") { status=action.text as string; } if (!action.accepted && typeof action.code === "string") { status=action.code as string; } return {value:state.value,status:status};}</functions><view>import * as app from "./experience";import * as ui from "./platform.dealui-pack";export view Panel(state:app.AppState):View {ui.Column(){ui.Button(text:"Load",value:0,onClick:action app.Load {sequence:payload}) ui.Text(text:state.status)}}</view>"""
+                    }
                     "coverage"->coveredAnswers(request.questions)
                     "lookup"->request.input.substringAfter("\nMISSING NEED\n").substringBefore("\n").let { need -> JSONObject().put("need",need).put("status","refused").put("refusal","No reusable fixture section").put("needs",JSONArray(listOf(need))).toString() }
                     else->error("Unexpected provider stage ${request.stage}: ${request.diagnostics}")
@@ -148,7 +200,9 @@ class CutoverInstrumentation : Instrumentation() {
             })
             Embedding.open(targetContext,providerConfig,listOf(provider)).use { api->
                 api.grant("host/probe")
-                val experience=api.generate(api.request("Provider fixture","Explicitly load the provider value",api.snapshot(WireType("record"),"{}")))
+                val intent=if(providerMode=="mutation")"Stage the fixture value for native review" else "Explicitly load the provider value"
+                val experience=api.generate(api.request("Provider fixture",intent,api.snapshot(WireType("record"),"{}")))
+                check(providerStages.contains("custom-whole")== (providerMode in listOf("custom","mutation"))){"Unexpected provider route for $providerMode: $providerStages"}
                 check(providerCalls==0){"Isolated checking or preparation read a provider"}
                 val session=api.run(experience);val initial=api.next(session,"").snapshot;check(providerCalls==0)
                 fun load(tree:JSONObject) { val button=ViewTree.nodes(tree).first{it.optString("component")=="ui.Button"};api.dispatch(session,ViewTree.actionSlot(button)!!,ViewTree.number(button,"value")?.toString()) }
@@ -161,7 +215,7 @@ class CutoverInstrumentation : Instrumentation() {
                     val refusal=android.os.SystemClock.elapsedRealtime()+5000
                     var refused=api.next(session,"").snapshot
                     while(!refused.tree.toString().contains("DENIED") && android.os.SystemClock.elapsedRealtime()<refusal){Thread.sleep(20);refused=api.next(session,"").snapshot}
-                    check(refused.fault.isEmpty() && refused.tree.toString().contains("DENIED")){"A mutating-classified function called from a model-authored effect was not refused: ${refused.json()}"}
+                    check(refused.version>initial.version && refused.fault.isEmpty() && refused.tree.toString().contains("DENIED")){"A mutating-classified function called from a model-authored effect was not refused: ${refused.json()}"}
                     Thread.sleep(100);check(providerCalls==0){"A mutating-classified function called from a model-authored effect issued a provider call"}
                 } else {
                 load(initial.tree)
