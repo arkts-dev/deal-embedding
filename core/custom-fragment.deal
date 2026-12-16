@@ -16,6 +16,9 @@ export function viewGuidance(): string {
     +"  }\n}\nEND EXAMPLE VIEW\n"
     +"EMBEDDING EVENT RULE\nFor every bound event that declares a payload, use payload (scalar) or payload.field (structured) in at least one compatible nominal action field. Empty actions and bindings that use only constants or state fail this rule. Bind row identity separately from an item field, not from payload or a list index. For payload-free events such as BackHandler.onBack, bind an empty nominal action; do not reference payload.";
 }
+export function localDealGuidance(): string {
+  return "LOCAL DEAL SOURCE\nIn classes, field initializers and functions, refer to AppState and local types/functions by bare name. The app alias belongs only in the Deal UI view, not in DEAL. DEAL has no object spread. Return an explicit record: list every owned field, using state.field for each unchanged field. Use the same rule for owned rows; do not mutate borrowed values.";
+}
 export function responseContract(): string {
   return "RESPONSE FORMAT\nReturn only <classes>...</classes><fields>...</fields><functions>...</functions><view>...</view>, each once. No Markdown fences, preamble or trailing commentary. Only view must be nonempty.\nOnly the fields region uses name: Type = expression; composer notation. An expression over state declares one calculation the composer recomputes and prepares, so no reducer writes it and the view binds its prepared <name>_display under <name>_ready; any other expression seeds an authoritative input or result. Class fields in classes use name: Type; with values supplied at construction sites. Implement the original task, not this grammar notation.";
 }

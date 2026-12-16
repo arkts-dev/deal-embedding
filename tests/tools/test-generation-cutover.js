@@ -563,6 +563,9 @@ async function run(mode){
     const guidance=writes[0].input.split('\nDEAL UI SYNTAX\n')[1].split('\nRESPONSE FORMAT\n')[0];
     assert(guidance.includes('It does not prove a present value is nonnull.'));
     assert(guidance.includes('Use Object.hasOwn only in DEAL code, not in views.'));
+    const localDeal=writes[0].input.split('\nLOCAL DEAL SOURCE\n')[1].split('\nDEAL UI SYNTAX\n')[0];
+    assert(localDeal.includes('The app alias belongs only in the Deal UI view'));
+    assert(localDeal.includes('DEAL has no object spread. Return an explicit record'));
     const example=writerExample(writes[0].input);
     assert(example.includes('When(has(state.row.entry))')&&example.includes('Else When(')&&example.includes('Else {'));
     assert(example.includes('ForEach(state.rows, row: app.Row, key: row.id)')&&example.includes('decimals: 2'));
@@ -574,6 +577,8 @@ async function run(mode){
     assert(!edit.input.includes('\nRESPONSE FORMAT\n'));assert(!edit.diagnostics.includes('\nRESPONSE FORMAT\n'));
     assert(edit.input.includes('Return one raw JSON edit object only'));
     assert.equal(writerExample(edit.input),example);
+    assert(edit.input.includes('\nLOCAL DEAL SOURCE\n'+localDeal+'\nDEAL UI SYNTAX\n'));
+    assert.equal(edit.previous,'','an exact revision repair must not train on a rejected or superseded reply');
     assert.match(acceptedSource.dealui,/ForEach\(state\.f_whole_rows, row: app\.f_whole_Row, key: row\.id\)/);
     assert.deepEqual(writes.map(r=>[r.ask,r.maxTokens,r.thinking]),[[1,8000,false],[2,8000,false]]);
    }

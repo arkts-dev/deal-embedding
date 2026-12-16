@@ -15,6 +15,16 @@ spec.loader.exec_module(runner)
 
 
 class Evidence(unittest.TestCase):
+    def test_exit_reflects_journey_results(self):
+        def result(status):
+            return {'report': {'status': status}}
+
+        self.assertEqual(runner.report_exit([result('checked')] * 4), 0)
+        for status in ('failed', 'blocked', 'initialized', None):
+            with self.subTest(status=status):
+                self.assertEqual(runner.report_exit([result('checked')] * 3 + [result(status)]), 1)
+        self.assertEqual(runner.report_exit([]), 1)
+
     def test_original_objects_and_order(self):
         raw, scenarios = runner.scenario_inputs(ROOT / 'tests/scenarios/requests.json')
         self.assertEqual(json.loads(raw), scenarios)

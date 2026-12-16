@@ -136,7 +136,13 @@ def main():
         print(name, report.get('status'), str(report.get('elapsedMs')) + 'ms',
               str(summary['inferenceCalls']) + ' calls', report.get('failure', '').split('\n')[0], flush=True)
     assert (ROOT / 'tests/scenarios/requests.json').read_bytes() == raw
+    return report_exit(results)
+
+
+def report_exit(results):
+    # adb reports transport success even when instrumentation explicitly fails a journey.
+    return 0 if results and all(row['report'].get('status') == 'checked' for row in results) else 1
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
