@@ -495,6 +495,14 @@ async function run(mode){
     assert(edit.diagnostics.includes('This event supplies number'));
     assert(edit.diagnostics.includes('onChange: action app.f_whole_Change {field: payload}'));
     assert(edit.diagnostics.includes('bind row identity separately'));
+    const write=asks.find(r=>r.stage==='custom-whole');assert(write);
+    const rule=write.input.split('\nEMBEDDING EVENT RULE\n')[1].split('\nRESPONSE FORMAT\n')[0];
+    assert(rule.includes('payload (scalar) or payload.field (structured) in at least one compatible nominal action field'));
+    assert(rule.includes('Empty actions and bindings that use only constants or state fail this rule.'));
+    assert(rule.includes('Bind row identity separately from an item field'));
+    assert(rule.includes('For payload-free events such as BackHandler.onBack, bind an empty nominal action'));
+    assert(edit.input.includes('\nEMBEDDING EVENT RULE\n'+rule+'\nCURRENT ISSUED SOURCE REVISION\n'));
+    assert(!edit.input.includes('\nRESPONSE FORMAT\n'));
     assert(acceptedSource.dealui.includes('value: payload'));
     assert.equal(edit.maxTokens,2000);assert.equal(edit.thinking,false);
    }
