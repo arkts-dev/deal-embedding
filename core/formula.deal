@@ -433,24 +433,39 @@ function applyCall(code: number, first: number, second: number): number {
   return Math.pow(first,second);
 }
 export function evaluate(prepared: Program, id: string, value: number): number {
+  // The prepared program is checked once at entry; the loop reads local bindings rather than revalidating the
+  // whole program for every instruction of every probed value.
+  let codes: number[] = prepared.ops; let datas: number[] = prepared.args; let literals: number[] = prepared.literals;
+  let operands: Operand[] = prepared.operands;
   let stack: number[] = []; let top: number = 0; let index: number = 0;
-  while (index < prepared.ops.length) {
-    let code: number = prepared.ops[index]; let data: number = prepared.args[index]; index = index+1;
-    if (code === 1) { stack[top] = prepared.literals[data]; top = top+1; continue; }
+  while (index < codes.length) {
+    let code: number = codes[index]; let data: number = datas[index]; index = index+1;
+    if (code === 1) { stack[top] = literals[data]; top = top+1; continue; }
     if (code === 2) {
-      let operand: Operand = prepared.operands[data];
+      let operand: Operand = operands[data];
       if (operand.id === id) { stack[top] = value; top = top+1; continue; }
       if (Object.hasOwn(operand,"datum")) { stack[top] = operand.datum as number; top = top+1; continue; }
       if (Object.hasOwn(operand,"value")) { stack[top] = operand.value as number; top = top+1; continue; }
-      return undecided();
+      // An absent datum is undecidable data, not a reason to abort a lazy branch that will never select it:
+      // it travels as NaN until a conditional discards the unchosen arm.
+      stack[top] = undecided(); top = top+1; continue;
     }
-    if (code === 3) { top = top-1; stack[top] = -stack[top]; top = top+1; continue; }
-    if (code === 4) { top = top-1; stack[top] = stack[top] === 0 ? 1 : 0; top = top+1; continue; }
-    if (code === 5) { let alternate: number = stack[top-1]; let consequent: number = stack[top-2]; let test: number = stack[top-3]; top = top-3; stack[top] = test !== 0 ? consequent : alternate; top = top+1; continue; }
-    if (code >= 10 && code <= 21) { let right: number = stack[top-1]; let left: number = stack[top-2]; top = top-2; stack[top] = applyBinary(code,left,right); top = top+1; continue; }
+    if (code === 3) { top = top-1; if (stack[top] === stack[top]) { stack[top] = -stack[top]; } top = top+1; continue; }
+    if (code === 4) { top = top-1; if (stack[top] === stack[top]) { stack[top] = stack[top] === 0 ? 1 : 0; } top = top+1; continue; }
+    if (code === 5) {
+      let alternate: number = stack[top-1]; let consequent: number = stack[top-2]; let test: number = stack[top-3]; top = top-3;
+      stack[top] = test !== test ? undecided() : (test !== 0 ? consequent : alternate); top = top+1; continue;
+    }
+    if (code >= 10 && code <= 21) {
+      let right: number = stack[top-1]; let left: number = stack[top-2]; top = top-2;
+      stack[top] = left !== left || right !== right ? undecided() : applyBinary(code,left,right); top = top+1; continue;
+    }
     if (code >= 30 && code <= 37) {
-      if (data === 2) { let second: number = stack[top-1]; let first: number = stack[top-2]; top = top-2; stack[top] = applyCall(code,first,second); top = top+1; }
-      else { top = top-1; stack[top] = applyCall(code,stack[top],0); top = top+1; }
+      if (data === 2) {
+        let second: number = stack[top-1]; let first: number = stack[top-2]; top = top-2;
+        stack[top] = first !== first || second !== second ? undecided() : applyCall(code,first,second); top = top+1;
+      }
+      else { top = top-1; if (stack[top] === stack[top]) { stack[top] = applyCall(code,stack[top],0); } top = top+1; }
       continue;
     }
     return undecided();

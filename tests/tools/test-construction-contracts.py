@@ -132,7 +132,7 @@ assert 'export function minorUnits(unit: string): boolean' in grounding_source a
     'a minor-unit money input admits a fractional example the emitted control can never hold'
 assert 'export function unitScale(unit: string): number { if (minorUnits(unit)) { return 2; } return 0; }' in grounding_source, \
     'the money scale and the minor-unit domain are decided by two different predicates'
-assert 'resultCase(format,unit,folded.number as number,"the value the formula computes at the example")' in grounding_source, \
+assert 'resultCase(format,unit,foldedValue,"the value the formula computes at the example")' in grounding_source, \
     'the declared result case is judged on the example claim instead of the value the formula computes'
 assert 'export function resultCaseSource(format: string, unit: string, value: string): string' in grounding_source and \
     'grounding.resultCaseSource(figure.format,figure.unit,figure.expression.source)' in parts_source, \

@@ -83,11 +83,14 @@ export function minorUnits(unit: string): boolean {
   return rest.trim() !== text;
 }
 // The emitted form of the exponent test, so the shipped readiness and the grounder apply one rule: scaling a value by
-// the exponent's decades leaves no fraction, tolerating the binary64 error of the scaling itself.
+// the exponent's decades leaves no fraction, tolerating the binary64 error of the scaling itself. A whole minor-unit
+// value is not a scaling of another amount: it is an integer itself, so at magnitude above 2^52 where the two-ulp
+// tolerance reaches half a unit, a half minor unit is still not a whole minor unit.
 export function representableSource(value: string, exponent: number): string {
   // With no declared scale only the exactness bound applies, which is the term the emitted money draft and figure
   // readiness state.
   if (exponent < 0) { return "(Math.abs("+value+") <= 9007199254740991)"; }
+  if (exponent === 0) { return "(Math.abs("+value+") <= 9007199254740991 && Math.floor("+value+") === ("+value+"))"; }
   let scaled: string = "("+value+" * "+String(Math.pow(10,exponent))+")";
   // The exactness bound and the two-ulp tolerance are the ones the grounder's own comparison applies, so the shipped
   // readiness and this policy accept and reject the same amounts at every size.
@@ -114,6 +117,7 @@ export function representableAt(value: number, exponent: number): boolean {
   // A value whose unit declares no scale is still bounded by exact minor-unit arithmetic, exactly as the emitted
   // readiness states it.
   if (exponent < 0) { return Math.abs(value) <= 9007199254740991; }
+  if (exponent === 0) { return Math.abs(value) <= 9007199254740991 && Math.floor(value) === value; }
   let scaled: number = value*Math.pow(10,exponent);
   if (!(Math.abs(scaled) <= 9007199254740991)) { return false; }
   let nearest: number = Math.round(scaled);
@@ -121,8 +125,8 @@ export function representableAt(value: number, exponent: number): boolean {
 }
 // One editable control's reachable values: the domain its emitted draft admits, clamped by its declared bounds. A minute
 // of the day is the whole day; a count, a date and an amount expressed in whole minor units are whole numbers; an amount
-// at a major currency's scale is whole hundredths. A domain of at most ENUMERATED values is probed value by value, and a
-// wider one is probed at its ends, at the values nearest the start of the domain and at evenly spaced values across it.
+// at a major currency's scale is whole hundredths. A bounded whole-number domain is judged at every reachable value, and a
+// grid whose reachable count exceeds the validation work bound is left unchecked rather than sampled as proof.
 class Domain { probes: number[]; empty: boolean; complete: boolean; low: number; high: number; step: number; }
 function wholeDomain(low: number, high: number, step: number): Domain {
   let probes: number[] = [];
@@ -134,6 +138,22 @@ function emptyDomain(): Domain { let probes: number[] = []; return {probes:probe
 // The bounded number of reachable values probed from a one-sided bound, so an undeclared side stays unbounded instead
 // of being defaulted to zero while the sweep still stays finite.
 function swept(): number { return 8; }
+// The most reachable values one grounding check may judge. A complete grid beyond it is not sampled and treated as
+// proven: the result case stays unchecked for the values the bounded work could not judge.
+function validationWork(): number { return 16384; }
+// The most combinations a joint check may judge, kept small so a broadly grounded figure stays inside the lane's
+// settle budget while still catching the small joint domains that motivate it. A wider joint domain stays unchecked
+// instead of being sampled as proof.
+function jointWork(): number { return 1000; }
+// The number of values a domain contributes, counted from its bounds rather than walked one increment at a time so a
+// singleton at the top of the safe integer range cannot stick on an unrepresentable increment.
+function domainValues(domain: Domain): number {
+  if (!domain.complete) { return domain.probes.length; }
+  if (!(domain.step > 0)) { return -1; }
+  let span: number = (domain.high-domain.low)/domain.step;
+  if (!Number.isFinite(span) || span < 0) { return -1; }
+  return Math.floor(span)+1;
+}
 // A declared bound snapped to the decimal grid the control holds, using the same magnitude-aware tolerance the
 // representability predicate uses: a whole-cent bound a fraction of an ulp off its integer is that integer, and a
 // bound below the grid's step is tightened to the first reachable value instead of changing with the ulp.
@@ -203,13 +223,6 @@ function reachableDomain(input: plans.Input, source: string): Domain {
   if (boundedLow) { probes[probes.length] = low; for (let value of boundedSweep(low, step, 1)) { probes[probes.length] = value; } return sampledDomain(probes); }
   if (boundedHigh) { probes[probes.length] = high; for (let value of boundedSweep(high, step, -1)) { probes[probes.length] = value; } return sampledDomain(probes); }
   return sampledDomain(probes);
-}
-// The declared result case of one probed value, judged exactly as a published value is.
-function rejectIfOutsideCase(format: string, unit: string, evaluated: formula.Expression, where: string): void {
-  if (evaluated.fault !== "") { s.reject(evaluated.fault); }
-  if (evaluated.type === "boolean") { if (!Object.hasOwn(evaluated,"boolean")) { s.reject(where+": the comparison is not decidable"); } return; }
-  if (!Object.hasOwn(evaluated,"number")) { s.reject(where+": the value is not decidable"); }
-  resultCase(format,unit,evaluated.number as number,where);
 }
 function inputOf(plan: plans.Plan, id: string): plans.Input | null {
   for (let input of plan.inputs) { if (input.id === id) { return input; } }
@@ -329,40 +342,97 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
     }
   }
   // Changes to the editable input: the formula must stay in the declared result case across the values the emitted control
-  // can really hold, so an example that only holds at one point is a contradiction.
+  // can really hold, so an example that only holds at one point is a contradiction. The joint probe judges the
+  // combinations of every editable operand, not one operand at a time, so a product that is only fractional when both
+  // inputs reach their bounds is found; when the combinations exceed the work bound the result stays unchecked instead
+  // of being proven by samples.
+  let jointIds: string[] = [];
+  let jointInputs: plans.Input[] = [];
+  let jointDomains: Domain[] = [];
   for (let operand of operands) {
     let input: plans.Input | null = inputOf(plan,operand.id);
     if (input === null) { continue; }
     let reachable: Domain = reachableDomain(input,source);
     if (reachable.empty) { s.reject("the declared bounds of "+input.id+" admit no value its control can hold"); }
-    let prepared: formula.Program = formula.program(source,probed(operands,example,"",0));
-    if (reachable.complete) {
-      // Every reachable value of a bounded whole-number domain is judged, folded from one prepared program.
-      let step: number = reachable.low;
-      while (step <= reachable.high) {
-        let computed: number = formula.evaluate(prepared,input.id,step);
-        let where: string = "the formula at "+input.id+" = "+s.encode(step);
+    jointIds[jointIds.length] = input.id;
+    jointInputs[jointInputs.length] = input;
+    jointDomains[jointDomains.length] = reachable;
+  }
+  let prepared: formula.Program = formula.program(source,probed(operands,example,"",0));
+  // Only exact bounded whole-number domains give a joint reachable set: crossing sampled probe points would judge
+  // combinations the control does not hold and mistake probe rounding for a reachable contradiction.
+  let joint: boolean = jointIds.length > 1;
+  let jointCount: number = 1;
+  for (let domain of jointDomains) {
+    let count: number = domainValues(domain);
+    if (!domain.complete || count <= 0 || count > jointWork() || jointCount > jointWork()/count) { joint = false; }
+    else { jointCount = jointCount*count; }
+  }
+  if (joint) {
+    let jointPrepared: formula.Program = formula.program(source,probed(operands,example,"",0));
+    let positions: number[] = [];
+    for (let index: number = 0; index < jointIds.length; index = index+1) { positions[index] = 0; }
+    let done: boolean = false;
+    while (!done) {
+      let where: string = "the formula at ";
+      let first: boolean = true;
+      for (let index: number = 0; index < jointIds.length; index = index+1) {
+        let domain: Domain = jointDomains[index];
+        let value: number = domain.low+positions[index]*domain.step;
+        for (let operand of jointPrepared.operands) { if (operand.id === jointIds[index]) { operand.datum = value; } }
+        if (!first) { where = where+", "; }
+        where = where+jointIds[index]+" = "+String(value);
+        first = false;
+      }
+      let computed: number = formula.evaluate(jointPrepared,"",0);
+      if (computed !== computed) { s.reject(where+": the value is not decidable"); }
+      resultCase(format,unit,computed,where);
+      let index: number = jointIds.length-1; let carry: boolean = true;
+      while (index >= 0 && carry) {
+        let count: number = domainValues(jointDomains[index]);
+        positions[index] = positions[index]+1;
+        if (positions[index] < count) { carry = false; }
+        else { positions[index] = 0; index = index-1; }
+      }
+      if (carry) { done = true; }
+    }
+  } else {
+    for (let position: number = 0; position < jointInputs.length; position = position+1) {
+      let input: plans.Input = jointInputs[position];
+      let reachable: Domain = jointDomains[position];
+      if (reachable.complete) {
+        let count: number = domainValues(reachable);
+        // Every reachable value within the work bound is judged from one prepared program; a wider grid is left
+        // unchecked rather than sampled as proof.
+        if (!(count > 0) || count > validationWork()) { continue; }
+        let index: number = 0;
+        while (index < count) {
+          let step: number = reachable.low+index*reachable.step;
+          let computed: number = formula.evaluate(prepared,input.id,step);
+          let where: string = "the formula at "+input.id+" = "+String(step);
+          if (computed !== computed) { s.reject(where+": the value is not decidable"); }
+          resultCase(format,unit,computed,where);
+          index = index+1;
+        }
+        continue;
+      }
+      for (let boundary of reachable.probes) {
+        let computed: number = formula.evaluate(prepared,input.id,boundary);
+        let where: string = "the formula at "+input.id+" = "+String(boundary);
         if (computed !== computed) { s.reject(where+": the value is not decidable"); }
         resultCase(format,unit,computed,where);
-        step = step+reachable.step;
       }
-      continue;
-    }
-    for (let boundary of reachable.probes) {
-      rejectIfOutsideCase(format,unit,formula.fold(prepared,input.id,boundary),"the formula at "+input.id+" = "+s.encode(boundary));
     }
   }
   // The result case is judged on the value the formula actually computes at the issued example, not on the value the
   // example claims: a pair that agrees only within the example tolerance still has to publish a value the figure's
   // declared case admits. A calculation that must round says so in the formula it publishes.
-  let foldedOperands: formula.Operand[] = probed(operands,example,"",0);
-  let folded: formula.Expression = formula.compile(source,foldedOperands);
-  if (folded.fault !== "") { s.reject(folded.fault); }
-  if (folded.type === "boolean") {
-    if (!Object.hasOwn(folded,"boolean")) { s.reject("the example does not decide the comparison the figure publishes"); }
+  let foldedValue: number = formula.evaluate(prepared,"",0);
+  if (expression.type === "boolean") {
+    if (foldedValue !== foldedValue) { s.reject("the example does not decide the comparison the figure publishes"); }
   } else {
-    if (!Object.hasOwn(folded,"number")) { s.reject("the example does not decide the value the figure publishes"); }
-    resultCase(format,unit,folded.number as number,"the value the formula computes at the example");
+    if (foldedValue !== foldedValue) { s.reject("the example does not decide the value the figure publishes"); }
+    resultCase(format,unit,foldedValue,"the value the formula computes at the example");
   }
 }
 export function main(): void { return; }

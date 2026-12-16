@@ -2255,6 +2255,17 @@ export function figureRejects(): string {
   insist((averageDomain).includes("Math.round"),"the emitted money draft domain carries no declared unit scale: "+averageDomain);
   insist(grounding.representableAt(1.01,2) && !grounding.representableAt(1.005,2),"the money scale predicate admits or refuses the wrong hundredth");
   insist(grounding.representableAt(1235011.41,2) && !grounding.representableAt(1000000000.375,2) && !grounding.representableAt(1000000000.0000005,2),"the money scale predicate does not hold at every magnitude");
+  // A whole minor unit is an integer itself: a half minor unit at 2^50 is still fractional where the scaled
+  // tolerance alone would have swallowed it, in the predicate and the emitted readiness and draft domain alike.
+  insist(!grounding.representableAt(1125899906842624.5,grounding.moneyExponent("cents")) && grounding.representableAt(1125899906842624,grounding.moneyExponent("cents")),"a fractional half minor unit at large magnitude is admitted as whole minor units");
+  let minorReadyPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"USD cents\",\"value\":250,\"min\":0,\"max\":300}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"USD cents\",\"formula\":\"price\",\"example\":{\"inputs\":{\"price\":250},\"result\":250}}}],\"questions\":[]}",[],[],"","");
+  let minorReadyDefinitions: parts.Definitions = parts.defineWithProviders(minorReadyPlan,[]);
+  groundedFigure(minorReadyDefinitions,"amount","a whole minor-unit figure");
+  let minorReadyBuilt: parts.Built = parts.buildWithProviders(minorReadyPlan,minorReadyDefinitions,[{need:"amount",alternative:"part_amount",status:"selected",reason:""}],bindings.create([]),null,clockConfig());
+  let minorFigureReady: string = ""; let minorInputDomain: string = "";
+  for (let computation of minorReadyBuilt.computations) { if (computation.field === "amount") { minorFigureReady = computation.ready; } if (computation.field === "price") { minorInputDomain = computation.ready; } }
+  insist((minorFigureReady).includes("Math.floor") && (minorFigureReady).includes("9007199254740991"),"the emitted minor-unit figure readiness admits a fractional minor unit: "+minorFigureReady);
+  insist((minorInputDomain).includes("Math.floor") && (minorInputDomain).includes("9007199254740991"),"the emitted minor-unit draft domain admits a fractional minor unit: "+minorInputDomain);
   let datumPlan: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"seconds\",\"label\":\"Seconds\",\"kind\":\"amount\",\"measure\":\"seconds\",\"value\":30,\"min\":0,\"max\":600},{\"id\":\"repeats\",\"label\":\"Repeats\",\"kind\":\"count\",\"measure\":\"number\",\"value\":60,\"min\":1,\"max\":60}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"total\",\"type\":\"figure\",\"words\":\"Total\",\"reads\":[\"seconds\",\"repeats\"],\"spec\":{\"label\":\"Total\",\"format\":\"seconds\",\"unit\":\"s\",\"formula\":\"seconds * repeats\",\"example\":{\"inputs\":{\"seconds\":30,\"repeats\":60},\"result\":1800}}}],\"questions\":[]}",[],[],"","");
   groundedFigure(parts.defineWithProviders(datumPlan,[]),"total","an example datum is not a conversion factor");
   // A product shifts the money scale by the factor's own exponent exactly as the quotient of the same pair shifts it back.
@@ -2378,6 +2389,7 @@ export function inputDraftView(): string {
   insist((countDomain).includes("Math.floor(parseDraft(state.units_draft)) === parseDraft(state.units_draft)") && (countDomain).includes("parseDraft(state.units_draft) >= 0") && (countDomain).includes("parseDraft(state.units_draft) <= 12"),"an integral count draft lost its integrality or its declared bounds: "+countDomain);
   let moneyDomain: string = ""; for (let computation of built.computations) { if (computation.field === "committed") { moneyDomain = computation.ready; } }
   insist((moneyDomain).includes("Math.abs(parseDraft(state.committed_draft)) <= 9007199254740991"),"a money draft lost its exact minor-unit domain: "+moneyDomain);
+  insist((moneyDomain).includes("Math.floor(parseDraft(state.committed_draft)) === (parseDraft(state.committed_draft))"),"a minor-unit draft domain admits a fractional minor unit: "+moneyDomain);
   return s.encode(built.instance.fragment.view);
 }
 // The issued numeric presentation rule at the entry-field site. A prepared row text and the NumberText
