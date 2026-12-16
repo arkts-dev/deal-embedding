@@ -33,8 +33,26 @@ class PizzaStore(private val context: Context) {
 
     val deliveryCents = 500
     val address = "The Foundry, 12 Foundry Lane, Berlin"
+    val deliveryEntrance = "The Foundry stage entrance"
     val instructions = "Use the stage entrance. Deliver to Static Bloom's dressing room."
     val recipient = "Morgan (demo contact)"
+
+    /** The demo's recurring timetable, scoped to the requested service day and entrance. */
+    fun delivery(date: String, destination: String, requiredBy: String): JSONArray {
+        require(date.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))) { "date must be YYYY-MM-DD" }
+        val day = try { LocalDate.parse(date) } catch (_: java.time.format.DateTimeParseException) {
+            throw IllegalArgumentException("date must be a valid YYYY-MM-DD")
+        }
+        require(requiredBy.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))) { "requiredBy must be HH:mm in Europe/Berlin" }
+        val deadline = LocalTime.parse(requiredBy)
+        if (!destination.trim().equals(deliveryEntrance, ignoreCase = true)) return JSONArray()
+        fun instant(time: LocalTime): Long = day.atTime(time).atZone(PIZZA_ZONE).toInstant().toEpochMilli()
+        return JSONArray(windows.map { window ->
+            JSONObject().put("id", window.id).put("date", date).put("destination", deliveryEntrance)
+                .put("from", instant(window.from)).put("until", instant(window.until))
+                .put("meetsRequirement", window.until < deadline).put("deliveryCents", deliveryCents)
+        })
+    }
 
     fun item(id: String) = menu.firstOrNull { it.id == id }
     fun window(id: String) = windows.firstOrNull { it.id == id }

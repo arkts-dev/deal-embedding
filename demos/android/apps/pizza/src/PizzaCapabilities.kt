@@ -12,9 +12,9 @@ fun pizzaCapabilities(context: Context): NativeCapabilities {
     val contract = CapabilityContract("host/pizza", "Menu, dietary information, delivery windows and orders", listOf(
         CapabilityFunction("menu", "List the menu with prices, ingredients and dietary data", emptyList(),
             WireType("array", maximum = 32, element = WireType("record", fields = listOf(WireField("id", WireType("string")), WireField("name", WireType("string")), WireField("size", WireType("string")), WireField("diameterMm", WireType("number", minimumNumber = 1.0)), WireField("cents", WireType("number")), WireField("vegan", WireType("boolean")), WireField("vegetarian", WireType("boolean")), WireField("ingredients", WireType("string")), WireField("allergens", WireType("string")))))),
-        CapabilityFunction("delivery", "List delivery windows with whether each ends by requiredBy. requiredBy must be exactly HH:mm, 00:00..23:59, local Europe/Berlin time on the delivery day. Malformed times are rejected, never defaulted.", listOf(
-            Parameter("requiredBy", WireType("string"))),
-            WireType("array", maximum = 8, element = WireType("record", fields = listOf(WireField("id", WireType("string")), WireField("from", WireType("string")), WireField("until", WireType("string")), WireField("meetsRequirement", WireType("boolean")), WireField("deliveryCents", WireType("number")))))),
+        CapabilityFunction("delivery", "Read simulated daily delivery windows for the requested date and destination. date must be YYYY-MM-DD; requiredBy must be HH:mm (00:00..23:59) in Europe/Berlin. destination must name ${store.deliveryEntrance}. An unsupported destination returns no options. Times in the reply are epoch milliseconds on the requested date; no actual delivery is booked or promised.", listOf(
+            Parameter("date", WireType("string")), Parameter("destination", WireType("string")), Parameter("requiredBy", WireType("string"))),
+            WireType("array", maximum = 8, element = WireType("record", fields = listOf(WireField("id", WireType("string")), WireField("date", WireType("string")), WireField("destination", WireType("string")), WireField("from", WireType("number")), WireField("until", WireType("number")), WireField("meetsRequirement", WireType("boolean")), WireField("deliveryCents", WireType("number")))))),
         CapabilityFunction("proposeOrder", "Stage an order for native review", listOf(
             Parameter("items", WireType("string")), Parameter("windowId", WireType("string")),
             Parameter("recipient", WireType("string"))),
@@ -27,11 +27,7 @@ fun pizzaCapabilities(context: Context): NativeCapabilities {
             .put("diameterMm", item.diameterMm).put("cents", item.cents).put("vegan", item.vegan).put("vegetarian", item.vegetarian)
             .put("ingredients", item.ingredients).put("allergens", item.allergens) }) },
         "delivery" to { args ->
-            val text = args.getString(0)
-            require(text.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))) { "requiredBy must be HH:mm in Europe/Berlin" }
-            val required = java.time.LocalTime.parse(text)
-            JSONArray(store.windows.map { window -> JSONObject().put("id", window.id).put("from", window.from.toString()).put("until", window.until.toString())
-                .put("meetsRequirement", window.until <= required).put("deliveryCents", store.deliveryCents) })
+            store.delivery(args.getString(0), args.getString(1), args.getString(2))
         },
         "proposeOrder" to { args ->
             val prefs = context.getSharedPreferences("proposals", 0)

@@ -8,6 +8,7 @@ import org.json.*
 /** Actual packaged construction/compiler/Session. Inference inputs are explicit fixtures. */
 class CutoverInstrumentation : Instrumentation() {
     private var scenarioInput:String?=null
+    private var scenarioRestore=false
     private var scenarioDirectory="scenario-results"
     private var installedProvidersOnly=false
     private var compilerPackagingOnly=false
@@ -21,7 +22,7 @@ class CutoverInstrumentation : Instrumentation() {
     private var constructionOnly=false
     private var constructionMode:String?=null
     private var storageOnly=false
-    override fun onCreate(arguments: Bundle?) { compilerPackagingOnly=arguments?.getString("compilerPackaging")=="true";constructionMode=arguments?.getString("mode");constructionOnly=arguments?.getString("construction")=="true";storageOnly=arguments?.getString("storage")=="true";timerOnly=arguments?.getString("timer")=="true";targetsOnly=arguments?.getString("targets")=="true";providersOnly=arguments?.getString("providers")=="true";tabsOnly=arguments?.getString("tabs")=="true";scenarioInput=arguments?.getString("scenarios");scenarioDirectory=arguments?.getString("scenarioDirectory")?:scenarioDirectory;require(scenarioDirectory.matches(Regex("[a-z0-9-]+")));installedProvidersOnly=arguments?.getString("installedProviders")=="true";scenarioGateway=arguments?.getString("scenarioGateway")?:scenarioGateway;replaySource=arguments?.getString("replay")=="true";imagesOnly=arguments?.getString("images")=="true";super.onCreate(arguments); start() }
+    override fun onCreate(arguments: Bundle?) { scenarioRestore=arguments?.getString("scenarioRestore")=="true";compilerPackagingOnly=arguments?.getString("compilerPackaging")=="true";constructionMode=arguments?.getString("mode");constructionOnly=arguments?.getString("construction")=="true";storageOnly=arguments?.getString("storage")=="true";timerOnly=arguments?.getString("timer")=="true";targetsOnly=arguments?.getString("targets")=="true";providersOnly=arguments?.getString("providers")=="true";tabsOnly=arguments?.getString("tabs")=="true";scenarioInput=arguments?.getString("scenarios");scenarioDirectory=arguments?.getString("scenarioDirectory")?:scenarioDirectory;require(scenarioDirectory.matches(Regex("[a-z0-9-]+")));installedProvidersOnly=arguments?.getString("installedProviders")=="true";scenarioGateway=arguments?.getString("scenarioGateway")?:scenarioGateway;replaySource=arguments?.getString("replay")=="true";imagesOnly=arguments?.getString("images")=="true";super.onCreate(arguments); start() }
     override fun onStart() {
         val result=Bundle()
         try {
@@ -42,6 +43,7 @@ class CutoverInstrumentation : Instrumentation() {
             checkBudgetAssertions()
             checkEquipmentAssertions()
             checkJourneyObservation()
+            if(scenarioRestore){restoreScenario(result);return}
             scenarioInput?.let { runScenarios(it,result);return }
             fun answer(id:String,selected:String,options:List<String>)=JSONObject().put("id",id).put("selected",selected).put("probabilities",JSONArray(options.map { JSONObject().put("id",it).put("p",if(it==selected)1 else 0) }))
             fun questions(input:String)=JSONArray(input)
@@ -279,6 +281,66 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
             finish(-1,result)
         } catch(error:Throwable) {result.putString("failure",android.util.Log.getStackTraceString(error));finish(0,result)}
     }
+    private fun openScenario(store:String) = Embedding.open(targetContext,
+        EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),
+        trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}})
+
+    /** Second instrumentation invocation, in a new target app process. Never loads or generates source. */
+    private fun restoreScenario(result:Bundle) {
+        val directory=java.io.File(targetContext.filesDir,scenarioDirectory)
+        val manifest=JSONObject(directory.resolve("restore-input.json").readText())
+        val name=manifest.getString("scenario")
+        val report=JSONObject().put("scenario",name).put("status","failed")
+        val checks=JSONArray();val failures=JSONArray();val limitations=JSONArray()
+        try {
+            val pid=android.os.Process.myPid()
+            val started=android.os.Process.getStartElapsedRealtime()
+            check(pid!=manifest.getInt("pid") && started>manifest.getLong("processStart")){"Target app process did not relaunch"}
+            report.put("pid",pid).put("processStart",started)
+            openScenario(manifest.getString("store")).use { api ->
+                val experience=api.saved().single{it.id==manifest.getString("experience")}
+                val opened=api.run(experience)
+                val journey=Scenario(name,api,experience,directory,report,checks,limitations,mutableListOf(),opened,
+                    declaredCapabilities(manifest.getString("context")))
+                try {
+                    journey.trace(opened)
+                    check(journey.traces.isNotEmpty()){ "Missing reopened Session trace" }
+                    val restored=journey.snapshot()
+                    check(restored.fault.isEmpty()){restored.fault}
+                    check(ViewTree.draftSnapshot(restored.tree).toString()==manifest.getJSONArray("drafts").toString()){"Reopened drafts differ from edited drafts"}
+                    journey.expectCalls("$name.processReopen.noReplay",0)
+                    journey.evidence("process-reopened",restored.tree)
+                    if(name=="budget") {
+                        val expected=manifest.getJSONObject("editedResult")
+                        BudgetAssertions.result(restored.tree,expected.getLong("difference"),expected.getString("status"))
+                    } else {
+                        val expected=manifest.getJSONArray("results")
+                        if(ViewTree.typedResults(restored.tree).toString()!=expected.toString()) {
+                            check(ViewTree.stale(restored.tree)!=null){"Reopen neither restored the checked results nor disclosed stale evidence"}
+                        }
+                        journey.grantReads()
+                        journey.expectCalls("$name.processReopen.noAutomaticRefresh",0)
+                        journey.dispatchAllLoads("$name.processReopen.refresh")
+                        journey.await("$name.processReopen.recomputed",60000) { current ->
+                            current.fault.isEmpty() && journey.completedReadTargets().containsAll(journey.declared) &&
+                                ViewTree.typedResults(current.tree).toString()==expected.toString()
+                        }
+                        journey.assertReadOnly("$name.processReopen.readOnly")
+                    }
+                    journey.passed("New app process listed the retained Experience, restored its edited drafts without replay and verified its results")
+                    journey.closeLive()
+                    journey.writeEvents("$name-process-events.json")
+                    api.forget(experience)
+                    report.put("status","checked")
+                } finally { journey.closeLive() }
+            }
+        } catch(error:Throwable){recordScenarioFailure(report,failures,error)}
+        report.put("checks",checks).put("failures",failures)
+        directory.resolve("restore-report.json").writeText(report.toString())
+        result.putString("restored",report.toString())
+        finish(if(report.getString("status")=="checked") -1 else 0,result)
+    }
+
     /** Explicit paid-generation probe through production API and installed providers.
      * Inputs/outputs stay in private test files, never packaged fixture policy. */
     private fun runScenarios(input:String,result:Bundle) {
@@ -290,8 +352,9 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
             val scenario=scenarios.getJSONObject(index);val name=scenario.getString("name");require(name.matches(Regex("[a-z]+")))
             val report=JSONObject().put("scenario",name);val start=android.os.SystemClock.elapsedRealtime()
             val checks=JSONArray();val failures=JSONArray();val limitations=JSONArray()
+            val store="v08-scenario-"+name+"-"+java.util.UUID.randomUUID()
             try {
-                Embedding.open(targetContext,EmbeddingConfig("v08-scenario-"+name+"-"+java.util.UUID.randomUUID(),GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}}).use { api ->
+                openScenario(store).use { api ->
                     api.capture(true)
                     val discovered=api.refresh();report.put("discoveredModules",JSONArray(discovered.map{it.module}))
                     if(name!="budget" && discovered.isEmpty()) {
@@ -347,8 +410,12 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
                                 report.put("status","blocked").put("blocked",blocked)
                                 journey.limited("the $name acceptance journey","blocked: $blocked")
                             } else {
+                                if(!replaySource){
+                                    check(journey.completedReadTargets().containsAll(journey.declared)){"Required provider reads did not return successfully"}
+                                    journey.prepareProcessReopen(store,scenario.getString("context"))
+                                }
                                 report.put("status","checked")
-                                journey.passed("the $name acceptance journey completed through the packaged public APIs")
+                                journey.passed("the $name in-process checks completed through the packaged public APIs")
                             }
                         }
                     } catch(error:Throwable) {
@@ -356,7 +423,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
                     } finally {
                         runCatching{journey.closeLive()}
                         runCatching{journey.writeEvents()}
-                        runCatching{api.forget(experience)}
+                        if(!directory.resolve("restore-input.json").isFile)runCatching{api.forget(experience)}
                     }
                 }
             } catch(error:Throwable) {recordScenarioFailure(report,failures,error)}
@@ -752,6 +819,13 @@ internal object ViewTree {
         visit(tree)
         return result.sortedWith(compareBy({it.first},{it.second}))
     }
+    fun draftSnapshot(tree:JSONObject):JSONArray = JSONArray(nodes(tree).filter{component(it) in EDITABLE}.map { node ->
+        val value=props(node).filter { it.optString("name") in setOf("value","checked","selected","selection") }
+        JSONObject().put("component",component(node)).put("label",string(node,"label") ?: "")
+            .put("values",JSONArray(value.sortedBy{it.optString("name")})).toString()
+    }.sorted())
+    fun typedResults(tree:JSONObject):JSONArray = JSONArray(numbersSnapshot(tree,NUMERIC+INSTANT).filterNot { it.first.substringBefore('.') in EDITABLE }
+        .map { JSONArray().put(it.first).put(it.second) })
     /** Explicit stale/unready state published by a non-interactive node, never a button label. */
     fun stale(tree:JSONObject):String? {
         for(node in nodes(tree)) staleText(node)?.let{return it}
@@ -869,15 +943,22 @@ private class Scenario(val name:String,val api:ApplicationProtocol,val experienc
         session=null
         try{api.close(live)}catch(_:Throwable){}
     }
-    fun writeEvents() {
+    fun writeEvents(filename:String="$name-events.json") {
         val events=JourneyEvents.collect(api,traces)
-        java.io.File(directory,"$name-events.json").writeText(JSONArray(events).toString())
+        java.io.File(directory,filename).writeText(JSONArray(events).toString())
         report.put("providerCalls",JSONArray(events.filter{it.optString("stage")=="transport"&&it.optString("outcome")=="received"}.map{JourneyEvents.target(it)}))
     }
     fun calls():List<JSONObject> {
         val health=api.health()
         if(health.incomplete)failed("$name.observation","observation is incomplete (code='${health.code}', lost=${health.lost}); provider-call evidence cannot prove the journey")
         return JourneyEvents.calls(api,traces)
+    }
+    fun completedReadTargets():Set<String> {
+        calls() // Require a complete observation stream.
+        val events=JourneyEvents.collect(api,traces).filter{it.optString("stage")=="transport"}
+        val completed=events.filter{it.optString("outcome")=="completed"}.map{it.getString("span")}.toSet()
+        return events.filter{it.optString("outcome")=="sent"&&it.getString("span") in completed}
+            .map{JourneyEvents.target(it)}.toSet()
     }
     fun grantReads(){for(module in modules)api.grant(module)}
     fun revokeReads(){for(module in modules)api.revoke(module)}
@@ -1030,6 +1111,27 @@ private class Scenario(val name:String,val api:ApplicationProtocol,val experienc
         }
         evidence("ready-${latest.version}",latest.tree)
         return latest
+    }
+    fun prepareProcessReopen(store:String,context:String) {
+        // Pending-work checks finish by issuing a refresh. Wait for its actual terminal receipt before
+        // capturing the result to compare across processes.
+        val current=await("$name.processReopen.prepare",60000){it.fault.isEmpty() && JourneyEvents.pending(api,traces).isEmpty()}
+        var tree=current.tree
+        val editedResult=JSONObject()
+        if(name=="budget") {
+            tree=edit("budget.processReopen.edit",listOf("Approved"),"20000").tree
+            BudgetAssertions.result(tree,-250,"Under")
+            editedResult.put("difference",-250).put("status","Under")
+        } else {
+            val key=when(name){"departure"->"unloading";else->"budget"}
+            val value=when(name){"departure"->"16";"food"->formatNumber(79.0*100.0/budgetScale("food.processReopen.budget",editable("food.processReopen.budget",listOf("budget")).first,80.0));else->formatNumber(19.0*100.0/budgetScale("equipment.processReopen.budget",editable("equipment.processReopen.budget",listOf("budget")).first,20.0))}
+            tree=edit("$name.processReopen.edit",listOf(key),value).tree
+        }
+        val drafts=ViewTree.draftSnapshot(tree);check(drafts.length()>0 && drafts.toString()!=ViewTree.draftSnapshot(current.tree).toString()){ "Process-reopen edit did not change a published draft" }
+        val results=ViewTree.typedResults(tree);check(results.length()>0){"No typed results before process restart"}
+        directory.resolve("restore-input.json").writeText(JSONObject().put("scenario",name).put("experience",experience.id)
+            .put("store",store).put("pid",android.os.Process.myPid()).put("processStart",android.os.Process.getStartElapsedRealtime())
+            .put("context",context).put("drafts",drafts).put("results",results).put("editedResult",editedResult).toString())
     }
     fun reopen(location:String):UiSnapshot {
         val before=calls().size
@@ -1342,9 +1444,7 @@ private fun departureJourney(s:Scenario,initial:UiSnapshot) {
     s.dispatchSlot(load.second)
     s.waitForIncrease("departure.load",0)
     val loaded=s.await("departure.load",40000){s.hasAnyInstant(it.tree)}
-    val travel=s.travelMinutes(loaded.tree)
-    if(travel==null)s.limited("departure travel duration provenance","the typed returned travel duration is not published, so the expected instants are pinned to the fixture simulation's 29 and 55 minutes")
-    val travel12=travel?:29.0
+    val travel12=s.travelMinutes(loaded.tree)?:s.failed("departure.load.travel","missing typed travel duration from the provider")
     val departure12=960.0-15.0-travel12
     s.assertInstants("departure.loaded",loaded.tree,departure12,departure12-10.0)
     s.passed("the explicit authorized load computed departure ${departure12} and inspection ${departure12-10.0} minutes as typed instants")
@@ -1393,9 +1493,8 @@ private fun departureJourney(s:Scenario,initial:UiSnapshot) {
     s.dispatchSlot(reload.second)
     s.waitForIncrease("departure.reload",1)
     val reloaded=s.await("departure.reload",40000){s.hasAnyInstant(it.tree)}
-    val travel20=s.travelMinutes(reloaded.tree)
-    if(travel20==null)s.limited("departure 20 km travel duration provenance","the typed returned travel duration is not published, so the 20 km expectation is pinned to the fixture simulation's 55 minutes")
-    val departure20=960.0-15.0-(travel20?:55.0)
+    val travel20=s.travelMinutes(reloaded.tree)?:s.failed("departure.reload.travel","missing typed travel duration from the provider")
+    val departure20=960.0-15.0-travel20
     s.assertInstants("departure.reloaded",reloaded.tree,departure20,departure20-10.0)
     s.expectCalls("departure.reloadCalls",2);s.passed("20 km after the explicit reload gives departure ${departure20} and inspection ${departure20-10.0}")
     val invalid=s.invalidDraft("departure.invalid",listOf("distance"),listOf("-1")){tree->runCatching{s.assertWithdrawn("probe",tree,DEPARTURE_INSTANTS+INSPECTION_INSTANTS,ViewTree.INSTANT)}.isSuccess}

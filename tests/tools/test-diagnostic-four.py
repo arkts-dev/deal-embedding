@@ -16,13 +16,18 @@ spec.loader.exec_module(runner)
 
 class Evidence(unittest.TestCase):
     def test_exit_reflects_journey_results(self):
-        def result(status):
-            return {'report': {'status': status}}
+        def result(status='checked', restore='checked', calls=2, inference=True, restored_scenario='budget'):
+            return {'report': {'status': status, 'scenario': 'budget', 'inference': inference},
+                    'processReopen': {'status': restore, 'scenario': restored_scenario} if restore else None,
+                    'inferenceCalls': calls}
 
-        self.assertEqual(runner.report_exit([result('checked')] * 4), 0)
-        for status in ('failed', 'blocked', 'initialized', None):
-            with self.subTest(status=status):
-                self.assertEqual(runner.report_exit([result('checked')] * 3 + [result(status)]), 1)
+        self.assertEqual(runner.report_exit([result()] * 4), 0)
+        for row in [result(status) for status in ('failed', 'blocked', 'initialized', None)] + [
+            result(restore='failed'), result(restore=None), result(calls=0),
+            result(inference=False), result(restored_scenario='equipment'),
+        ]:
+            with self.subTest(row=row):
+                self.assertEqual(runner.report_exit([result()] * 3 + [row]), 1)
         self.assertEqual(runner.report_exit([]), 1)
 
     def test_original_objects_and_order(self):
@@ -50,6 +55,7 @@ class Evidence(unittest.TestCase):
                     tar.addfile(info, io.BytesIO(raw))
             result = runner.summarize(archive, 'private-budget')
             self.assertEqual(result['inferenceCalls'], 1)
+            self.assertIsNone(result['processReopen'])
             self.assertEqual(result['missingArtifacts'], ['gone'])
             self.assertEqual(result['responses'][0]['finish'], ['length'])
 
@@ -63,6 +69,7 @@ class Evidence(unittest.TestCase):
                 {'trace':'t','stage':'model-provider','outcome':'completed','parent':'selector','target':'jev '+json.dumps({'finish':'stop'})},
                 {'trace':'t','stage':'model-provider','outcome':'response','parent':'selector','artifact':'selection'}]
             files = {'files/private/reports.json':json.dumps([{'trace':'t'}]),
+                     'files/private/restore-report.json':json.dumps({'scenario':'food','status':'checked'}),
                      'files/embedding-log/ask.json':json.dumps({'id':'status','input':'lookup'}),
                      'files/embedding-log/selection.json':json.dumps({'answers':{'q':{'choice':'covered'}}}),
                      'files/embedding-log/events.jsonl':'\n'.join(map(json.dumps,events))}
@@ -71,6 +78,7 @@ class Evidence(unittest.TestCase):
                     raw=text.encode(); info=tarfile.TarInfo(name);info.size=len(raw)
                     tar.addfile(info,io.BytesIO(raw))
             result=runner.summarize(archive,'private')
+            self.assertEqual(result['processReopen'], {'scenario': 'food', 'status': 'checked'})
             self.assertEqual(result['asks'],[{'stage':'lookup','ask':2,'maxTokens':6000,'thinking':False,'diagnostics':''}])
             self.assertEqual(result['responses'][0]['finish'],['stop'])
 

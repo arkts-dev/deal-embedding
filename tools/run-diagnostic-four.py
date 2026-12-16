@@ -67,7 +67,12 @@ def summarize(archive, scenario):
                 if not finish and event.get('parent') in receipts:
                     finish = [receipts[event['parent']]['finish']]
                 responses.append({'artifact': artifact, 'usage': data.get('usage'), 'finish': finish})
-        return {'report': report, 'inferenceCalls': len(requests), 'asks': asks,
+        restore = None
+        try:
+            restore = json.load(tar.extractfile('files/' + scenario + '/restore-report.json'))
+        except KeyError:
+            pass
+        return {'report': report, 'processReopen': restore, 'inferenceCalls': len(requests), 'asks': asks,
                 'responses': responses, 'missingArtifacts': missing}
 
 
@@ -120,6 +125,21 @@ def main():
                     stderr=subprocess.STDOUT, timeout=600)
             except subprocess.TimeoutExpired:
                 timed_out = True
+        restore_timeout = False
+        if not timed_out and completed.returncode == 0:
+            # Start a new instrumentation invocation. The device verifies that both PID and app
+            # process start time changed before reading the saved Experience through the public API.
+            ready = subprocess.run(adb + ['shell', 'run-as', PACKAGE, 'test', '-f',
+                f'files/{directory}/restore-input.json'], timeout=15)
+            if ready.returncode == 0:
+                with (out / (name + '-restore.log')).open('wb') as log:
+                    try:
+                        subprocess.run(adb + ['shell', 'am', 'instrument', '--user', '0', '-w',
+                            '-e', 'scenarioRestore', 'true', '-e', 'scenarioDirectory', directory,
+                            '-e', 'scenarioGateway', args.gateway, RUNNER], stdout=log,
+                            stderr=subprocess.STDOUT, timeout=150)
+                    except subprocess.TimeoutExpired:
+                        restore_timeout = True
         archive = out / (name + '.tar')
         with archive.open('wb') as output:
             subprocess.run(adb + ['exec-out', 'run-as', PACKAGE, 'tar', '-cf', '-',
@@ -133,15 +153,23 @@ def main():
         (out / (name + '-summary.json')).write_text(json.dumps(summary, indent=2))
         (out / 'summary.json').write_text(json.dumps(results, indent=2))
         report = summary['report']
-        print(name, report.get('status'), str(report.get('elapsedMs')) + 'ms',
-              str(summary['inferenceCalls']) + ' calls', report.get('failure', '').split('\n')[0], flush=True)
+        restore = summary['processReopen'] or {}
+        print(name, report.get('status'), 'process-reopen=' + restore.get('status', 'unproven'),
+              str(report.get('elapsedMs')) + 'ms', str(summary['inferenceCalls']) + ' calls',
+              (report.get('failure') or restore.get('failure', '')).split('\n')[0], flush=True)
+        if restore_timeout:
+            raise RuntimeError('process-reopen timeout; evidence archived, no further run started')
     assert (ROOT / 'tests/scenarios/requests.json').read_bytes() == raw
     return report_exit(results)
 
 
 def report_exit(results):
-    # adb reports transport success even when instrumentation explicitly fails a journey.
-    return 0 if results and all(row['report'].get('status') == 'checked' for row in results) else 1
+    # A successful adb command, a replay, or checked same-process behavior is not a live pass.
+    return 0 if results and all(
+        row['report'].get('status') == 'checked' and row['report'].get('inference') is True
+        and row['inferenceCalls'] > 0 and (row.get('processReopen') or {}).get('status') == 'checked'
+        and row['processReopen'].get('scenario') == row['report'].get('scenario')
+        for row in results) else 1
 
 
 if __name__ == '__main__':
