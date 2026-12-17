@@ -127,8 +127,11 @@ export async function second(context: Context, plan: plans.Plan, alternatives: A
   // unusable first batch moved here; no other category belongs to this batch.
   for (let question of questions) { if (!s.contains(["ordinary","binding","formula","argument","deadline","written-formula","multistep","coverage","units","added-input","added-value","added-other","ownership","real-data","live"],question.decision)) { s.reject("Wrong second-stage decision: "+question.decision); } }
   let answers: selections.Answer[] = await batch("selection-second",context,plan,questions,true);
-  if (questions.length > 0 && answers.length === 0) { return {choices:[],answers:[],settled:[],usable:false}; }
+  // A truncated/invalid second batch loses no independently accepted first-batch choice or
+  // settled need. Each decision already present from first remains exactly as accepted; the
+  // unconsumed questions stay open. No answer is recovered from the invalid batch.
   let choices: Choice[] = []; for (let prior of first.choices) { choices[choices.length] = prior; }
+  if (questions.length > 0 && answers.length === 0) { return {choices:choices,answers:[],settled:first.settled,usable:false}; }
   let settled: string[] = []; for (let prior of first.settled) { settled[settled.length] = prior; }
   for (let answer of answers) {
     for (let alternative of alternatives) { if (answer.id === alternative.need && answer.selected === alternative.id && answer.accepted && alternative.eligible && !s.contains(settled,alternative.need)) { settled[settled.length] = alternative.need; choices[choices.length] = {need:alternative.need,alternative:alternative.id,status:"selected",reason:""}; } }
