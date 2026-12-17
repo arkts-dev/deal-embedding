@@ -88,20 +88,27 @@ kotlin() {
         -classpath "$ANDROID_JAR:$OUTPUT_DIR/java-classes:$OUTPUT_DIR/mechanism-classes:$RUNTIME_CP" \
         -d "$OUTPUT_DIR/kotlin-classes" $(find "$ROOT/android/src" -name '*.kt' | sort)
 }
+# The external modules the generation entry's compiled closure actually imports (plus the issued
+# session declaration its fragments use). A host declaration the entry never imports is not an
+# external of the generation bundle.
+GENERATION_HOST_DECLARATIONS=(
+    embedding.d.deal checker.d.deal construction-identity.d.deal fragment-syntax.d.deal
+    inference.d.deal lookup.d.deal policy-data.d.deal questions.d.deal session.d.deal
+)
 generation() {
     rm -rf "$OUTPUT_DIR/generation" "$OUTPUT_DIR/bundles/generation" "$OUTPUT_DIR/guidance-tools"
     mkdir -p "$OUTPUT_DIR/generation/src" "$OUTPUT_DIR/guidance-tools"
     javac --release 21 -cp "$OUTPUT_DIR/java-classes" -d "$OUTPUT_DIR/guidance-tools" "$ROOT/tools/GenerationGuidance.java"
     cp -r "$ROOT/core/." "$OUTPUT_DIR/generation/src/"
     java -cp "$OUTPUT_DIR/java-classes:$OUTPUT_DIR/guidance-tools" GenerationGuidance "$ROOT" "$DEAL_ROOT" "$OUTPUT_DIR/generation/src/generation-guidance.generated.deal"
-    cp "$ROOT/core/host/"*.d.deal "$OUTPUT_DIR/generation/"
+    for declaration in "${GENERATION_HOST_DECLARATIONS[@]}"; do cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/generation/"; done
     cp -r "$DEAL_UI_ROOT/ui" "$OUTPUT_DIR/generation/ui"
-    python3 - "$OUTPUT_DIR/generation" <<'PY'
+    python3 - "$OUTPUT_DIR/generation" ${GENERATION_HOST_DECLARATIONS[@]} <<'PY'
 import json,pathlib,sys
 stage=pathlib.Path(sys.argv[1]);externals={}
-for p in stage.glob('*.d.deal'):
-    name='embedding' if p.name=='embedding.d.deal' else 'embedding/'+p.name.removesuffix('.d.deal')
-    externals[name]={'declaration':p.name}
+for name in sys.argv[2:]:
+    module='embedding' if name=='embedding.d.deal' else 'embedding/'+name.removesuffix('.d.deal')
+    externals[module]={'declaration':name}
 (stage/'deal.json').write_text(json.dumps({'languageVersion':'1.6','backend':'js','moduleRoots':['src','ui'],'externals':externals}))
 PY
     java -Ddeal.home="$DEAL_ROOT" -cp "$OUTPUT_DIR/java-classes" deal.Main compile "$OUTPUT_DIR/generation/src/generation.deal" --backend js --output "$OUTPUT_DIR/bundles/generation"
@@ -137,7 +144,7 @@ package_aar() {
     jar --create --file "$OUTPUT_DIR/aar/classes.jar" -C "$OUTPUT_DIR/classes" .
     cp -r "$OUTPUT_DIR/bundles/." "$OUTPUT_DIR/aar/assets/"
     mkdir -p "$OUTPUT_DIR/aar/assets/generation"
-    cp "$ROOT/core/host/"*.d.deal "$OUTPUT_DIR/aar/assets/generation/"
+    for declaration in "${GENERATION_HOST_DECLARATIONS[@]}"; do cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/aar/assets/generation/"; done
     cp -r "$ROOT/android/assets/embedding" "$OUTPUT_DIR/aar/assets/"
     cp -r "$OUTPUT_DIR/projections/." "$OUTPUT_DIR/aar/assets/embedding/"
     cp -r "$OUTPUT_DIR/protocol-build/aar/assets/." "$OUTPUT_DIR/aar/assets/"
