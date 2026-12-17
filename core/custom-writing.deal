@@ -372,7 +372,14 @@ function writerInterface(input: Input): string {
     let type: string = screens.publishedType(need);
     if (type !== "" && !Object.hasOwn(readable,need.id)) { outputs[outputs.length] = {getter:need.id,type:type}; }
   } }
-  return s.encode({readable:readable,callableExistingActions:[],requiredOutputGetters:outputs});
+  // Only redraw producers named by this writer unit. A plan-level output outside the unit
+  // remains owned by the retained composition, not retyped into this fragment.
+  let needed: string[] = [];
+  if (Object.hasOwn(input,"openNeeds")) { for (let id of input.openNeeds as string[]) { needed[needed.length] = id; } }
+  else if (input.plan !== null) { for (let need of (input.plan as plans.Plan).needs) { needed[needed.length] = need.id; } }
+  let scoped: Record<string, unknown>[] = [];
+  for (let output of outputs) { if (s.contains(needed,output.getter as string) && !Object.hasOwn(readable,output.getter as string)) { scoped[scoped.length] = output; } }
+  return s.encode({readable:readable,callableExistingActions:[],requiredOutputGetters:scoped});
 }
 function sceneNeeds(input: Input): plans.Need[] {
   let result: plans.Need[] = [];
