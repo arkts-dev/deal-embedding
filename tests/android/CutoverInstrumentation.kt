@@ -337,7 +337,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
     }
     /** Host configuration only: one requested gateway/backend and the normal finite resource bounds. */
     private fun scenarioConfig(store:String):EmbeddingConfig {
-        val backend: String = java.net.URI(scenarioGateway).query?.split('&')?.firstNotNullOfOrNull{part->part.split('=',2).takeIf{it.size==2 && it[0]=="backend"}?.let{it[1]}} ?: "cerebras"
+        val backend: String = java.net.URI(scenarioGateway).query?.split('&')?.firstNotNullOfOrNull { part -> val pair=part.split('=',2); if(pair.size==2 && pair[0]=="backend") pair[1] else null } ?: "cerebras"
         return EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,backend),retainState=true,target="screen")
     }
     private fun openScenario(store:String) = Embedding.open(targetContext,
