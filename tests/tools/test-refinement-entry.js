@@ -95,9 +95,10 @@ const roles=entries=>({owner:'ledger',name:'total',type:entries.type,role:'autho
  assert.equal(Object.hasOwn(checked.verdict,'diagnostics'),false,'a checked refusal carried a diagnostics field the mechanism reads instead of its reason');
  assert(checked.calls.includes('embedding/checker/compile'),'the compiled refinement never compiled its replacement candidate: '+checked.calls);
  assert(!checked.calls.includes('embedding/checker/step'),'a refused compilation still executed its candidate view: '+checked.calls);
- // A persisted requirement record and bound coverage ledger reach the compiled refinement through the
- // transport: the authority is preserved, the ledger is rebound to the accepted revision/digest and the
- // shared admission result is returned for the host to store.
+ // Persisted provenance alone is not a fresh inspection of the replacement's source: a covered
+ // ledger whose revision refers to some other candidate does not authorize the replacement.
+ // The caller must provide a fresh coverage context (and requested current source) for any route
+ // that wants to re-admit a changed revision under the shared policy.
  const requirements=JSON.stringify({requestId:'request-1',intent:'Keep the value',factIds:[],answers:[],entries:[{id:'keep',text:'Keep the value',sources:['request'],needs:['total'],constraints:[]}]});
  const coverage=JSON.stringify({needs:[{id:'total',status:'covered',reason:'',instances:['ledger'],evidence:'ledger',runtime:'available',runtimeAvailable:true,runtimeReason:''}],requirements:[{id:'keep',status:'covered',reason:'',needs:['total'],evidence:'total=ledger',runtime:'available',runtimeAvailable:true,runtimeReason:''}],revision:'rev-1',digest:'digest-1',bound:true,runtime:'available',runtimeAvailable:true,runtimeReason:''});
  const manifest={imports:[],providers:[],packDigests:[],issuedPackDigest:'',packVersions:[],issuedPackVersion:'',declarations:[],fresh:false};
@@ -105,16 +106,9 @@ const roles=entries=>({owner:'ledger',name:'total',type:entries.type,role:'autho
   accepted:accepted.deal,acceptedUi:accepted.dealui,deal:accepted.deal+'// refined\n',dealui:accepted.dealui,
   metadata:'{}',before:JSON.stringify([roles({type:'number'})]),after:JSON.stringify([roles({type:'number'})]),record:JSON.stringify({f_ledger_total:3}),requirements,coverage},
   {compile:{accepted:true,candidateId:'candidate-persisted',diagnostics:'',manifest},accepted:true});
- assert.equal(persisted.verdict.accepted,true,'a refinement with persisted requirement provenance was refused: '+persisted.verdict.reason);
- assert.equal(persisted.verdict.authority.requestId,'request-1','the refinement lost the persisted requirement record');
- assert.equal(persisted.verdict.authority.entries[0].id,'keep','the refinement lost the requirement evidence');
- assert.equal(persisted.verdict.coverage.revision,persisted.verdict.revision,'the rebounded coverage ledger did not name the accepted revision');
- assert.equal(persisted.verdict.coverage.digest,persisted.verdict.digest,'the rebounded coverage ledger did not name the accepted digest');
- assert.equal(persisted.verdict.coverage.bound,true,'the rebounded coverage ledger was not bound');
- assert.equal(persisted.verdict.admission.exact,true,'the admission result was not bound to the accepted revision');
- assert.equal(persisted.verdict.admission.revision,persisted.verdict.revision,'the admission result named another revision');
- assert.equal(persisted.verdict.admission.digest,persisted.verdict.digest,'the admission result named another digest');
- assert(persisted.calls.includes('embedding/checker/compile'),'the persisted refinement never checked its candidate: '+persisted.calls);
+ assert.equal(persisted.verdict.accepted,false,'a changed refinement inherited stale coverage: '+persisted.verdict.reason);
+ assert.match(persisted.verdict.reason,/No fresh coverage assessment/);
+ assert.equal(persisted.verdict.checks,1,'the candidate source check is counted even when coverage is refused');
  // The transport sentinel for an unset optional DEAL field is not a coverage ledger: it is a located
  // refusal of the persisted state, never an aborting mechanism error.
  const sentinel=await refine({

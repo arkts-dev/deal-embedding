@@ -13,7 +13,7 @@ import * as selection from "./construction-selection";
 import * as construction from "./construction";
 import * as bindings from "./bindings";
 import * as writing from "./custom-writing";
-import * as checker from "./isolated-check";
+import * as requirements from "./requirements";
 import * as assets from "./generation-guidance.generated";
 // The edit route compiles into this production bundle: an Experience generated here is structurally
 // edited and refined by the same compiled policy that generated it, from the record and assembler

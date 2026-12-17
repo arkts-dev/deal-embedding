@@ -172,7 +172,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
      * for; every refusal returns no artifact and the live store stays untouched. Inference, questions,
      * lookup and fragment syntax are absent: a refinement replays no external work.
      */
-    fun refine(target:String,accepted:ExperienceSource,replacement:ExperienceSource,metadata:String,before:String,after:String,record:String,log:EmbeddingLog,requirements:String="",coverage:String=""):RefinementOutcome {
+    fun refine(target:String,accepted:ExperienceSource,replacement:ExperienceSource,metadata:String,before:String,after:String,record:String,log:EmbeddingLog,requirements:String="",coverage:String="",coverageContext:String=""):RefinementOutcome {
         val checked=CandidateChecks(context,config,engine,log)
         val program=SandboxProgram(engine,512*1024,config.execution)
         var failure:Throwable?=null;var acceptedOutcome:RefinementOutcome?=null
@@ -181,7 +181,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
         val input=JSONObject().put("target",target).put("accepted",accepted.deal).put("acceptedUi",accepted.ui)
             .put("deal",replacement.deal).put("dealui",replacement.ui).put("metadata",metadata)
             .put("before",before).put("after",after).put("record",record)
-            .put("requirements",requirements).put("coverage",coverage)
+            .put("requirements",requirements).put("coverage",coverage).put("context",coverageContext)
         try {
             val bundle=log.stage("refinement-bundle"){SandboxBundle.build(context,listOf("generation-contracts.js","protocol-contracts.js","protocol-host.js","generation-session.js"),"","runRefinement(factories, $input)",assetRoot=config.generationAssets)}
             log.stage("refinement-initialize"){program.evaluate(bundle)}

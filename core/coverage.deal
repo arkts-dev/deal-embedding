@@ -79,10 +79,10 @@ export function needQuestion(need: plans.Need): selection.Question {
   return selection.question("coverage_"+need.id,need.id,"coverage","Judge the checked candidate's actual behavior, not labels, confidence, compilation or mere data display. Reconcile ownership, dependencies, interactions and invalidation.",options());
 }
 export function requirementQuestion(requirement: plans.Requirement): selection.Question {
-  return selection.question("requirement_"+requirement.id,"","coverage","Check this ORIGINAL requirement independently against the actual checked candidate source, original request and facts, not the planner's interpretation: "+requirement.text+". Verify quantities, scale, requested presentation, editable controls, exclusions and authority. A numeric code is not an explicitly requested named status. An exclusion can be satisfied by absence of prohibited behavior; input controls may satisfy editability even if the plan omitted implementing need IDs.",options());
+  return selection.question("requirement_"+requirement.id,requirement.id,"coverage","Check this ORIGINAL requirement independently against the actual checked candidate source, original request and facts, not the planner's interpretation: "+requirement.text+". Verify quantities, scale, requested presentation, editable controls, exclusions and authority. A numeric code is not an explicitly requested named status. An exclusion can be satisfied by absence of prohibited behavior; input controls may satisfy editability even if the plan omitted implementing need IDs.",options());
 }
 export function draftNeedQuestion(id: string, words: string): selection.Question {
-  return selection.question(id,id,"coverage",words,options());
+  return selection.question("coverage_"+id,id,"coverage",words,options());
 }
 export function questions(plan: plans.Plan, screen: screens.Screen): selection.Question[] {
   let result: selection.Question[] = [];
@@ -173,7 +173,7 @@ export function runtimeOf(plan: plans.Plan, needs: readonly NeedCoverage[], id: 
   for (let need of needs) { statusMap[need.id] = need.status; }
   return runtimeNeed(plan,null,id,statusMap,[]);
 }
-export function judge(plan: plans.Plan, screen: screens.Screen, answers: selection.Answer[]): Ledger {
+export function judge(plan: plans.Plan, screen: screens.Screen, answers: readonly selection.Answer[]): Ledger {
   let needs: NeedCoverage[] = []; let statusMap: Record<string, string> = {};
   let encoded: Record<string, string> = encodedInstances(screen);
   let slots: Record<string, string> = encodedSlots(screen);
@@ -272,9 +272,23 @@ function finishRuntime(ledger: Ledger): void {
 }
 // One refresh over the final reconciled ledger: every need and requirement runtime-availability row is
 // recomputed from the final status map, then the ledger-level result is derived from those rows.
-export function settle(plan: plans.Plan, screen: screens.Screen, ledger: Ledger, answers: readonly selection.Answer[]): Ledger {
+export function refresh(ledger: Ledger, plan: plans.Plan | null): Ledger { return refreshFields(ledger,plan); }
+// Reconcile a judged or edited candidate only after every final need disposition. Runtime follows
+// the final status map, not stale requirement rows or previous answers. A null screen has no
+// issued dependency model: a stale runtime row may never claim availability through that model.
+export function settle(plan: plans.Plan, screen: screens.Screen | null, ledger: Ledger, answers: readonly selection.Answer[]): Ledger {
+  let statusMap: Record<string, string> = {};
+  for (let need of ledger.needs) { statusMap[need.id] = need.status; }
+  if (screen !== null) {
+    for (let need of ledger.needs) {
+      let availability: string[] = runtimeNeed(plan,screen,need.id,statusMap,[]);
+      need.runtime = availability[0]; need.runtimeAvailable = availability[0] === "available"; need.runtimeReason = availability[1];
+    }
+    ledger.requirements = requirementsOf(plan,ledger.needs,answers);
+    return refreshFields(ledger,plan);
+  }
   ledger.requirements = requirementsOf(plan,ledger.needs,answers);
-  return refresh(ledger,plan);
+  return refreshFields(ledger,null);
 }
 // Construct a provisional revalidation ledger. Release policy uses this for fresh candidate
 // evidence with the same sources and dependencies; acceptance uses publishable, not this
@@ -312,7 +326,8 @@ function refreshFields(ledger: Ledger, plan: plans.Plan | null): Ledger {
     requirement.runtime = "available"; requirement.runtimeAvailable = available; requirement.runtimeReason = reason;
     if (!available) { requirement.runtime = "unavailable"; }
   }
-  return finishRuntime(ledger);
+  finishRuntime(ledger);
+  return ledger;
 }
 function copyNeed(value: NeedCoverage): NeedCoverage {
   let instances: string[] = []; for (let id of value.instances) { instances[instances.length] = id; }
@@ -331,11 +346,12 @@ export async function bind(ledger: Ledger, revision: string, deal: string, dealu
 }
 // The authority identity travels with the evidence. Exact revision identity alone cannot admit
 // a prior verdict after requirement text, provenance, links, answers or facts have changed.
-function bindDigest(ledger: Ledger, revision: string, digest: string): Ledger {
+export function bindDigest(ledger: Ledger, revision: string, digest: string): Ledger {
   let needs: NeedCoverage[] = []; for (let need of ledger.needs) { needs[needs.length] = copyNeed(need); }
   let reqs: RequirementCoverage[] = []; for (let requirement of ledger.requirements) { reqs[reqs.length] = copyRequirement(requirement); }
   let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:ledger.runtime,runtimeAvailable:ledger.runtimeAvailable,runtimeReason:ledger.runtimeReason};
-  return finishRuntime(result);
+  finishRuntime(result);
+  return result;
 }
 function authorityKey(record: authority.Authority): string {
   return s.encode({requestId:record.requestId,intent:record.intent,factIds:record.factIds,answers:record.answers,entries:record.entries});
@@ -422,8 +438,7 @@ export function rebind(previous: Ledger, plan: plans.Plan, needs: NeedCoverage[]
   }
   let reqs: RequirementCoverage[] = requirementsOf(plan,needs,answers);
   let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:"available",runtimeAvailable:true,runtimeReason:""};
-  refresh(result,plan);
-  return finishRuntime(result);
+  return refreshFields(result,plan);
 }
 // Actual loss rule for revalidation downgrades: previously covered behavior that became missing or
 // misleading is a loss, while a changed candidate whose prior covered rows are now unchecked pending
@@ -464,6 +479,7 @@ function assessmentOf(entry: authority.Entry, ledger: Ledger, exact: boolean): A
     else if (need.status !== "covered") { if (status === "covered" || status === "unchecked") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } }
   }
   let runtime: string = held.runtime; let available: boolean = held.runtimeAvailable; let runtimeReason: string = held.runtimeReason;
+  if (exact) { runtimeReason = ""; for (let row of ledger.requirements) { if (row.id === entry.id) { runtimeReason = row.runtimeReason; } } }
   if (entry.needs.length > 0) {
     // Runtime availability is derived from the exact bound needs, never inherited from a stale
     // requirement row when the authoritative record links a different dependency set.
@@ -488,6 +504,7 @@ export function admit(candidate: Candidate, record: authority.Authority): Admiss
   if (Object.hasOwn(candidate.ledger,"authorityKey")) { exact = exact && (candidate.ledger.authorityKey as string) === authorityKey(record); }
   let assessments: Assessment[] = [];
   for (let entry of record.entries) { assessments[assessments.length] = assessmentOf(entry, candidate.ledger, exact); }
+
   let status: string = "covered"; let reason: string = "";
   if (assessments.length === 0) { status = "unchecked"; reason = "No authoritative requirement to assess"; }
   for (let assessment of assessments) {

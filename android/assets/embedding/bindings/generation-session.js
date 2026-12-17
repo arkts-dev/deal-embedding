@@ -27,7 +27,8 @@ globalThis.runRefinement = function(factories, input) {
   globalThis.protocolDeclarations = {...protocolDeclarations, ...generationDeclarations};
   const {rt, entry} = dealLoad(factories, 'generation.js');
   refinementDone = false; refinementResult = null; refinementError = null;
-  entry.refineSource.$f(input.target,input.accepted,input.acceptedUi,input.deal,input.dealui,input.metadata,input.before,input.after,input.record,input.requirements||"",input.coverage||"").then(value => {
+  const result = input.context && input.context.length > 0 ? entry.refineSourceWithContext.$f(input.target,input.accepted,input.acceptedUi,input.deal,input.dealui,input.metadata,input.before,input.after,input.record,input.requirements||"",input.coverage||"",input.context) : entry.refineSource.$f(input.target,input.accepted,input.acceptedUi,input.deal,input.dealui,input.metadata,input.before,input.after,input.record,input.requirements||"",input.coverage||"");
+  result.then(value => {
     refinementResult = protocolPlain(value); refinementDone = true;
   }).catch(error => {
     refinementError = {code:error.code || 'GENERATION_FAILED',message:error.message || String(error)};

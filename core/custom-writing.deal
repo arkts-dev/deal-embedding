@@ -660,7 +660,6 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     withheld[withheld.length] = id;
   }
   let batchPlan: plans.Plan = coveragePlan(input);
-  batchPlan = requirements.applied(authorityOf(input),batchPlan);
   // Only needs the caller assigned to this write can be rewritten here. Retained needs and
   // evidence-only gaps are probed against the current source but never excuse a paid repair
   // of a gap source text cannot fix. All original requirements are still judged.
@@ -671,6 +670,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     if (!Object.hasOwn(input,"openNeeds") || s.contains(input.openNeeds as string[],need.id)) { authorised[authorised.length] = need.id; }
   }
   let whole: boolean = input.plan === null && batchPlan.requirements.length === 0;
+  if (whole) { batchPlan = requirements.applied(authorityOf(input),batchPlan); }
   let questions: selection.Question[] = coverageEvidence.questionsForDraft(whole ? null : batchPlan,askNeeds,input.original,batchPlan.requirements);
   let evidence: string = "Whole authored source; inspect fields, handlers and views below.";
   if (Object.hasOwn(input,"base")) { evidence = coverageEvidence.evidence(input.base as screens.Composition); }
@@ -682,7 +682,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
   let details: string[] = []; let draftMissing: string[] = []; let draftUnchecked: string[] = [];
   if (batchPlan.needs.length === 0) {
     // With no plan needs there is still a whole requested outcome to judge, not an empty success.
-    let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict("outcome",answers);
+    let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict("coverage_outcome",answers);
     if (batchPlan.requirements.length > 0) { verdict = {status:"unchecked",reason:"No issued needs implement the requirement; judge each authoritative requirement"}; }
     needs[needs.length] = {id:"outcome",status:verdict.status,reason:verdict.reason,instances:[],evidence:s.encode(source),runtime:"unchecked",runtimeAvailable:false,runtimeReason:"No issued dependency model for whole outcome"};
     if (verdict.status === "covered") { covered[covered.length] = "outcome"; }
@@ -691,8 +691,11 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     else { unchecked[unchecked.length] = "outcome"; details[details.length] = "outcome: unchecked — "+verdict.reason; draftUnchecked[draftUnchecked.length] = "outcome"; }
   } else {
     for (let need of batchPlan.needs) {
-      let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict(need.id,answers);
+      let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict("coverage_"+need.id,answers);
       if (Object.hasOwn(held,need.id)) { let refusal: Evidence = held[need.id] as Evidence; verdict = {status:refusal.status,reason:refusal.reason}; }
+      else if (verdict.status === "covered" && Object.hasOwn(input,"evidence")) {
+        for (let item of input.evidence as Evidence[]) { if (item.need === need.id && item.status === "unchecked") { verdict = {status:item.status,reason:item.reason}; } }
+      }
       needs[needs.length] = {id:need.id,status:verdict.status,reason:verdict.reason,instances:[],evidence:s.encode(source),runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
     }
     for (let id of withheld) {
@@ -706,7 +709,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
   let ledger: coverageEvidence.Ledger = {needs:needs,requirements:[],revision:"",digest:"",bound:false,runtime:"available",runtimeAvailable:true,runtimeReason:""};
   let screen: screens.Screen | null = null;
   if (Object.hasOwn(input,"base")) { screen = (input.base as screens.Composition).screen; }
-  coverageEvidence.reconcile(needs.length > 0 ? batchPlan : null,screen,ledger,answers);
+  ledger = coverageEvidence.settle(batchPlan,screen,ledger,answers);
   for (let need of ledger.needs) {
     let draft: boolean = s.contains(authorised,need.id);
     if (need.status === "covered") { covered[covered.length] = need.id; }

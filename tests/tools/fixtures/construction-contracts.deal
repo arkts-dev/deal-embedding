@@ -277,18 +277,27 @@ export function schemas(): null {
   ];
   let misLedger: coverage.Ledger = coverage.judge(plan,coveredScreen,misleadingAnswers);
   insist(misLedger.needs[0].status === "misleading" && misLedger.requirements[0].status === "misleading","Misleading candidate did not produce the distinct misleading outcome");
-  let unchanged: coverage.Ledger = coverage.revalidate(coveredLedger,plan,coveredScreen,"candidate-2","digest-2");
-  insist(unchanged.needs[0].status === "covered" && unchanged.requirements[0].status === "covered","Unchanged checked behavior lost its bound coverage");
-  let changedScreen: screens.Screen = screens.reserve(plan,"chat");
-  let changed: coverage.Ledger = coverage.revalidate(coveredLedger,plan,changedScreen,"candidate-3","digest-3");
-  insist(changed.needs[0].status !== "covered","A changed candidate inherited coverage without revalidation");
-  let bound: coverage.Ledger = coverage.bindDigest(coveredLedger,"candidate-1","digest-1");
   let record: authority.Authority = authority.record(plan);
+  let bound: coverage.Ledger = coverage.bindAuthority(coveredLedger,"candidate-1","digest-1",record);
   let admitted: coverage.Admission = coverage.admit(coverage.candidate(bound,"candidate-1","digest-1"),record);
   insist(admitted.exact && admitted.status === "covered" && admitted.requirements[0].status === "covered","Shared admission refused the exact bound candidate revision");
   let mismatched: coverage.Admission = coverage.admit(coverage.candidate(bound,"candidate-9","digest-9"),record);
   insist(!mismatched.exact && mismatched.status === "unchecked" && mismatched.requirements[0].status === "unchecked","A mismatched candidate revision inherited coverage");
-  insist(coveredLedger.revision === "" && coveredLedger.needs[0].status === "covered","Coverage admission mutated the assessed ledger");
+  let wrongTuple: coverage.Admission = coverage.admitRevision(coverage.candidate(bound,"candidate-1","digest-1"),record,"candidate-9","digest-9");
+  insist(!wrongTuple.exact && wrongTuple.status === "unchecked","Expected revision and candidate tuple were not compared");
+  let changedPlan: plans.Plan = {title:plan.title,eyebrow:plan.eyebrow,subtitle:plan.subtitle,inputs:plan.inputs,constants:plan.constants,requirements:[{id:plan.requirements[0].id,text:"Changed words",sources:plan.requirements[0].sources,needs:plan.requirements[0].needs}],needs:plan.needs,questions:plan.questions};
+  let wrongAuthority: coverage.Admission = coverage.admitRevision(coverage.candidate(bound,"candidate-1","digest-1"),authority.record(changedPlan),"candidate-1","digest-1");
+  insist(!wrongAuthority.exact && wrongAuthority.status === "unchecked","Changed authority inherited exact coverage");
+  // An unchanged compiling candidate requires explicit checked evidence in replacement routes.
+  let changedScreen: screens.Screen = screens.reserve(plan,"chat");
+  let revalidated: coverage.Ledger = coverage.revalidate(bound,plan,changedScreen,"candidate-3","digest-3");
+  insist(revalidated.needs[0].status !== "covered","A changed candidate inherited coverage without revalidation");
+  let lost: coverage.Ledger = {needs:bound.needs,requirements:bound.requirements,revision:bound.revision,digest:bound.digest,bound:bound.bound,runtime:bound.runtime,runtimeAvailable:bound.runtimeAvailable,runtimeReason:bound.runtimeReason};
+  lost.needs = [{id:bound.needs[0].id,status:"missing",reason:bound.needs[0].reason,instances:bound.needs[0].instances,evidence:bound.needs[0].evidence,runtime:bound.needs[0].runtime,runtimeAvailable:bound.needs[0].runtimeAvailable,runtimeReason:bound.needs[0].runtimeReason}];
+  let marked: coverage.Ledger = coverage.bindAuthority(coveredLedger,"candidate-1","digest-1",record);
+  marked.needs = [{id:marked.needs[0].id,status:"misleading",reason:marked.needs[0].reason,instances:marked.needs[0].instances,evidence:marked.needs[0].evidence,runtime:marked.needs[0].runtime,runtimeAvailable:marked.needs[0].runtimeAvailable,runtimeReason:marked.needs[0].runtimeReason}];
+  insist(!coverage.publishable(coverage.candidate(marked,"candidate-1","digest-1"),record),"A misleading need passed publishable");
+  insist(coveredLedger.revision === "" && coveredLedger.needs[0].status === "covered" && bound.revision === "candidate-1" && bound.needs[0].status === "covered","Coverage admission or binding mutated its assessed ledger");
   // Runtime availability follows dependencies through the one shared rule used by custom routes.
   let livePlan: plans.Plan = plans.decode("{\"title\":\"Live\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"keep\",\"text\":\"Read and show\",\"sources\":[\"request\"],\"needs\":[\"meter\",\"shown\"]}],\"needs\":[{\"id\":\"meter\",\"type\":\"live\",\"words\":\"Read meter\",\"reads\":[],\"spec\":{\"label\":\"Meter\",\"measure\":\"number\",\"unit\":\"\",\"query\":\"host/probe.read\"}},{\"id\":\"shown\",\"type\":\"content\",\"words\":\"Show it\",\"quote\":\"\",\"reads\":[\"meter\"],\"spec\":{}}],\"questions\":[]}",[],[],"","");
   let liveStates: coverage.NeedCoverage[] = [
@@ -300,14 +309,15 @@ export function schemas(): null {
   insist(meterRuntime[0] === "unavailable" && shownRuntime[0] === "unavailable" && shownRuntime[1].includes("Dependency meter is unavailable"),"Runtime availability did not follow the live dependency");
   let refreshed: coverage.Ledger = coverage.judge(plan,coveredScreen,coveredAnswers);
   refreshed.needs[0].status = "missing";
-  coverage.refresh(refreshed,plan);
+  refreshed = coverage.settle(plan,coveredScreen,refreshed,coveredAnswers);
   insist(!refreshed.needs[0].runtimeAvailable && !refreshed.requirements[0].runtimeAvailable && !refreshed.runtimeAvailable,"a downgraded need kept stale runtime availability");
   let exclusionLedger: coverage.Ledger = coverage.judge(independent,emptyScreen,judged);
   let staleExclusion: coverage.Ledger = coverage.revalidate(exclusionLedger,independent,emptyScreen,"revision-new","digest-new");
   insist(staleExclusion.requirements[0].status === "unchecked","a changed candidate inherited coverage for a requirement with no needs");
-  let sameBinding: coverage.Ledger = coverage.bindDigest(exclusionLedger,"revision-same","digest-same");
+  let exclusionRecord: authority.Authority = authority.record(independent);
+  let sameBinding: coverage.Ledger = coverage.bindAuthority(exclusionLedger,"revision-same","digest-same",exclusionRecord);
   let sameLedger: coverage.Ledger = coverage.revalidate(sameBinding,independent,emptyScreen,"revision-same","digest-same");
-  insist(sameLedger.requirements[0].status === "covered","the same bound revision lost its independent requirement verdict");
+  insist(sameLedger.requirements[0].status === "covered" && coverage.admitRevision(coverage.candidate(sameBinding,sameLedger.revision,sameLedger.digest),exclusionRecord,"revision-same","digest-same").status === "covered","the same bound revision lost its independent requirement verdict");
   let longOption: selection.Question = selection.question("formula_"+longId,longId,"ordinary","Select",[{id:"part_"+longId,criteria:"Issued part"}]);
   insist(longOption.options[0].id === "part_"+longId,"Qualified option identity changed");
   insist(!s.identifierText(longId+"x"),"Plan identifier bound changed");

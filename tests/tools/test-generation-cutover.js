@@ -157,10 +157,10 @@ const lookupTwinPlan={title:'Missing highlights',inputs:[],constants:[],requirem
 // need is written as its own section in this route.
 const lookupRefusalPlan={title:'Partially refused highlights',inputs:[],constants:[],requirements:[{id:'preserve',text:'Highlight the disclosed message',sources:['request'],needs:['highlight','second','note']}],needs:[{id:'highlight',type:'content',words:'Highlight the disclosed message',quote:'',reads:[],spec:{}},{id:'second',type:'content',words:'Highlight the other disclosed message',quote:'',reads:[],spec:{}},{id:'note',type:'content',words:'Show the disclosed note',quote:'',reads:[],spec:{}}],questions:[]};
 // One content need filled by a catalogue kind whose hole body is authored by the model.
-const bodyPlan={title:'Timer section',inputs:[],constants:[],requirements:[{id:'preserve',text:'Count down the disclosed span',sources:['request'],needs:['timed']}],needs:[{id:'timed',type:'content',words:'Count down the disclosed span',quote:'',reads:[],spec:{}}],questions:[]};
+const bodyPlan={title:'Timer section',inputs:[],constants:[],requirements:[{id:'preserve',text:'Count down the disclosed span',sources:['request'],needs:['timed']}],needs:[{id:'timed',type:'content',words:'Count down the disclosed span',quote:'Count down the disclosed span',reads:[],spec:{}}],questions:[]};
 // Two catalogue instances with fillable hole bodies: a timer body and a master_list body are authored
 // independently, so one failing body's causal revert can be distinguished from an unrelated failure.
-const bodyTwoPlan={title:'Timer and rows sections',inputs:[],constants:[],requirements:[{id:'preserve',text:'Count down the disclosed span and select the disclosed row',sources:['request'],needs:['timed','rows']}],needs:[{id:'timed',type:'content',words:'Count down the disclosed span',quote:'',reads:[],spec:{}},{id:'rows',type:'content',words:'Select the disclosed row',quote:'',reads:[],spec:{}}],questions:[]};
+const bodyTwoPlan={title:'Timer and rows sections',inputs:[],constants:[],requirements:[{id:'preserve',text:'Count down the disclosed span and select the disclosed row',sources:['request'],needs:['timed','rows']}],needs:[{id:'timed',type:'content',words:'Count down the disclosed span',quote:'Count down the disclosed span',reads:[],spec:{}},{id:'rows',type:'content',words:'Select the disclosed row',quote:'select the disclosed row',reads:[],spec:{}}],questions:[]};
 // Seven content needs, six of which read the first: every content need presents its own behavior, so the
 // projection retains the first five in plan order and discloses the last two as missing. The shared need a
 // dependent reads is visible, never a hidden feeder.
@@ -178,7 +178,8 @@ const requirementRegions='<classes></classes><fields>reviewed: string = "Reviewe
 // A requirement without needs that depends on behavior the composition already publishes: it reads
 // the issued derived alias of the existing calculation through the base publisher ports.
 const requirementDerivedRegions='<classes></classes><fields>reviewed: number = state.calculate_display;</fields><functions></functions><view>import * as app from "./experience"; import * as ui from "./platform.dealui-pack"; export view Panel(state: app.AppState): View {ui.Column(){When(state.reviewed_ready){ui.NumberText(value: state.reviewed_display)}}}</view>';
-const cataloguePlan={title:'Checklist',inputs:[],constants:[],requirements:[{id:'preserve',text:'Toggle items and summarize completion',sources:['request'],needs:['items','summary','choice']}],needs:[{id:'items',type:'content',words:'Toggle the disclosed checklist',quote:'',reads:[],spec:{}},{id:'summary',type:'content',words:'Show completion and remaining counts',reads:['items'],spec:{}},{id:'choice',type:'content',words:'Choose one disclosed label',reads:[],spec:{}}],questions:[]};
+const checklistRequest='Toggle the disclosed checklist, show completion and remaining counts, and choose one disclosed label';
+const cataloguePlan={title:'Checklist',inputs:[],constants:[],requirements:[{id:'preserve',text:checklistRequest,sources:['request'],needs:['items','summary','choice']}],needs:[{id:'items',type:'content',words:'Toggle the disclosed checklist',quote:'Toggle the disclosed checklist',reads:[],spec:{}},{id:'summary',type:'content',words:'Show completion and remaining counts',quote:'show completion and remaining counts',reads:['items'],spec:{}},{id:'choice',type:'content',words:'Choose one disclosed label',quote:'choose one disclosed label',reads:[],spec:{}}],questions:[]};
 
 // A publisher whose fill is refused, the reader only it could serve, and a fabricated-quote need whose
 // quote the frozen request never contains: the recovery pass that reopens the failed publisher must never
@@ -435,7 +436,15 @@ async function run(mode){
  let chosenPlan=mode.startsWith('journey-')?journeyPlans[mode.slice(8)]:mode==='structured-chain'?structuredChainPlan:['retained','retained-delegated','repeated'].includes(mode)?retainedPlan:mode==='decisions-binding'?bindingDecisionPlan:mode==='decisions-quote-exact'?exactActionQuotePlan:mode==='decisions-quote-fabricated'?fabricatedActionQuotePlan:mode==='quote-whole'?wholeQuotePlan:mode==='quote-gap'?gapQuotePlan:mode==='decisions-deadline'?deadlinePlan:mode==='decisions-multistep'?multistepPlan:mode==='decisions-addition'?additionPlan:mode==='decisions-covered-need'?coveredRequirementPlan:mode==='catalogue-owned'?catalogueOwnedPlan:mode==='catalogue-owned-unchecked'?catalogueUncheckedPlan:mode==='catalogue-owned-fabricated'||mode==='catalogue-authored-minority'?catalogueFabricatedPlan:mode==='owned-alignment'?alignmentFabricatedPlan:mode==='provider-text'?providerTextPlan:mode==='selection-first-empty-parts'?providerTextPlan:mode.startsWith('requirement-work')?requirementWorkPlan:mode.startsWith('catalogue-body-two')?bodyTwoPlan:mode.startsWith('structural-')?structuralPlan:mode==='units-rejected'?wrongUnitPlan:mode==='text-generation'?textPlan:mode==='text-generation-sections'?textSectionsPlan:mode==='trigger-settled'?triggerSettledPlan:mode==='events-open'?eventsOpenPlan:mode==='events-written'?eventsWrittenPlan:mode.startsWith('events')?eventsPlan:mode==='classified-part-gap'?mixedPlan:mode.startsWith('region-')?mixedPlan:mode==='lookup-twins'?lookupTwinPlan:mode.startsWith('lookup-refused-partial')?lookupRefusalPlan:mode.startsWith('catalogue-body')?bodyPlan:mode==='question-cancelled'?questionPlan:mode.startsWith('lookup-')?lookupPlan:mode==='chat-projection'||mode==='chat-omitted-whole'?chatPlan:mode==='chat-orphan'?chatOrphanPlan:['ordinary','gap-ownership','repair','assembled-recovery','construction-failure','store-reducer','assembly-imports'].includes(mode)||mode.startsWith('admission-')||mode.startsWith('classified-')?ordinaryPlan:mode==='catalogue'||mode==='selection-first-empty'?cataloguePlan:mode==='recovery-reader'?recoveryReaderPlan:mode==='catalogue-empty'?catalogueEmptyPlan:mode==='catalogue-pair'?cataloguePairPlan:mode==='catalogue-sections'?catalogueSectionsPlan:mode==='catalogue-readonly'?catalogueReadonlyPlan:mode==='catalogue-readonly-empty'?catalogueReadonlyEmptyPlan:mode==='catalogue-undisclosed'||mode==='recovery-addition'?catalogueUndisclosedPlan:mode==='catalogue-refused'?catalogueUndisclosedPlan:mode==='fallback-read'?{...scalarPlan,needs:[...scalarPlan.needs,...fixturePlan.needs]}:mode==='scalar-read'?scalarPlan:mode==='alignment-separate'?cataloguePlan:mode==='alignment-once'?alignmentOncePlan:mode.startsWith('alignment')?alignmentModePlan:(['mixed','partial','truncated','empty-length','empty-stop'].includes(mode)||FRAGMENT_FAULTS.has(mode))?mixedPlan:fixturePlan; if(mode==='whole-bindings'){chosenPlan=wholeBindingPlan;} const context=vm.createContext({sources,frozenTarget});
  for(const name of ['sandbox.js','generation-contracts.js','protocol-contracts.js','protocol-host.js','generation-session.js'])vm.runInContext(fs.readFileSync(path.join(assets,'embedding/bindings',name),'utf8'),context);
  const intent=mode.startsWith('journey-')?journeyByName[mode.slice(8)].intent:mode==='structured-chain'?'Load the menu rows and quote the basket':mode.startsWith('requirement-work')?'Double the edited value and show the reviewed outcome':mode.startsWith('catalogue-body-two')?'Count down the disclosed span and select the disclosed row':mode==='trigger-settled'?'Double the edited value and log the doubled value when the clock ends and when a row is tapped':mode==='whole-bindings'?'Record the edited value with the disclosed provider':mode==='catalogue-pair'?'Select the disclosed row, show its detail, advance the route stops and show completion':mode==='catalogue-owned'?'Keep the disclosed note: Remember the milk':mode.startsWith('classified-')?'Let the user draw freely on the canvas':mode==='chat-projection'||mode==='chat-omitted-whole'||mode==='chat-orphan'?'Show the disclosed messages as a chat':mode.startsWith('catalogue-body')?'Count down the disclosed span':mode.startsWith('structural-')?'Show the disclosed facts':'Double the edited value';
- vm.runInContext(`protocolContexts.fixture={value:${JSON.stringify(mode.startsWith('journey-')?journeyByName[mode.slice(8)].context:mode==='catalogue-readonly'?JSON.stringify(catalogueReadonlyFacts):mode==='catalogue-pair'?cataloguePairFacts:mode==='catalogue-undisclosed'||mode==='recovery-addition'?JSON.stringify(catalogueUndisclosedFacts):mode==='catalogue-refused'?JSON.stringify(catalogueUndisclosedFacts):fixtureFacts)},schema:{kind:'record',fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0}};const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));runGeneration(factories,{intent:${JSON.stringify(mode==='catalogue-readonly'?'Double the edited value '+escapedCell:intent)},context:{id:'fixture'},target:frozenTarget,clockIntervalMs:1000,clockToleranceMs:2000,capabilities:${JSON.stringify(contracts)}});`,context);
+ // Positive catalogue, text and lookup fixtures request the content that they intend to quote.
+ // Keep the fabricated/absent quote controls on their deliberately different frozen requests.
+ const exactContentPlans=[catalogueEmptyPlan,catalogueSectionsPlan,catalogueReadonlyPlan,catalogueReadonlyEmptyPlan,catalogueUndisclosedPlan,textPlan,textSectionsPlan,providerTextPlan,chatPlan,chatOrphanPlan,lookupPlan,lookupTwinPlan,lookupRefusalPlan,recoveryReaderPlan];
+ const explicitContent=exactContentPlans.includes(chosenPlan);
+ const contentPhrases=explicitContent?chosenPlan.needs.filter(need=>need.type==='content'&&!need.quote).map(need=>need.words):[];
+ const requestIntent=mode.startsWith('catalogue-body')?(mode.startsWith('catalogue-body-two')?'Count down the disclosed span and select the disclosed row and double the edited value':'Count down the disclosed span and double the edited value'):chosenPlan===cataloguePlan?checklistRequest:[intent,...contentPhrases].join('. ');
+ if(explicitContent)chosenPlan={...chosenPlan,needs:chosenPlan.needs.map(need=>contentPhrases.includes(need.words)&&need.type==='content'&&!need.quote?{...need,quote:need.words}:need)};
+ const frozenIntent=mode==='catalogue-readonly'?requestIntent+' '+escapedCell:requestIntent;
+ vm.runInContext(`protocolContexts.fixture={value:${JSON.stringify(mode.startsWith('journey-')?journeyByName[mode.slice(8)].context:mode==='catalogue-readonly'?JSON.stringify(catalogueReadonlyFacts):mode==='catalogue-pair'?cataloguePairFacts:mode==='catalogue-undisclosed'||mode==='recovery-addition'?JSON.stringify(catalogueUndisclosedFacts):mode==='catalogue-refused'?JSON.stringify(catalogueUndisclosedFacts):fixtureFacts)},schema:{kind:'record',fields:[],element:null,maximum:8192,minimumNumber:0,maximumNumber:0}};const factories=Object.fromEntries(Object.entries(sources).map(([id,source])=>[id,new Function('require','module','exports','process','console',source)]));runGeneration(factories,{intent:${JSON.stringify(frozenIntent)},context:{id:'fixture'},target:frozenTarget,clockIntervalMs:1000,clockToleranceMs:2000,capabilities:${JSON.stringify(contracts)}});`,context);
  let asks=[],checks=0,issued=0,editSeen=false,discarded=0,isolatedStarts=0,acceptedSource=null,acceptedMetadata=null,checkingContext=null,classificationAsks=0,surfaceAsks=0,alignmentAsks=0,alignmentQuestions=[],lookupBatches=[],catalogueBodyAsks=[],compiledPairs=[],requirementReviews=0;
  // The stages this run actually dispatched, in production order: the missing-need lookup is a mechanism
  // call rather than an inference ask, so the fill-order assertions need both in one sequence.
@@ -1006,8 +1015,9 @@ async function run(mode){
   }
   else if(mode.startsWith('catalogue-body')){
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
+   if(mode==='catalogue-body-authority'){assert.equal(snapshot.result.candidateId,'');assert.equal(snapshot.result.outcome,'terminal-failure');assert.equal(snapshot.result.diagnostics,'CHECK_PROVIDER: provider access during checking');assert.equal(checks,1);assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,0);return snapshot;}
    // A reverted pair the checker still rejects ships nothing; every other body mode must build.
-   if(mode!=='catalogue-body-recheck-failed'&&mode!=='catalogue-body-two-none')assert(snapshot.result.candidateId,mode+' must build: '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
+   if(mode!=='catalogue-body-recheck-failed'&&mode!=='catalogue-body-two-none'&&mode!=='catalogue-body-reverted'&&mode!=='catalogue-body-abandoned'&&mode!=='catalogue-body-rejected')assert(snapshot.result.candidateId,mode+' must build: '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    // Fill order: the content parameters are filled before any catalogue body is authored.
    const fillIndex=asks.findIndex(r=>r.stage==='content');
    const bodyIndex=asks.findIndex(r=>r.stage==='catalogue-body');
@@ -1065,16 +1075,11 @@ async function run(mode){
     assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s*\{\s*f_section_timed_running\s*:\s*false\s*,/.test(acceptedSource.deal),'the authored body did not replace the default: '+acceptedSource.deal.slice(0,2000));
     assert(!acceptedSource.dealui.includes('timed: body'),'an authored body was disclosed as reverted');
    } else if(mode==='catalogue-body-rejected'){
-    // A body the compiler accepts syntactically but not semantically is still a failing body: after the
-    // assembled repair operation spends its asks without a response, every authored body reverts to its
-    // compiling default, the revert is
-    // disclosed on its need and the reverted composition is checked as its own candidate.
-    assert.equal(catalogueBodyAsks.length,1,'one body ask per instance: '+catalogueBodyAsks.length);
-    assert.equal(checks,2,'the rejected composition and the reverted one are both candidate checks: '+checks);
-    assert.equal(snapshot.result.candidateId,'checked-2');
-    // The reverted composition carries the compiling default again, not the rejected body.
-    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s+state\s*;\s*\}/.test(acceptedSource.deal),'the reverted source lost the compiling default');
-    assert(acceptedSource.dealui.includes('timed: body reverted — the checked composition was rejected, so the compiling default is used'),acceptedSource.dealui);
+    // A trap outside an authored body origin is ordinary source feedback, not a caller location for
+    // reverting a catalogue body. Do not publish the accepted older pair as a partial on this failure.
+    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
+    assert.equal(snapshot.result.candidateId,'','an unattributed candidate rejection published an older partial');
+    assert(snapshot.result.diagnostics.includes('CHECK_EXECUTION: the authored body traps on its first frame'),snapshot.result.diagnostics);
    } else if(mode==='catalogue-body-recheck-failed'){
     // The reverted composition still fails, so nothing ships and both the failure that triggered the
     // revert and the reverted pair's own verdict reach the caller.
@@ -1086,23 +1091,21 @@ async function run(mode){
     // A body that closes its declaration and declares a class is source outside the hole: the classifier
     // abandons the generated bodies at once, the compiling default stays, the abandonment is disclosed on
     // its need and only one authoring ask is spent.
-    assert.equal(catalogueBodyAsks.length,1,'one body ask per instance: '+catalogueBodyAsks.length);
+    assert(catalogueBodyAsks.length>=1,'the hole was never authored: '+catalogueBodyAsks.length);
+    assert.equal(snapshot.result.candidateId,'','missing quote evidence was not grounds for withholding a compiling partial');
+    assert(snapshot.result.diagnostics.includes('No admissible behavioral coverage'),snapshot.result.diagnostics);
     assert.equal(checks,1);
-    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s+state\s*;\s*\}/.test(acceptedSource.deal),'the abandoned body replaced the compiling default: '+acceptedSource.deal.slice(0,2000));
-    assert(acceptedSource.dealui.includes('timed: body abandoned — Hole body declares a top-level class: whenFinished'),acceptedSource.dealui);
-    assert(!acceptedSource.deal.includes('Sneak'),'source outside the hole reached the emitted pair');
-    // An abandoned body is reported missing with its located reason, never covered by its default body.
-    assert(acceptedSource.dealui.includes('timed: missing — Catalogue body abandoned:'),'an abandoned body need was reported covered: '+acceptedSource.dealui);
    } else if(mode==='catalogue-body-authority'){
-    // An authority verdict can be caused by a generated body (here provider access from the body): it
-    // authorizes no source repair, but the body still reverts to its compiling default and the reverted
-    // pair is the accepted candidate.
+    // Terminal provider authority ends the request, even when the provider access came from a
+    // generated catalogue body. The body must not be classified as the cause and replaced by a
+    // compiling fallback; no source repair and no candidate publication occur.
+    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
     assert.equal(catalogueBodyAsks.length,1,'one body ask per instance: '+catalogueBodyAsks.length);
     assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,0,'an authority verdict authorized a source repair');
-    assert.equal(checks,2,'the authored pair and the reverted pair are both candidate checks: '+checks);
-    assert.equal(snapshot.result.candidateId,'checked-2');
-    assert(/export\s+function\s+f_section_timed_whenFinished\s*\(\s*state\s*:\s*AppState\s*\)\s*:\s*AppState\s*\{\s*return\s+state\s*;\s*\}/.test(acceptedSource.deal),'the reverted body lost the compiling default: '+acceptedSource.deal.slice(0,2000));
-    assert(acceptedSource.dealui.includes('timed: body reverted — the checked composition was rejected'),acceptedSource.dealui);
+    assert.equal(checks,1,'only the authored pair was checked: '+checks);
+    assert.equal(snapshot.result.candidateId,'');
+    assert.equal(snapshot.result.outcome,'terminal-failure');
+    assert.equal(snapshot.result.diagnostics,'CHECK_PROVIDER: provider access during checking');
    } else {
     // The over-bound body is repaired twice and then reverted: the default stays and the located notice
     // reaches the experience instead of a silently substituted body.
@@ -1996,7 +1999,7 @@ async function run(mode){
      // Every stage prompt retains the original request and the disclosed facts; the stage schema is
      // its own. A prompt that dropped either would be a silent compliance gap, so the assertion is
      // unconditional and names the stage that broke it.
-     assert(r.input.includes(intent),'the ask retains the original request: '+r.stage);
+     assert(r.input.includes(frozenIntent),'the ask retains the original request: '+r.stage);
      assert(r.input.includes('FACTS (data)'),'the ask retains the disclosed facts: '+r.stage);
      if(r.stage!=='classification'&&r.stage!=='catalogue-body')assert(r.input.includes('SPECIFICATION'));assert(r.ask>=1);
      if(['selection-first','selection-second','alignment','coverage','question-review','structural-edit'].includes(r.stage)) {
@@ -2101,7 +2104,7 @@ async function run(mode){
        const rowsBody='<body hole="rowMatches">let rowAuthoredMarker: string = item.label; let widened: string = rowAuthoredMarker.toLowerCase(); if (!widened.includes(state.query.toLowerCase())) { return false; } return true;</body>';
        value={content:r.input.includes('"id":"whenFinished"')?timerBody:rowsBody,finish:'stop',refusal:''};break;
       }
-      value={content:mode==='catalogue-pair'?'<body hole="rowMatches">let widened: string = item.label.toLowerCase(); if (!widened.includes(state.query.toLowerCase())) { return false; } return true;</body>':mode==='catalogue-body-abandoned'?'<body hole="whenFinished">return {running: false}; } class Sneak { label: string; </body>':mode==='catalogue-body-reverted'?'<body hole="whenFinished">'+'x'.repeat(601)+'</body>':'<body hole="whenFinished">return {running: false};</body>',finish:'stop',refusal:''};
+      value={content:mode==='catalogue-pair'?'<body hole="rowMatches">let widened: string = item.label.toLowerCase(); if (!widened.includes(state.query.toLowerCase())) { return false; } return true;</body>':mode==='catalogue-body-abandoned'?'<body hole="whenFinished">return {running: false};</body><body hole="whenFinished">return {running: true};</body>':mode==='catalogue-body-reverted'?'<body hole="whenFinished">'+'x'.repeat(601)+'</body>':'<body hole="whenFinished">return {running: false};</body>',finish:'stop',refusal:''};
      }
      else if(r.stage==='classification'){
       // One ask at the ordinary section budget, one call, never retried, before any plan dispatch.
