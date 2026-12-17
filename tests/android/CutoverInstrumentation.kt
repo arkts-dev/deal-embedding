@@ -779,10 +779,11 @@ internal object ViewTree {
             var previous=emptyList<String>()
             for(i in 0 until children.length()) {
                 val child=children.getJSONObject(i)
-                visit(child,own+previous)
-                // A rendered banner is its own labelled result, not a classification of the next
-                // sibling. Preserve headings/labels as context but do not inherit a visible decision.
-                previous=own
+                // Context from a preceding label identifies a value, never supplies its distinct state.
+                // The nearest section heading still gives a typed difference its identity.
+                val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous.filter{it.contains("reconcil",true)}
+                visit(child,context)
+                previous=ownMarkers(child)
             }
         }
         visit(tree,emptyList())
