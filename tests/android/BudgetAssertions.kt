@@ -39,7 +39,7 @@ internal object BudgetAssertions {
             val own = if (ViewTree.component(other) == "InsetBanner") ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in setOf("title","status") }.map { it.optString("stringValue") }
                 else ViewTree.props(other).filter { it.optString("kind") == "string" }.map { it.optString("stringValue") }
             val independentlyMarked = ViewTree.ownMarkers(other).any { it.contains("difference",true) || it.contains("budget",true) || it.contains("reconcil",true) }
-                || (ViewTree.component(other)=="InsetBanner" && ViewTree.parent(tree,other)?.let{parent->ViewTree.ownMarkers(parent).any{it.contains("reconcil",true)}}==true)
+                || (ViewTree.component(other)=="InsetBanner" && ViewTree.ancestors(tree,other).any{parent->ViewTree.ownMarkers(parent).any{it.contains("reconcil",true)}})
             if (!independentlyMarked) emptyList()
             else ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in (statusProps + setOf("title","message")) }.map { it.optString("stringValue") }
                 .ifEmpty { if(ViewTree.component(other)=="InsetBanner") own else emptyList() }

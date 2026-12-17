@@ -743,6 +743,16 @@ internal object ViewTree {
     class Entry(val node:JSONObject,val markers:List<String>)
 
     fun component(node:JSONObject)=node.optString("component").substringAfterLast('.')
+    /** The complete ancestry of one rendered node, including section headings not only its parent. */
+    fun ancestors(tree:JSONObject,target:JSONObject):List<JSONObject> {
+        fun seek(node:JSONObject):List<JSONObject>? {
+            if(node===target)return listOf(node)
+            val children=node.optJSONArray("children")?:return null
+            for(i in 0 until children.length())seek(children.getJSONObject(i))?.let{return listOf(node)+it}
+            return null
+        }
+        return seek(tree)?.dropLast(1).orEmpty()
+    }
     fun props(node:JSONObject):List<JSONObject> {
         val array=node.optJSONArray("props")?:return emptyList()
         return (0 until array.length()).map{array.getJSONObject(it)}
