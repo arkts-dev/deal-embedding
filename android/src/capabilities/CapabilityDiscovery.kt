@@ -60,6 +60,11 @@ internal class CapabilityDiscovery(private val context: Context, private val tru
                 log.event("contract", "rejected", target = component.flattenToShortString(), code = rejected.code,
                     operation = (rejected.message ?: "").take(200), detail = rejected.message)
                 release(component)
+            } catch (error: SecurityException) {
+                // Authorized discovery may reach an exported service whose own caller policy refuses
+                // this UID. Keep the typed provider refusal rather than reporting an empty catalogue.
+                log.event("contract", "refused", target = component.flattenToShortString(), code = error.javaClass.simpleName, detail = (error.message ?: "").take(400))
+                release(component)
             } catch (_: Exception) { release(component) }
             }
         }
