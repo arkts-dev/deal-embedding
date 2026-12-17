@@ -90,20 +90,21 @@ kotlin() {
 }
 # The external modules the generation entry's compiled closure actually imports (plus the issued
 # session declaration its fragments use). A host declaration the entry never imports is not an
-# external of the generation bundle.
-GENERATION_HOST_DECLARATIONS=(
-    embedding.d.deal checker.d.deal construction-identity.d.deal fragment-syntax.d.deal
-    inference.d.deal lookup.d.deal policy-data.d.deal questions.d.deal session.d.deal
-)
+# external of the generation bundle. The list is declared inside each stage function that runs in its
+# own child shell (stage() exports the function, not top-level variables).
 generation() {
+    local declarations=(
+        embedding.d.deal checker.d.deal construction-identity.d.deal fragment-syntax.d.deal
+        inference.d.deal lookup.d.deal policy-data.d.deal questions.d.deal session.d.deal
+    )
     rm -rf "$OUTPUT_DIR/generation" "$OUTPUT_DIR/bundles/generation" "$OUTPUT_DIR/guidance-tools"
     mkdir -p "$OUTPUT_DIR/generation/src" "$OUTPUT_DIR/guidance-tools"
     javac --release 21 -cp "$OUTPUT_DIR/java-classes" -d "$OUTPUT_DIR/guidance-tools" "$ROOT/tools/GenerationGuidance.java"
     cp -r "$ROOT/core/." "$OUTPUT_DIR/generation/src/"
     java -cp "$OUTPUT_DIR/java-classes:$OUTPUT_DIR/guidance-tools" GenerationGuidance "$ROOT" "$DEAL_ROOT" "$OUTPUT_DIR/generation/src/generation-guidance.generated.deal"
-    for declaration in "${GENERATION_HOST_DECLARATIONS[@]}"; do cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/generation/"; done
+    for declaration in "${declarations[@]}"; do cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/generation/"; done
     cp -r "$DEAL_UI_ROOT/ui" "$OUTPUT_DIR/generation/ui"
-    python3 - "$OUTPUT_DIR/generation" ${GENERATION_HOST_DECLARATIONS[@]} <<'PY'
+    python3 - "$OUTPUT_DIR/generation" ${declarations[@]} <<'PY'
 import json,pathlib,sys
 stage=pathlib.Path(sys.argv[1]);externals={}
 for name in sys.argv[2:]:
@@ -146,7 +147,11 @@ package_aar() {
     mkdir -p "$OUTPUT_DIR/aar/assets/generation"
     cp "$OUTPUT_DIR/generation/deal.json" "$OUTPUT_DIR/aar/assets/generation/deal.json" || { echo "Missing generation manifest: generation/deal.json" >&2; return 1; }
     test -s "$OUTPUT_DIR/aar/assets/generation/deal.json" || { echo "Empty generation manifest: generation/deal.json" >&2; return 1; }
-    for declaration in "${GENERATION_HOST_DECLARATIONS[@]}"; do
+    local declarations=(
+        embedding.d.deal checker.d.deal construction-identity.d.deal fragment-syntax.d.deal
+        inference.d.deal lookup.d.deal policy-data.d.deal questions.d.deal session.d.deal
+    )
+    for declaration in "${declarations[@]}"; do
         cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/aar/assets/generation/$declaration" || { echo "Missing packaged generation host declaration: $declaration" >&2; return 1; }
         test -s "$OUTPUT_DIR/aar/assets/generation/$declaration" || { echo "Empty packaged generation host declaration: $declaration" >&2; return 1; }
     done
