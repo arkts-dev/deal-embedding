@@ -779,11 +779,10 @@ internal object ViewTree {
             var previous=emptyList<String>()
             for(i in 0 until children.length()) {
                 val child=children.getJSONObject(i)
-                // Context from a preceding label identifies a value, never supplies its distinct state.
-                // The nearest section heading still gives a typed difference its identity.
-                val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous.filter{it.contains("reconcil",true)}
+                // A preceding sibling labels the next value, not a banner of its own.
+                val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous
                 visit(child,context)
-                previous=ownMarkers(child)
+                previous=own
             }
         }
         visit(tree,emptyList())
