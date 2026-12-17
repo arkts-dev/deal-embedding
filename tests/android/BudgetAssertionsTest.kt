@@ -54,6 +54,9 @@ internal fun checkBudgetAssertions() {
         node("ui.NumberText",listOf(text("label","Difference"),number("value",value.toDouble()),text("suffix"," EUR cents"))),
         node("ui.InsetBanner",listOf(text("title",title),text("message","Committed amount is in relation to approved amount.")))
     )),value,when(value){1750L->"Over";-1000L->"Under";else->"Equal"})
+    rejects("a difference relying only on its child label") { BudgetAssertions.result(column(listOf(
+        node("ui.Column",listOf(text("label","Difference"),number("value",1750.0)))
+    )),1750,"Over") }
     rejects("a missing status") { BudgetAssertions.result(column(listOf(
         node("ui.NumberStat",listOf(text("label","Difference"),number("value",1750.0)))
     )),1750,"Over") }
