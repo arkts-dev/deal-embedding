@@ -780,7 +780,7 @@ internal object ViewTree {
             for(i in 0 until children.length()) {
                 val child=children.getJSONObject(i)
                 // A typed value may use the directly preceding label; other statuses cannot label it.
-                val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+listOf("Difference").takeIf{i->previous.any{it.contains("difference",true)}} ?: emptyList()
+                val context: List<String> = if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous.filter{it.contains("difference",true)}.map{"Difference"}
                 visit(child,context)
                 previous=own
             }
