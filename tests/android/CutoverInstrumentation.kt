@@ -780,7 +780,9 @@ internal object ViewTree {
             for(i in 0 until children.length()) {
                 val child=children.getJSONObject(i)
                 visit(child,own+previous)
-                previous=ownMarkers(child)
+                // A rendered banner is its own labelled result, not a classification of the next
+                // sibling. Preserve headings/labels as context but do not inherit a visible decision.
+                previous=ownMarkers(child).filter{!it.contains("approved",true)}
             }
         }
         visit(tree,emptyList())
