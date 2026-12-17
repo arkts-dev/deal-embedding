@@ -782,7 +782,7 @@ internal object ViewTree {
                 visit(child,own+previous)
                 // A rendered banner is its own labelled result, not a classification of the next
                 // sibling. Preserve headings/labels as context but do not inherit a visible decision.
-                previous=listOf(parent)
+                previous=own
             }
         }
         visit(tree,emptyList())
