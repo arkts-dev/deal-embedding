@@ -435,4 +435,95 @@ export function example(plan: plans.Plan, need: plans.Need, operands: formula.Op
     resultCase(format,unit,foldedValue,"the value the formula computes at the example");
   }
 }
+// A relation the frozen request states with determinable values: one sentence compares two named supplied
+// quantities - `compare approved 18000 EUR cents with committed 19750 EUR cents` - and asks for a difference
+// (or names the subtraction outright: `committed minus approved`). The difference the request asks for is the
+// second named quantity minus the first, and the compared quantity is read the same way: `over` when the
+// second exceeds the first, `under` when it is less and `equal` otherwise. Nothing here reads the plan's
+// formula or its example: the relation comes from the frozen request alone.
+export class Relation { first: string; firstValue: number; second: string; secondValue: number; }
+function numberAt(text: string, start: number): number { let end: number = start; while (end < text.length && "0123456789".includes(text.substring(end,end+1))) { end = end+1; } if (end === start) { return -1; } return end; }
+function wordBefore(text: string, start: number): string { let end: number = start; while (end > 0 && text.substring(end-1,end) === " ") { end = end-1; } let begin: number = end; while (begin > 0 && "abcdefghijklmnopqrstuvwxyz".includes(text.substring(begin-1,begin))) { begin = begin-1; } return text.substring(begin,end); }
+function wordAfter(text: string, start: number): string { let begin: number = start; while (begin < text.length && text.substring(begin,begin+1) === " ") { begin = begin+1; } let end: number = begin; while (end < text.length && "abcdefghijklmnopqrstuvwxyz".includes(text.substring(end,end+1))) { end = end+1; } return text.substring(begin,end); }
+// The sentence segments of a frozen request: `. `, `;` and a line break end a statement. The intent text is
+// one general instruction and never names a quantity; the disclosed fact texts are where a request states a
+// concrete relation over supplied numbers.
+function sentences(request: string, facts: string): string[] {
+  let texts: string[] = [request];
+  try { let parsed: unknown = JSON.parse(facts); if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) { let root: Record<string, unknown> = parsed as Record<string, unknown>; if (Object.hasOwn(root,"facts") && Array.isArray(root.facts)) { const rows: readonly unknown[] = root.facts as readonly unknown[]; for (let row of rows) { if (typeof row === "object" && row !== null && !Array.isArray(row)) { let entry: Record<string, unknown> = row as Record<string, unknown>; if (typeof entry.text === "string") { texts[texts.length] = entry.text as string; } } } } } } catch (unknownError) { return []; }
+  let result: string[] = [];
+  for (let source of texts) {
+    let start: number = 0; let index: number = 0;
+    while (index <= source.length) {
+      let ch: string = source.substring(index,index+1);
+      let stop: boolean = index === source.length || ch === ";" || ch === "\n" || (ch === "." && (index+1 === source.length || source.substring(index+1,index+2) === " "));
+      if (stop) { let segment: string = source.substring(start,index).trim(); if (segment !== "") { result[result.length] = segment; } start = index+1; }
+      index = index+1;
+    }
+  }
+  return result;
+}
+// The two named numbers of one compare sentence, in the order they appear, or null when the sentence does not
+// state such a pair. `minus` names the subtraction outright; otherwise `compare A with B` compares B against A.
+export function requestedRelation(request: string, facts: string): Relation | null {
+  let segments: string[] = sentences(request,facts);
+  let whole: string = segments.join(" ").toLowerCase();
+  if (!(whole.includes("difference") || whole.includes("minus"))) { return null; }
+  let relation: Relation | null = null;
+  for (let segment of segments) {
+    if (relation !== null) { break; }
+    let lowered: string = segment.toLowerCase();
+    if (!lowered.includes("compare")) { continue; }
+    let names: string[] = []; let values: number[] = [];
+    let at: number = 0;
+    while (at < lowered.length) {
+      if ("0123456789".includes(lowered.substring(at,at+1))) {
+        let end: number = numberAt(lowered,at);
+        let value: number = Number(lowered.substring(at,end));
+        let name: string = wordBefore(lowered,at);
+        if (name !== "" && Number.isFinite(value)) { names[names.length] = name; values[values.length] = value; }
+        at = end; continue;
+      }
+      at = at+1;
+    }
+    if (names.length !== 2 || names[0] === names[1]) { continue; }
+    if (!lowered.includes(" with ") && !lowered.includes(" minus ")) { continue; }
+    relation = {first:names[0],firstValue:values[0],second:names[1],secondValue:values[1]};
+  }
+  if (relation === null) { return null; }
+  // An explicit `A minus B` anywhere in the request names the subtraction outright: the first named
+  // quantity is the minuend, whatever order the comparison sentence lists the two in.
+  let minus: number = whole.indexOf(" minus ");
+  if (minus >= 0) {
+    let left: string = wordBefore(whole,minus);
+    let right: string = wordAfter(whole,minus+7);
+    if (left === relation.first && right === relation.second) { return relation; }
+    if (left === relation.second && right === relation.first) {
+      let held: Relation = {first:relation.second,firstValue:relation.secondValue,second:relation.first,secondValue:relation.firstValue};
+      return held;
+    }
+  }
+  return relation;
+}
+function operandNamed(operands: formula.Operand[], name: string): formula.Operand | null {
+  let found: formula.Operand | null = null;
+  for (let operand of operands) { if (operand.id.toLowerCase().includes(name)) { if (found !== null) { return null; } found = operand; } }
+  return found;
+}
+// The requested difference holds: the example's result is the compared amount minus the reference amount at
+// the example's own operand values. An example that computes the opposite order is refused before the figure
+// is built, whatever its own formula computes, because the formula and the example were written together.
+export function obligation(operands: formula.Operand[], example: Record<string, unknown>, result: number, relation: Relation): void {
+  let reference: formula.Operand | null = operandNamed(operands,relation.first);
+  let compared: formula.Operand | null = operandNamed(operands,relation.second);
+  if (reference === null || compared === null || reference.id === compared.id) { return; }
+  if (!Object.hasOwn(example,reference.id) || !Object.hasOwn(example,compared.id)) { return; }
+  let referenceValue: number = s.finite(example[reference.id]);
+  let comparedValue: number = s.finite(example[compared.id]);
+  let required: number = comparedValue-referenceValue;
+  let tolerance: number = Math.abs(required)*0.006; if (tolerance < 0.011) { tolerance = 0.011; }
+  if (!Number.isFinite(result) || Math.abs(result-required) > tolerance) {
+    s.reject("the example's difference is not the requested relation: the request compares "+relation.first+" "+s.encode(relation.firstValue)+" with "+relation.second+" "+s.encode(relation.secondValue)+", so the difference at "+relation.second+" "+s.encode(comparedValue)+" and "+relation.first+" "+s.encode(referenceValue)+" is "+s.encode(required)+", not "+s.encode(result));
+  }
+}
 export function main(): void { return; }

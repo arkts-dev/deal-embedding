@@ -565,7 +565,11 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // Runtime text generation binds a disclosed text-generation capability as an ordinary issued part;
   // its alternatives are offered beside the catalogue kinds for the same content/other needs.
   let textCandidates: textgen.Candidate[] = textgen.candidates(plan,registry.contracts);
-  let definitions: parts.Definitions = parts.defineWithProviders(plan,scalar.operands(scalarCandidates)); let alternatives: selecting.Alternative[] = [];
+  let definitions: parts.Definitions = parts.defineWithProviders(plan,scalar.operands(scalarCandidates));
+  // The relation the frozen request states with determinable values decides every figure's example before
+  // any alternative is offered: a figure whose example contradicts the requested difference is refused.
+  definitions = parts.obligations(definitions,context.original,context.facts);
+  let alternatives: selecting.Alternative[] = [];
   for (let alternative of definitions.alternatives) { alternatives[alternatives.length] = alternative; }
   for (let alternative of catalogue.alternatives(plan)) { alternatives[alternatives.length] = alternative; }
   for (let alternative of scalar.alternatives(scalarCandidates)) { alternatives[alternatives.length] = alternative; }
@@ -613,6 +617,8 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // A written formula returned for an over-cap alternative set replaces the figure formula after
   // checked lowering and example verification.
   definitions = parts.applyWritten(plan,definitions,second.answers);
+  // A written formula's replacement example is grounded on the same frozen request relation as the issued one.
+  definitions = parts.obligations(definitions,context.original,context.facts);
   let settlement: events.Settlement = events.settle(plan,second.answers);
   // A need whose trigger is not settled is never implemented from an inferred trigger, so any
   // implementation selected for it is dropped and its located reason is recorded on the slot. No

@@ -470,6 +470,24 @@ export function applyWritten(plan: plans.Plan, definitions: Definitions, answers
   }
   return result;
 }
+// The relation the frozen request states with determinable values (core/grounding.deal) is checked against
+// every numeric figure the plan or a written formula carries: an example whose result is the opposite order
+// of the requested comparison is refused with its located reason before the figure is built, whatever the
+// formula computed. A relation the request does not state leaves every figure as it was.
+export function obligations(definitions: Definitions, request: string, facts: string): Definitions {
+  let relation: grounding.Relation | null = grounding.requestedRelation(request,facts);
+  if (relation === null) { return definitions; }
+  for (let figure of definitions.figures) {
+    if (figure.refusal !== "" || figure.valueType === "boolean") { continue; }
+    try { grounding.obligation(figure.operands,figure.example,figure.result,relation as grounding.Relation); }
+    catch (unknownError) {
+      let error: Error = unknownError as Error;
+      if (!s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007"],error.name)) { throw error; }
+      figure.refusal = error.message;
+    }
+  }
+  return definitions;
+}
 // A figure part is built only when the second batch accepted its calculation: a figure inside the
 // issueable alternative bound is gated on its formula and units answers, and an over-bound figure, whose
 // only calculation question is the written formula, is gated on that answer instead

@@ -2275,5 +2275,30 @@ export function groundingCases(): null {
   // tolerance half a unit wide.
   let hugeMinorFraction: plans.Plan = plans.decode("{\"title\":\"t\",\"inputs\":[{\"id\":\"price\",\"label\":\"Price\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"cents\",\"value\":1125899906842624.5}],\"constants\":[],\"requirements\":[],\"needs\":[{\"id\":\"amount\",\"type\":\"figure\",\"words\":\"Amount\",\"reads\":[\"price\"],\"spec\":{\"label\":\"Amount\",\"format\":\"money\",\"unit\":\"cents\",\"formula\":\"price\",\"example\":{\"inputs\":{\"price\":1125899906842624.5},\"result\":1125899906842624.5}}}],\"questions\":[]}",[],[],"","");
   refusesGrounding(hugeMinorFraction,"price",[pricedOperand("price",2,"")],"{\"price\":1125899906842624.5}",1125899906842624.5,"which holds whole minor units");
+  // The relation the frozen request states with determinable values is independent of the plan's own formula
+  // and example: `compare approved 18000 ... with committed 19750 ... and difference` asks for the difference
+  // of the second named amount minus the first, so an example that computes the opposite order is refused,
+  // while the right order is admitted and a request with no such relation decides nothing here.
+  let compareFacts: string = "{\"facts\":[{\"id\":\"task\",\"text\":\"Budget reconciliation,23October2026. Compare approved18000 EUR cents with committed19750 EUR cents. Editable amounts,show over/under/equal and difference. Local arithmetic,no external reads.\"}]}";
+  let compareRequest: string = "Build an interactive aid for the unfinished outcome established by the supporting facts.";
+  let relation: grounding.Relation | null = grounding.requestedRelation(compareRequest,compareFacts);
+  insist(relation !== null,"The compare-and-difference relation was not derived from the request");
+  if (relation !== null) {
+    let approvedOperand: formula.Operand = figureOperand("approvedCents","money",0);
+    let committedOperand: formula.Operand = figureOperand("committedCents","money",0);
+    let comparedOperands: formula.Operand[] = [approvedOperand,committedOperand];
+    let wrongDirection: string = "";
+    try { grounding.obligation(comparedOperands,JSON.parse("{\"approvedCents\":18000,\"committedCents\":19750}"),-1750,relation); }
+    catch (unknownError) { let error: Error = unknownError as Error; if (error.name !== "CONSTRUCTION_SCHEMA") { throw error; } wrongDirection = error.message; }
+    insist((wrongDirection).includes("the difference at committed 19750 and approved 18000 is 1750, not -1750"),"An opposite-order difference example was admitted: "+wrongDirection);
+    grounding.obligation(comparedOperands,JSON.parse("{\"approvedCents\":18000,\"committedCents\":19750}"),1750,relation);
+    grounding.obligation(comparedOperands,JSON.parse("{\"approvedCents\":18000,\"committedCents\":17000}"),-1000,relation);
+    grounding.obligation(comparedOperands,JSON.parse("{\"approvedCents\":20000,\"committedCents\":19750}"),-250,relation);
+  }
+  let noRelation: string = "{\"facts\":[{\"id\":\"task\",\"text\":\"Add 3 to the counter 7 and show the result.\"}]}";
+  insist(grounding.requestedRelation(compareRequest,noRelation) === null,"A request without a stated relation derived one");
+  let minusFacts: string = "{\"facts\":[{\"id\":\"task\",\"text\":\"Compare approved 18000 EUR cents with committed 19750 EUR cents. Show committed minus approved as the difference.\"}]}";
+  let minusRelation: grounding.Relation | null = grounding.requestedRelation(compareRequest,minusFacts);
+  insist(minusRelation !== null && minusRelation.first === "committed" && minusRelation.second === "approved","An explicit minus named the wrong minuend");
   return null;
 }
