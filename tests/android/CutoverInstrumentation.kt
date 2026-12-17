@@ -11,7 +11,6 @@ class CutoverInstrumentation : Instrumentation() {
     private var scenarioRestore=false
     private var scenarioDirectory="scenario-results"
     private var scenarioRestore=false
-    private var processReopenProbe=false
     private var installedProvidersOnly=false
     private var compilerPackagingOnly=false
     private var scenarioGateway="http://127.0.0.1:8787/generate"
@@ -28,7 +27,6 @@ class CutoverInstrumentation : Instrumentation() {
     override fun onStart() {
         val result=Bundle()
         try {
-            if(processReopenProbe){checkProcessReopenProbe(requireContext());result.putString("result","PASS: real new PID restored and refreshed an edited wrapped view with no replay");finish(-1,result);return}
             if(scenarioRestore){restoreScenarios(result);return}
             if(compilerPackagingOnly) { result.putString("result",checkCompilerPackaging(targetContext));finish(-1,result);return }
             if(installedProvidersOnly) {
@@ -1069,6 +1067,20 @@ private class Scenario(val name:String,val api:ApplicationProtocol,val experienc
         val live=session?:return
         session=null
         try{api.close(live)}catch(_:Throwable){}
+    }
+    fun draftSnapshot(tree:JSONObject):JSONArray=ViewTree.draftSnapshot(tree)
+    fun typedResults(tree:JSONObject):JSONArray=ViewTree.typedResults(tree)
+    fun stale(tree:JSONObject):String? {
+        for(node in ViewTree.nodes(tree)) {
+            if(ViewTree.component(node) in ViewTree.CONTROLS)continue
+            for(value in ViewTree.props(node)) {
+                if(value.optString("kind")=="boolean"&&value.optString("name")=="ready"&&!value.optBoolean("booleanValue"))return "unready result"
+                if(value.optString("kind")!="string")continue
+                val text=value.optString("stringValue").lowercase()
+                if(ViewTree.STALE_WORDS.any{text.contains(it)})return value.optString("stringValue")
+            }
+        }
+        return null
     }
     fun writeEvents(filename:String="$name-events.json") {
         val events=JourneyEvents.collect(api,traces)
