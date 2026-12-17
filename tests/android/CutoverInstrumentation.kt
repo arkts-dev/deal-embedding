@@ -341,9 +341,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
         EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),
         trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}})
 
-    private fun openScenario(store:String) = Embedding.open(targetContext,
-        EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),
-        trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}})
+
 
     /** A second instrumentation invocation, in a new target app process. Never loads or generates source. */
     private fun restoreScenarios(result:Bundle) {
