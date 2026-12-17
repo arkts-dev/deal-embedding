@@ -850,6 +850,13 @@ internal object ViewTree {
         visit(tree,emptyList())
         return result
     }
+    fun draftSnapshot(tree:JSONObject):JSONArray = JSONArray(nodes(tree).filter{component(it) in EDITABLE}.map { node ->
+        val value=props(node).filter { it.optString("name") in setOf("value","checked","selected","selection") }
+        JSONObject().put("component",component(node)).put("label",string(node,"label") ?: "")
+            .put("values",JSONArray(value.sortedBy{it.optString("name")})).toString()
+    }.sorted())
+    fun typedResults(tree:JSONObject):JSONArray = JSONArray(numbersSnapshot(tree,NUMERIC+INSTANT).filterNot { it.first.substringBefore('.') in EDITABLE }
+        .map { JSONArray().put(it.first).put(it.second) })
     fun numbers(tree:JSONObject,markers:List<String>,components:Set<String> = NUMERIC):List<Pair<JSONObject,Double>> {
         val result=mutableListOf<Pair<JSONObject,Double>>()
         for(entry in entries(tree)) {
