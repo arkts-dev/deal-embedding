@@ -82,7 +82,8 @@ internal object BudgetAssertions {
     /** Whole-word classification so "Over budget" classifies but "equally" never does. */
     private fun classification(value: String): String? {
         val words = value.lowercase().split(Regex("[^a-z]+"))
-        return classifications.firstOrNull { words.contains(it.lowercase()) }
+        if (words.contains("equal") || words.contains("equals")) { return "Equal" }
+        return classifications.firstOrNull { it != "Equal" && words.contains(it.lowercase()) }
     }
 
     /** The one state a published string names, or null when it names none or several of them. */
