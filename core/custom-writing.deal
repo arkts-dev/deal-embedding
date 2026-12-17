@@ -671,7 +671,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
   }
   let whole: boolean = input.plan === null && batchPlan.requirements.length === 0;
   if (whole) { batchPlan = requirements.applied(authorityOf(input),batchPlan); }
-  let questions: selection.Question[] = coverageEvidence.questionsForDraft(whole ? null : batchPlan,askNeeds,input.original,batchPlan.requirements);
+  let questions: selection.Question[] = coverageEvidence.questionsForDraft(whole ? null : batchPlan,askNeeds,input.original,input.facts,batchPlan.requirements);
   let evidence: string = "Whole authored source; inspect fields, handlers and views below.";
   if (Object.hasOwn(input,"base")) { evidence = coverageEvidence.evidence(input.base as screens.Composition); }
   let context: selecting.Context = {original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (base navigation only; judge current source, not claimed coverage)\n"+evidence+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(source)};

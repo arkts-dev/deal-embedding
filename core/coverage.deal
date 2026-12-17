@@ -5,6 +5,7 @@ import * as authority from "./requirements";
 import * as decoded from "./decoded";
 import * as s from "./construction-schema";
 import * as data from "embedding/policy-data";
+import * as grounding from "./grounding";
 
 // The one authoritative semantic coverage policy (docs/spec-v0.9.md "Coverage and recovery").
 // Coverage is a judgment about the checked candidate's actual behavior, bound to the exact accepted
@@ -75,31 +76,42 @@ export function options(): selection.Option[] {
     {id:"misleading",criteria:"The candidate presents invented provider data, an incorrect calculation, an unvalidated success, a broken independent requirement or a constraint-violating result as valid. Select this instead of missing even if a separate missing-behavior notice exists."}
   ];
 }
-export function needQuestion(need: plans.Need): selection.Question {
-  return selection.question("coverage_"+need.id,need.id,"coverage","Judge the checked candidate's actual behavior, not labels, confidence, compilation or mere data display. Reconcile ownership, dependencies, interactions and invalidation.",options());
+// The relation the frozen request states with determinable values (core/grounding.deal), phrased as a
+// criterion every coverage question carries: a request that compares two named supplied amounts and asks for
+// their difference fixes the compared amount minus the reference amount, so the verdict reconciles the checked
+// candidate's actual computation with that relation instead of with the plan's own formula alone.
+export function relationCriterion(request: string, facts: string): string {
+  let relation: grounding.Relation | null = grounding.requestedRelation(request, facts);
+  if (relation === null) { return ""; }
+  return " The frozen request states a determinable relation: it compares "+relation.first+" "+s.encode(relation.firstValue)+" with "+relation.second+" "+s.encode(relation.secondValue)+", so the requested difference is "+relation.second+" minus "+relation.first+" ("+s.encode(relation.secondValue - relation.firstValue)+" at the supplied values); a candidate computing the opposite order is not covered.";
 }
-export function requirementQuestion(requirement: plans.Requirement): selection.Question {
-  return selection.question("requirement_"+requirement.id,requirement.id,"coverage","Check this ORIGINAL requirement independently against the actual checked candidate source, original request and facts, not the planner's interpretation: "+requirement.text+". Verify quantities, scale, requested presentation, editable controls, exclusions and authority. A numeric code is not an explicitly requested named status. An exclusion can be satisfied by absence of prohibited behavior; input controls may satisfy editability even if the plan omitted implementing need IDs.",options());
+export function needQuestion(need: plans.Need, relation: string): selection.Question {
+  return selection.question("coverage_"+need.id,need.id,"coverage","Judge the checked candidate's actual behavior, not labels, confidence, compilation or mere data display. Reconcile ownership, dependencies, interactions and invalidation."+relation,options());
 }
-export function draftNeedQuestion(id: string, words: string): selection.Question {
-  return selection.question("coverage_"+id,id,"coverage",words,options());
+export function requirementQuestion(requirement: plans.Requirement, relation: string): selection.Question {
+  return selection.question("requirement_"+requirement.id,requirement.id,"coverage","Check this ORIGINAL requirement independently against the actual checked candidate source, original request and facts, not the planner's interpretation: "+requirement.text+". Verify quantities, scale, requested presentation, editable controls, exclusions and authority. A numeric code is not an explicitly requested named status. An exclusion can be satisfied by absence of prohibited behavior; input controls may satisfy editability even if the plan omitted implementing need IDs."+relation,options());
 }
-export function questions(plan: plans.Plan, screen: screens.Screen): selection.Question[] {
+export function draftNeedQuestion(id: string, words: string, relation: string): selection.Question {
+  return selection.question("coverage_"+id,id,"coverage",words+relation,options());
+}
+export function questions(plan: plans.Plan, screen: screens.Screen, original: string, facts: string): selection.Question[] {
+  let relation: string = relationCriterion(original, facts);
   let result: selection.Question[] = [];
-  for (let need of plan.needs) { if (implemented(screen,need.id)) { result[result.length] = needQuestion(need); } }
-  for (let requirement of plan.requirements) { result[result.length] = requirementQuestion(requirement); }
+  for (let need of plan.needs) { if (implemented(screen,need.id)) { result[result.length] = needQuestion(need,relation); } }
+  for (let requirement of plan.requirements) { result[result.length] = requirementQuestion(requirement,relation); }
   return result;
 }
 // Whole-draft judging asks about the requirements frozen for this candidate, not only the
 // replaceable decomposition. A refusal is evidence to locate, not authority to omit a requirement.
-export function questionsForDraft(plan: plans.Plan | null, openNeeds: string[], original: string, authoritative: plans.Requirement[]): selection.Question[] {
+export function questionsForDraft(plan: plans.Plan | null, openNeeds: string[], original: string, facts: string, authoritative: plans.Requirement[]): selection.Question[] {
+  let relation: string = relationCriterion(original, facts);
   let result: selection.Question[] = [];
   if (plan !== null) {
     for (let need of (plan as plans.Plan).needs) {
-      if (s.contains(openNeeds,need.id)) { result[result.length] = draftNeedQuestion(need.id,need.words); }
+      if (s.contains(openNeeds,need.id)) { result[result.length] = draftNeedQuestion(need.id,need.words,relation); }
     }
-  } else { result[result.length] = draftNeedQuestion("outcome",original); }
-  for (let requirement of authoritative) { result[result.length] = requirementQuestion(requirement); }
+  } else { result[result.length] = draftNeedQuestion("outcome",original,relation); }
+  for (let requirement of authoritative) { result[result.length] = requirementQuestion(requirement,relation); }
   return result;
 }
 export function answerVerdict(id: string, answers: readonly selection.Answer[]): Verdict {

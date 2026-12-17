@@ -531,7 +531,7 @@ async function coverageBatch(context: selecting.Context, plan: plans.Plan, scree
   let evidence: string = "";
   if (composition !== null) { evidence = coverage.evidence(composition); }
   else { let stub: screens.Composition = {screen:screen,bindings:{},actions:{},connections:[]}; evidence = coverage.evidence(stub); }
-  let questions: selections.Question[] = coverage.questions(plan,screen);
+  let questions: selections.Question[] = coverage.questions(plan,screen,context.original,context.facts);
   return await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+evidence+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(source)},plan,questions,false);
 }
 // Apply the located evidence passes and reconcile requirement verdicts on one freshly judged ledger.
@@ -863,7 +863,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let notAdmitted: admission.Verdict = await admission.composition(composition.screen.instances,providers);
   if (notAdmitted.code !== "") { return outcomeResult("",0,notAdmitted.message,null,null,null); }
   let assembled: composer.Result = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan));
-  let questions: selections.Question[] = coverage.questions(plan,composition.screen);
+  let questions: selections.Question[] = coverage.questions(plan,composition.screen,context.original,context.facts);
   let judged: selections.Answer[] = await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+coverage.evidence(composition)+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(assembled.source)},plan,questions,false);
   let ledger: coverage.Ledger = coverage.judge(plan,composition.screen,judged); let open: string[] = []; let diagnostics: string = reasons;
   for (let evidence of quotePass.unchecked) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; } } }

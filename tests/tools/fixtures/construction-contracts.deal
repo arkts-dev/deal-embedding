@@ -246,7 +246,7 @@ export function schemas(): null {
   insist(projectedLedger.requirements[0].status === "missing" && projectedLedger.requirements[0].reason === "Required behavior missing: "+plan.needs[0].id,"An optimistic judgment covered a requirement with an omitted need");
   let independent: plans.Plan = plans.decode("{\"title\":\"Excluded action\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\"exclude\",\"text\":\"No booking\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",[],[],"","");
   let emptyScreen: screens.Screen = screens.reserve(independent,"screen");
-  let questions: selection.Question[] = coverage.questions(independent,emptyScreen);
+  let questions: selection.Question[] = coverage.questions(independent,emptyScreen,"","");
   insist(questions.length === 1 && questions[0].id === "requirement_exclude","Original requirement omitted from coverage batch");
   insist(coverage.judge(independent,emptyScreen,[]).requirements[0].status === "unchecked","Missing requirement judgment fabricated coverage");
   let judged: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"requirement_exclude\",\"selected\":\"covered\",\"probabilities\":[{\"id\":\"covered\",\"p\":1},{\"id\":\"missing\",\"p\":0},{\"id\":\"misleading\",\"p\":0}]}]}",questions);
@@ -255,7 +255,7 @@ export function schemas(): null {
   let longId: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab";
   let longPlan: plans.Plan = plans.decode("{\"title\":\"Long identity\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\""+longId+"\",\"text\":\"Keep\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",[],[],"","");
   let longScreen: screens.Screen = screens.reserve(longPlan,"screen");
-  let longQuestions: selection.Question[] = coverage.questions(longPlan,longScreen);
+  let longQuestions: selection.Question[] = coverage.questions(longPlan,longScreen,"","");
   insist(longQuestions[0].id === "requirement_"+longId,"Qualified requirement identity changed");
   let longAnswers: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"requirement_"+longId+"\",\"selected\":\"covered\",\"probabilities\":[{\"id\":\"covered\",\"p\":1},{\"id\":\"missing\",\"p\":0},{\"id\":\"misleading\",\"p\":0}]}]}",longQuestions);
   insist(coverage.judge(longPlan,longScreen,longAnswers).requirements[0].status === "covered","Qualified coverage identity lost");
@@ -934,7 +934,7 @@ export async function requirementAuthority(): Promise<null> {
   insist(incomplete.plan !== null,"An incomplete plan was dropped instead of completed");
   insist(requirementIds(incomplete.plan as plans.Plan) === "preserve,omitted","A reviewed requirement did not reach the decomposition: "+requirementIds(incomplete.plan as plans.Plan));
   let actionable: boolean = false;
-  for (let question of coverage.questions(incomplete.plan as plans.Plan,screens.reserve(incomplete.plan as plans.Plan,"screen"))) { if (question.id === "requirement_omitted") { actionable = true; } }
+  for (let question of coverage.questions(incomplete.plan as plans.Plan,screens.reserve(incomplete.plan as plans.Plan,"screen"),"","")) { if (question.id === "requirement_omitted") { actionable = true; } }
   insist(actionable,"A reviewed requirement with no proposed need was not actionable in coverage");
   // A re-statement under an unchanged identity never replaces the authoritative meaning, and the drift is
   // reported with the identity that carried it.
@@ -2300,5 +2300,16 @@ export function groundingCases(): null {
   let minusFacts: string = "{\"facts\":[{\"id\":\"task\",\"text\":\"Compare approved 18000 EUR cents with committed 19750 EUR cents. Show committed minus approved as the difference.\"}]}";
   let minusRelation: grounding.Relation | null = grounding.requestedRelation(compareRequest,minusFacts);
   insist(minusRelation !== null && minusRelation.first === "committed" && minusRelation.second === "approved","An explicit minus named the wrong minuend");
+  // The frozen request's determinable relation is a coverage criterion, not only a figure-example check: every
+  // coverage question carries it so the verdict reconciles the checked candidate with the requested difference,
+  // and a request stating no relation leaves the criteria unchanged.
+  let criterion: string = coverage.relationCriterion(compareRequest,compareFacts);
+  insist((criterion).includes("committed minus approved") && (criterion).includes("1750"),"The requested relation is missing from the coverage criterion: "+criterion);
+  insist(coverage.relationCriterion(compareRequest,noRelation) === "","A request without a stated relation changed the coverage criterion");
+  let relationPlan: plans.Plan = plans.decode("{\"title\":\"Budget\",\"inputs\":[{\"id\":\"approvedCents\",\"label\":\"Approved\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR cents\",\"value\":18000},{\"id\":\"committedCents\",\"label\":\"Committed\",\"kind\":\"amount\",\"measure\":\"money\",\"unit\":\"EUR cents\",\"value\":19750}],\"constants\":[],\"requirements\":[{\"id\":\"R1\",\"text\":\"Show the difference\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",[],[],compareRequest,compareFacts);
+  let relationQuestions: selection.Question[] = coverage.questions(relationPlan,screens.reserve(relationPlan,"screen"),compareRequest,compareFacts);
+  insist(relationQuestions.length === 1 && (relationQuestions[0].instructions).includes("committed minus approved"),"A coverage question omitted the requested relation: "+s.encode(relationQuestions));
+  let plainQuestions: selection.Question[] = coverage.questions(relationPlan,screens.reserve(relationPlan,"screen"),compareRequest,noRelation);
+  insist(!(plainQuestions[0].instructions).includes("determinable relation"),"A request without a relation was given a relation criterion");
   return null;
 }
