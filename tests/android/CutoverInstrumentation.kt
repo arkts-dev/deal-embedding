@@ -782,7 +782,7 @@ internal object ViewTree {
                 // A preceding sibling labels the next value, not a banner of its own.
                 val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous
                 visit(child,context)
-                previous=own
+                previous=ownMarkers(child)
             }
         }
         visit(tree,emptyList())
