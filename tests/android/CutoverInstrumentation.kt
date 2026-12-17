@@ -779,10 +779,10 @@ internal object ViewTree {
             var previous=emptyList<String>()
             for(i in 0 until children.length()) {
                 val child=children.getJSONObject(i)
-                // A preceding sibling labels the next value, not a banner of its own.
-                val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous
+                // A typed value may use the directly preceding label; other statuses cannot label it.
+                val context=if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+listOf("Difference").takeIf{i->previous.any{it.contains("difference",true)}} ?: emptyList()
                 visit(child,context)
-                previous=ownMarkers(child)
+                previous=own
             }
         }
         visit(tree,emptyList())
