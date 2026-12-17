@@ -209,8 +209,19 @@ public final class FragmentMechanismsTest {
         if(!((Collection<?>)entry.get("reads")).contains("state.value"))throw new AssertionError("Expression-local construction lost authored read: "+entry);
         System.out.println("checking context: shared safety/emission revision, normalized partial reducers, late import with UTF-16 comment, missing hooks, expected types, borrowed writes and external uncertainty passed");
     }
+    private static void providerProjection() {
+        String declarations="export function list(): Promise<Record<string, unknown>[]>;";
+        String malformed="import * as catalogue from \"host/catalogue\"; export async function broken((: number { return 1; }";
+        if(!FragmentMechanisms.neutralProviderCalls(malformed,Map.of("host/catalogue",declarations)).equals(malformed))throw new AssertionError("Malformed source was not returned unchanged for the checker diagnostic");
+        String source="import * as catalogue from \"host/catalogue\"; import * as c2 from \"host/catalogue\"; export async function load(state: AppState): Promise<Record<string, unknown>[]> { let first: Record<string, unknown>[] = await catalogue.list(); let second: Record<string, unknown>[] = await c2.list(); return first; }";
+        String projected=FragmentMechanisms.neutralProviderCalls(source,Map.of("host/catalogue",declarations));
+        if(projected.equals(source)||projected.lines().count()<=source.lines().count())throw new AssertionError("Structured provider calls were not projected");
+        if(!projected.startsWith("import * as catalogue from \"host/catalogue\"; import * as c2 from \"host/catalogue\";"))throw new AssertionError("Authored prefix changed");
+        if(projected.lines().filter(line->line.startsWith("async function ")).count()!=2)throw new AssertionError("Different-length aliases did not receive one helper each: "+projected);
+    }
     public static void main(String[] args) throws Exception {
         checkingContext();
+        providerProjection();
         if(args.length==1&&args[0].equals("checking-context"))return;
         externalEffects();
         if(args.length==1&&args[0].equals("external-effects")){System.out.println("external declarations: core scalar memory facts retain call identities; reference-bearing host calls and callbacks retain uncertainty");return;}

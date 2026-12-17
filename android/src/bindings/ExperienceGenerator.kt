@@ -72,7 +72,8 @@ internal class ExperienceGenerator(private val context: Context, private val con
                     val stored = SavedProvenance(requirements,evidence,answers,provenance)
                     val composed = optionalStringText(result,"composition")
                     val coverage = optionalObjectText(result,"coverage")
-                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request,savedIdentity(candidate.second, contractsIdentity(config.contracts)),stored.takeUnless{stored.isEmpty()},composed,compositionMetadata(candidate.second),coverage,null).also{accepted=it}
+                    val admission = optionalObjectText(result,"admission")
+                    return CheckedCandidate(context,candidate.first,candidate.second,revision,result.getInt("attempts"),log,id,WorkspaceOrigin.AI_SOURCE,request,savedIdentity(candidate.second, contractsIdentity(config.contracts)),stored.takeUnless{stored.isEmpty()},composed,compositionMetadata(candidate.second),coverage,admission).also{accepted=it}
                 }
                 val requests=JSONArray(program.evaluateString("dealCapabilities.take()"))
                 for(i in 0 until requests.length()){

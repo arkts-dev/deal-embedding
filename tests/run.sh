@@ -107,6 +107,8 @@ gate_sequence_generation() {
     # that two sections share; the last pair is the composition that also binds the live provider read.
     node tests/tools/test-text-generation.js build/v08-cutover/emitted/text-generation/js build/v08-cutover/emitted/text-generation-sections/js build/v08-cutover/emitted/provider-text/js
     node tests/tools/test-emitted-runtime.js
+    # The four unchanged acceptance request objects through fresh generation to Session behavior.
+    node tests/tools/test-scenario-journeys.js
 }
 gate_sequence_catalogue() {
     # Compiled catalogue contracts over the `catalogue-tests` staging tree.
@@ -180,6 +182,8 @@ gate_sequence_policy() {
     # publication version applies, and the recording-loss classification of a refused record.
     node tests/tools/test-logging-admission.js
     python3 tests/tools/test-journey-rules.py
+    # The unchanged scenario input objects and their private diagnostic evidence summarizer.
+    python3 tests/tools/test-diagnostic-four.py
     node tests/tools/test-discovery.js
     node tests/tools/test-discovery-handoff.js
     # The handoff admission's observation correlation: the issued request trace selects the admission and the

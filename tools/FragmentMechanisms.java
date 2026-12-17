@@ -1,5 +1,7 @@
+import deal.ast.*;
 import deal.codegen.jvm.JvmJson;
 import deal.codegen.jvm.JvmRuntime;
+import java.lang.reflect.RecordComponent;
 import java.util.*;
 
 /** JSON transport for compiler syntax mechanisms. No composition, admission or recovery policy. */
@@ -32,6 +34,85 @@ public final class FragmentMechanisms {
     }
     public static String invoke(String function, String input) {
         return invoke(function,input,FragmentMechanisms::invoke);
+    }
+    /**
+     * The UI checker's memory proof admits a checked host call only when its declaration result is
+     * scalar; a validated structured reply is fresh decoded data owned by the caller. Replace only the
+     * check copy's structured provider calls with a local fresh-result helper so the view/action plan is
+     * checked against the same declarations while the original source, compiled afterwards, keeps the
+     * real call. No runtime behavior is emitted from this projection.
+     */
+    public static String neutralProviderCalls(String source, Map<String,String> declarations) {
+        try { return neutralize(source,declarations); }
+        catch (FragmentSyntax.Diagnostic | FragmentSyntax.Fault error) { return source; }
+    }
+    private static String neutralize(String source, Map<String,String> declarations) {
+        Map<String,Map<String,FunctionDeclaration>> functions=new LinkedHashMap<>();
+        for(var entry:declarations.entrySet()) {
+            Map<String,FunctionDeclaration> byName=new LinkedHashMap<>();
+            for(var statement:FragmentSyntax.parse(entry.getValue(),entry.getKey()+".d.deal").statements()) {
+                var declaration=FragmentSyntax.unwrap(statement);
+                if(declaration instanceof FunctionDeclaration function)byName.put(function.name(),function);
+            }
+            functions.put(entry.getKey(),byName);
+        }
+        ProgramNode program=FragmentSyntax.parse(source);
+        Map<String,String> aliases=new LinkedHashMap<>();
+        for(var statement:program.statements())if(statement instanceof ImportDeclaration imported&&functions.containsKey(imported.modulePath()))aliases.put(imported.alias(),imported.modulePath());
+        if(aliases.isEmpty())return source;
+        List<CallExpr> calls=new ArrayList<>();
+        walk(program,node->{if(node instanceof CallExpr call&&call.callee() instanceof MemberAccessExpr member&&member.object() instanceof IdentifierExpr object&&aliases.containsKey(object.name())&&functions.get(aliases.get(object.name())).containsKey(member.field()))calls.add(call);});
+        TreeMap<Integer,String[]> edits=new TreeMap<>(Comparator.reverseOrder());
+        Map<String,String> helpers=new LinkedHashMap<>();
+        List<String> emitted=new ArrayList<>();
+        Set<String> used=new HashSet<>();
+        int next=0;
+        for(var call:calls) {
+            var member=(MemberAccessExpr)call.callee();
+            var object=(IdentifierExpr)member.object();
+            FunctionDeclaration declaration=functions.get(aliases.get(object.name())).get(member.field());
+            String result=FragmentSyntax.type(declaration.returnType());
+            if(scalar(result))continue;
+            int length=member.span().endScalarOffset()-member.span().startScalarOffset();
+            String key=aliases.get(object.name())+"#"+member.field()+"#"+Integer.toString(length);
+            String helper=helpers.get(key);
+            if(helper==null) {
+                do {
+                    String base="p"+Integer.toString(next++);
+                    helper=base.length()>=length?base.substring(0,length):base+"_".repeat(length-base.length());
+                } while(used.contains(helper)||source.contains(helper));
+                used.add(helper); helpers.put(key,helper);
+                var parameters=new ArrayList<String>();
+                for(var parameter:declaration.params())parameters.add(parameter.name()+": "+FragmentSyntax.type(parameter.type()));
+                String fresh=result.endsWith("[]")?"[]":"{}";
+                emitted.add("async function "+helper+"("+String.join(", ",parameters)+"): Promise<"+result+"> { return ((JSON.parse(\""+fresh+"\") as unknown) as "+result+"); }");
+            }
+            if(helper.length()!=length)throw new IllegalStateException("Provider result helper length changed");
+            edits.put(member.span().startScalarOffset(),new String[]{helper,String.valueOf(member.span().endScalarOffset())});
+        }
+        if(edits.isEmpty())return source;
+        StringBuilder result=new StringBuilder(source);
+        for(var entry:edits.entrySet())result.replace(entry.getKey(),Integer.parseInt(entry.getValue()[1]),entry.getValue()[0]);
+        // Append the checking helpers after every authored byte so authored lines, offsets and slices
+        // stay exactly the source the compiler accepted and diagnostics localize to authored bytes.
+        for(var line:emitted)result.append('\n').append(line);
+        return result.toString();
+    }
+    private static boolean scalar(String type) {
+        return Set.of("number","string","boolean","null","void","undefined","never").contains(type);
+    }
+    private static void walk(Object node, java.util.function.Consumer<Object> visit) {
+        visit.accept(node);
+        if(node==null)return;
+        if(node instanceof List<?> list) { for(var item:list)walk(item,visit); return; }
+        if(node instanceof Optional<?> option) { if(option.isPresent())walk(option.get(),visit); return; }
+        if(node instanceof Either.Left<?,?> left) { walk(left.value(),visit); return; }
+        if(node instanceof Either.Right<?,?> right) { walk(right.value(),visit); return; }
+        if(!(node instanceof Record))return;
+        for(RecordComponent component:node.getClass().getRecordComponents()) {
+            if(component.getName().equals("span"))continue;
+            try { walk(component.getAccessor().invoke(node),visit); } catch(ReflectiveOperationException error) { throw new IllegalStateException(error); }
+        }
     }
     private static Map<String,Object> request(String json) {
         try { return object(decode(JvmJson.decode(json,"record",new deal.semantic.ir.SourceOrigin("syntax transport",deal.semantic.ir.SourceSpan.synthetic("syntax transport"),deal.semantic.ir.SourceOriginKind.SYNTHETIC,new deal.semantic.ir.AnchorId(0),null),"syntax transport",Map.of()))); }

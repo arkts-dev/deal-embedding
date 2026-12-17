@@ -31,6 +31,7 @@ export class GenerationInput { intent: string; context: embedding.GenerationCont
 export class GenerationResult {
   candidateId: string; attempts: number; diagnostics: string; origin: string; classification: string; classificationReason: string; outcome: string;
   coverage?: coverage.Ledger;
+  admission?: coverage.Admission;
   requirements?: Record<string, unknown>[];
   evidence?: Record<string, unknown>;
   answers?: Record<string, unknown>[];
@@ -130,7 +131,13 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
 }
 function generationResult(candidateId: string, attempts: number, diagnostics: string, trace: string, reason: string, outcome: string, ledger: coverage.Ledger | null, record: authority.Authority, routeAnswers: readonly Record<string, unknown>[], composition: string | null): GenerationResult {
   let result: GenerationResult = {candidateId:candidateId,attempts:attempts,diagnostics:diagnostics,origin:"generated",classification:trace,classificationReason:reason,outcome:outcome};
-  if (ledger !== null) { result.coverage = ledger as coverage.Ledger; }
+  if (ledger !== null) {
+    let held: coverage.Ledger = ledger as coverage.Ledger;
+    result.coverage = held;
+    // The bound candidate admits its authoritative requirement record at generation time, and that
+    // exact assessment travels with the persisted coverage result instead of being recomputed later.
+    if (candidateId !== "") { result.admission = coverage.admit(coverage.candidate(held,held.revision,held.digest),record); }
+  }
   // Generation provenance is persisted beside the source independently of any optional reproducible
   // composition: identities, meaning, evidence, constraints and retained answers never depend on the
   // composition projection that a later incompatible text edit may invalidate.

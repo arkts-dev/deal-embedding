@@ -73,7 +73,7 @@ const clockMinutes=tree=>{const found=[];nodes(tree,'ClockText',node=>found.push
 // One labelled button of the rendered tree: its dispatch slot and the number value it delivers.
 const buttonByText=(tree,label)=>{let found;nodes(tree,'Button',node=>{const current=props(node);if(current.text!==undefined&&current.text.stringValue===label)found={slot:slot(node,'onClick'),value:current.value===undefined?undefined:current.value.numberValue};});return found;};
 // The declared provider contract the generation harness passes for the scalar-read plan.
-const {providerContract,factsContract,declaration}=require('./fixtures/provider-contract.js');
+const {providerContract,factsContract,catalogueContract,declaration}=require('./fixtures/provider-contract.js');
 
 (async()=>{
 
@@ -448,8 +448,99 @@ function sceneLifecycle(){
   assert.strictEqual(restarted[field('settled_scene')],false,'a new start after settling kept the settled marker');
   assert.strictEqual(restarted[field('frames_scene')],0,'a new start after settling kept the settled frame count');
 }
+// --- structured-chain: a structured catalogue reply feeds the whole-basket quote argument, an
+// overlapping refresh invalidates the pending quote, and its retry dispatches the live argument.
+async function structuredChain(){
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const quiet=async()=>{for(let turn=0;turn<20;turn++)await tick();};
+  const runtime=open('structured-chain',{contracts:[catalogueContract],effects:true,
+    session:"configureDealSession({lifetime:'session-1',epochs:{'host/catalogue':4},granted:['host/catalogue'],classification:{'host/catalogue/list':'read','host/catalogue/quote':'read'},confirmation:{},clockTrusted:true,now:1000,expiry:{}});"});
+  const deal=runtime.deal();
+  assert(deal.includes('await f_whole_catalogue.list()'),'the structured list call was not emitted');
+  assert(deal.includes('await f_whole_catalogue.quote(state.f_whole_items)'),'the chained quote call did not consume the constructed basket');
+  const deliver=async(value)=>{
+    let delivered=0;
+    for(let turn=0;turn<20;turn++){
+      await tick();
+      const pending=runtime.take();
+      if(!pending.length)continue;
+      runtime.context.replies=pending.map(item=>({id:item.id,ok:true,value:value}));
+      vm.runInContext('dealCapabilities.deliver(replies)',runtime.context);delivered+=pending.length;
+    }
+    await tick();return delivered;
+  };
+  let menu=buttonByText(runtime.tree(),'Load menu');
+  assert(menu!==undefined&&Number.isInteger(menu.slot),'the structured menu control is not bound');
+  runtime.dispatch(menu.slot,String(menu.value));
+  await tick();
+  const listRequest=runtime.take();
+  assert.equal(listRequest.length,1,'the load control issued '+listRequest.length+' provider calls');
+  assert.equal(listRequest[0].module,'host/catalogue');assert.equal(listRequest[0].function,'list');
+  runtime.context.replies=listRequest.map(item=>({id:item.id,ok:true,value:[{id:'a',cents:100},{id:'b',cents:200}]}));
+  vm.runInContext('dealCapabilities.deliver(replies)',runtime.context);
+  await quiet();
+  let current=runtime.state();
+  assert.equal(current.f_whole_items,'a:1,b:1','the structured reply was not preserved into its constructed argument');
+  assert.equal(current.f_whole_catalogue.length,2,'the full structured reply was not retained');
+  assert.equal(current.status_menu,'ready');
+  const quoteRevision=current.revision_quote;
+  let quote=buttonByText(runtime.tree(),'Load quote');
+  assert(quote!==undefined,'the quote control is not bound');
+  runtime.dispatch(quote.slot,String(quote.value));
+  await tick();
+  const firstQuote=runtime.take();
+  assert.equal(firstQuote.length,1);assert.equal(firstQuote[0].function,'quote');
+  assert.deepEqual(firstQuote[0].args,['a:1,b:1'],'the quote did not dispatch the constructed structured argument');
+  // Refresh the catalogue while that quote is pending: the committed argument change advances the
+  // quote operation's revision, so the pending reply is obsolete and publishes no business result.
+  menu=buttonByText(runtime.tree(),'Load menu');
+  runtime.dispatch(menu.slot,String(menu.value));
+  await tick();
+  const refreshed=runtime.take();
+  assert.equal(refreshed.length,1);assert.equal(refreshed[0].function,'list');
+  runtime.context.replies=refreshed.map(item=>({id:item.id,ok:true,value:[{id:'c',cents:300}]}));
+  vm.runInContext('dealCapabilities.deliver(replies)',runtime.context);
+  await quiet();
+  // The pending quote makes the Session uncheckpointable; deliver its reply now, which must settle
+  // stale because the committed catalogue edit advanced the quote operation's revision.
+  runtime.context.replies=firstQuote.map(item=>({id:item.id,ok:true,value:{cents:250}}));
+  vm.runInContext('dealCapabilities.deliver(replies)',runtime.context);
+  await quiet();
+  current=runtime.state();
+  assert.equal(current.f_whole_items,'c:1');
+  assert.equal(current.revision_quote,quoteRevision+1,'the refreshed structured argument did not advance the quote revision');
+  assert.equal(current.f_whole_quoted,0,'an obsolete quote reply published a business result');
+  assert.equal(current.status_quote,'stale','an obsolete quote reply settled outside the stale classification');
+  // The explicit retry dispatches the live constructed argument, and its structured record reply
+  // publishes through the writer's own completion reducer.
+  quote=buttonByText(runtime.tree(),'Load quote');
+  runtime.dispatch(quote.slot,String(quote.value));
+  await tick();
+  const retry=runtime.take();
+  assert.equal(retry.length,1);assert.deepEqual(retry[0].args,['c:1'],'the retry did not dispatch the live structured argument');
+  runtime.context.replies=retry.map(item=>({id:item.id,ok:true,value:{cents:300}}));
+  vm.runInContext('dealCapabilities.deliver(replies)',runtime.context);
+  await quiet();
+  current=runtime.state();
+  assert.equal(current.f_whole_quoted,300,'the structured quote record reply did not publish its result');
+  assert.equal(current.status_quote,'ready');
+  assert.deepEqual(numberValues(runtime.tree()),[300],'the typed quote result is not rendered');
+  // Cold reopen restores the preserved structured reply, its constructed argument and the admitted
+  // quote without replaying either provider read.
+  const checkpoint=JSON.parse(vm.runInContext('__session.checkpoint()',runtime.context));
+  const reopened=open('structured-chain',{contracts:[catalogueContract],effects:true,restore:checkpoint,
+    session:"configureDealSession({lifetime:'session-1',epochs:{'host/catalogue':4},granted:['host/catalogue'],classification:{'host/catalogue/list':'read','host/catalogue/quote':'read'},confirmation:{},clockTrusted:true,now:1000,expiry:{}});"});
+  await quiet();
+  const restored=reopened.state();
+  assert.equal(restored.f_whole_items,'c:1','cold reopen lost the constructed basket argument');
+  assert.equal(restored.f_whole_catalogue.length,1,'cold reopen lost the retained structured reply');
+  assert.equal(restored.f_whole_quoted,300,'cold reopen lost the admitted quote result');
+  assert.equal(restored.status_quote,'ready');
+  assert.deepEqual(reopened.take(),[],'cold reopen replayed a provider read');
+}
 sceneLifecycle();
 await wholeBindings();
+await structuredChain();
 
 console.log('emitted runtime: toggle boolean payload, guarded draft reason and reason-free state, the five notice sites, the emitted scalar-read Load payload, the pack fact containers, the read-only catalogue sections, the whole-writing route\'s issued operation and the emitted scene lifecycle passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

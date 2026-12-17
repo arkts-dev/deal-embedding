@@ -687,6 +687,35 @@ export async function assembleWith(composition: screens.Composition, computation
   // the same value.
   let producerReads: Record<string, unknown> = {};
   for (let computation of allComputations) { producerReads[qualified(computation.instance,computation.field)] = computation.dependencies; }
+  // A written effect constructs its provider arguments from checked state reads, so the operation
+  // it dispatches depends on every composed resource that effect closure reads, not only the sources
+  // the plan declared in the binding. An edit of another value the effect reads therefore advances
+  // the invocation revision exactly as the checked read requires.
+  let writtenDependencies: Record<string, unknown> = {};
+  for (let instance of composition.screen.instances) {
+    if (!Object.hasOwn(ownershipFacts,instance.id)) { continue; }
+    let records: screens.Dispatch[] = []; if (Object.hasOwn(dispatchesByInstance,instance.id)) { records = dispatchesByInstance[instance.id] as screens.Dispatch[]; }
+    let facts: Record<string, unknown> = ownershipFacts[instance.id] as Record<string, unknown>;
+    for (let effect of instance.fragment.effects) {
+      let operation: string = "";
+      for (let record of records) { if (record.action === effect.action && record.outcome.trim() === "" && record.attempt === "" && record.operation !== "") { operation = record.operation; } }
+      if (operation === "") { continue; }
+      let reads: string[] = []; if (Object.hasOwn(writtenDependencies,operation)) { reads = writtenDependencies[operation] as string[]; }
+      // The instance's issued field map already resolves own fields, their prepared support companions
+      // and connected reader-port aliases to the exact composed resource names the edit bump compares.
+      let names: Record<string, string> = fieldsByInstance[instance.id] as Record<string, string>;
+      for (let reached of admission.reached(facts,[effect.function])) {
+        if (!Object.hasOwn(facts,reached)) { continue; }
+        let fact: Record<string, unknown> = facts[reached] as Record<string, unknown>;
+        for (let path of decoded.strings(fact.reads)) {
+          if (!path.startsWith("state.")) { continue; }
+          let local: string = path.substring(6); while (local.includes(".")) { local = local.substring(0,local.indexOf(".")); }
+          if (Object.hasOwn(names,local)) { addUnique(reads,names[local] as string); }
+        }
+      }
+      writtenDependencies[operation] = reads as unknown;
+    }
+  }
   let operations: OperationRecord[] = []; let conditions: string[] = [];
   // The trigger routes and the emitted operation state that no plan binding describes: the ordered
   // event queues, the dispatch carriers and the expiry deadlines. They are issued here, once per
@@ -734,10 +763,11 @@ export async function assembleWith(composition: screens.Composition, computation
       closeReads(dependencies,triggerValue,producerReads);
       addUnique(dependencies,triggerValue);
     }
+    if (Object.hasOwn(writtenDependencies,binding.id)) { let extra: string[] = writtenDependencies[binding.id] as string[]; for (let dependency of extra) { addUnique(dependencies,dependency); } }
     if (Object.keys(binding.arguments).length > 0 && dependencies.length === 0) { s.reject("Operation constructs arguments from state without a dependency set: "+binding.id); }
     for (let dependency of dependencies) {
       let issued: boolean = false;
-      for (let entry of allFields) { if (entry.name === dependency || (entry.role === "derived" && (entry.name+"_ready" === dependency || entry.name+"_reason" === dependency))) { issued = true; } }
+      for (let entry of allFields) { if (entry.name === dependency || (entry.role === "derived" && (entry.name+"_ready" === dependency || entry.name+"_reason" === dependency || entry.name+"_display" === dependency))) { issued = true; } }
       if (!issued) { s.reject("Dependency set names an unissued resource: "+binding.id+" "+dependency); }
     }
     if (triggerKind === "row_tap" && !issuedField(allFields,rowKeyResource)) { s.reject("Row tap has no captured row identity: "+binding.id+" "+rowKeyResource); }

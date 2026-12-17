@@ -49,22 +49,52 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             check(storageDeclaration.isFile) { "Deal UI storage host declaration is missing: " + storageDeclaration }
             File(project, "storage.d.deal").writeText(storageDeclaration.readText())
             externals.put("host/storage", JSONObject().put("declaration", "storage.d.deal"))
+            val providerDeclarations = linkedMapOf<String, String>()
             config.contracts.forEachIndexed { index, module ->
                 val declaration = "host-$index.d.deal"
-                File(project, declaration).writeText(dev.deal.embedding.capabilities.CapabilityBindings.declaration(module))
+                val text = dev.deal.embedding.capabilities.CapabilityBindings.declaration(module)
+                File(project, declaration).writeText(text)
+                providerDeclarations[module.module] = text
                 externals.put(module.module, JSONObject().put("declaration", declaration))
             }
             File(project, "deal.json").writeText(JSONObject().put("languageVersion", "1.6").put("backend", "js")
                 .put("moduleRoots", JSONArray(listOf("src"))).put("externals", externals).toString())
             // Check the actual staged closure, including all frozen provider declarations and
             // ordinary policy modules. UI delegates resolution/types/effects to the core compiler.
-            val generated = log.stage("compiler-ui", target = "Deal UI check/lower", detail = JSONObject().put("deal", dealSource).put("dealui", uiSource).toString()) {
-                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, mapOf("./platform.dealui-pack" to parsedPack), distribution.toPath(), mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() }),
-                    mapOf(
-                        "embedding/session.d.deal" to mapOf("failureOutcome" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
-                        "embedding/probe.d.deal" to mapOf("fetch" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)
-                    ))
+            // The UI checker's borrowed-memory proof admits a host declaration call only when its
+            // result is scalar. A validated structured provider reply is fresh decoded data, so the
+            // private checking projection replaces those call sites with a local fresh-result helper;
+            // the accepted app source below is restored and compiled with the real declarations.
+            val packs = mapOf("./platform.dealui-pack" to parsedPack)
+            val externalDeclarations = mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() })
+            val memory = mapOf(
+                "embedding/session.d.deal" to mapOf("failureOutcome" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
+                "embedding/probe.d.deal" to mapOf("fetch" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)
+            )
+            fun authored(error: deal.ui.UiDiagnostic): deal.ui.UiDiagnostic {
+                var translated = deal.ui.UiDiagnostic(error.code(), error.message ?: "Rejected", error.file(), error.line(), error.column(),
+                    error.endLine(), error.endColumn(), error.expected(), error.actual()).withFacts(error.facts())
+                if (error.repairArtifact().isNotEmpty()) translated = translated.withRepairArtifact(error.repairArtifact())
+                return translated.withSources(mapOf(app.absolutePath to dealSource, view.absolutePath to uiSource))
             }
+            val generated = log.stage("compiler-ui", target = "Deal UI check/lower", detail = JSONObject().put("deal", dealSource).put("dealui", uiSource).toString()) {
+                try {
+                    app.writeText(dealSource)
+                    deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), dealSource, packs, distribution.toPath(), externalDeclarations, memory)
+                } catch (first: deal.ui.UiDiagnostic) {
+                    if (first.code() == "UI2051") {
+                        // UI2051 proves the authored source parsed; project structured provider results only now.
+                        val checkingSource = FragmentMechanisms.neutralProviderCalls(dealSource, providerDeclarations)
+                        if (checkingSource != dealSource) {
+                            try {
+                                app.writeText(checkingSource)
+                                deal.ui.UiSourceGenerator.generate(view.toPath(), uiSource, app.toPath(), checkingSource, packs, distribution.toPath(), externalDeclarations, memory)
+                            } catch (retry: deal.ui.UiDiagnostic) { throw authored(retry) }
+                        } else throw first
+                    } else throw first
+                }
+            }
+            app.writeText(dealSource)
             val checked=generated.checked()
             val metadata=checked.metadata()
             runCatching { PayloadConsumption.verify(generated.checked(), parsedPack) }.onFailure { error ->

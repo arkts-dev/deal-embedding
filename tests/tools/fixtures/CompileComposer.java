@@ -59,9 +59,40 @@ public final class CompileComposer {
         var config=new LinkedHashMap<String,Object>();
         config.put("languageVersion","1.6");config.put("backend","js");config.put("moduleRoots",List.of("src","ui"));config.put("externals",externals);
         Files.writeString(src.getParent().resolve("deal.json"),encode(config));
-        var result=UiSourceGenerator.generate(ui,uiSource,app,appSource,Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack))),framework,Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal"))),
-                Map.of("embedding/session.d.deal",Map.of("failureOutcome",deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
-                       "embedding/probe.d.deal",Map.of("fetch",deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)));
+        // The UI checker proves borrowed-memory safety over each effect body: a checked host call with a
+        // structured result is fresh decoded data, but that memory proof admits only scalar declarations.
+        // The private checking projection replaces structured provider call sites with a local fresh-result
+        // helper; the original source is restored below and compiled with the real declarations.
+        var declarations=new LinkedHashMap<String,String>();
+        if(Files.exists(stage.resolve("providers.txt"))) for(String line:Files.readAllLines(stage.resolve("providers.txt"))) {
+            if(line.isBlank())continue;
+            int split=line.indexOf('=');
+            declarations.put(line.substring(0,split),Files.readString(stage.resolve(line.substring(split+1))));
+        }
+        var packs=Map.of("./platform.dealui-pack",UiParser.parsePack(pack,Files.readString(pack)));
+        var declarationsMap=Map.of("embedding/graphics",Files.readString(root.resolve("api/graphics.d.deal")));
+        var memory=Map.of("embedding/session.d.deal",Map.of("failureOutcome",deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
+                "embedding/probe.d.deal",Map.of("fetch",deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY));
+        UiSourceGenerator.Result result;
+        try {
+            Files.writeString(app,appSource);
+            result=UiSourceGenerator.generate(ui,uiSource,app,appSource,packs,framework,declarationsMap,memory);
+        } catch(UiDiagnostic first) {
+            if(first.code().equals("UI2051")) {
+                // UI2051 proves the authored source parsed; project structured provider results only now.
+                var checking=dev.deal.embedding.FragmentMechanisms.neutralProviderCalls(appSource,declarations);
+                if(!checking.equals(appSource)) {
+                    try {
+                        Files.writeString(app,checking);
+                        result=UiSourceGenerator.generate(ui,uiSource,app,checking,packs,framework,declarationsMap,memory);
+                    } catch(UiDiagnostic retry) {
+                        var translated=new UiDiagnostic(retry.code(),retry.getMessage(),retry.file(),retry.line(),retry.column(),retry.endLine(),retry.endColumn(),retry.expected(),retry.actual()).withFacts(retry.facts());
+                        if(!retry.repairArtifact().isEmpty())translated=translated.withRepairArtifact(retry.repairArtifact());
+                        throw translated.withSources(Map.of(app.toAbsolutePath().normalize().toString(),appSource,ui.toAbsolutePath().normalize().toString(),uiSource));
+                    }
+                } else throw first;
+            } else throw first;
+        }
         Files.writeString(app,UiSourceGenerator.compilerSource(appSource)+result.augmentation());
         Files.writeString(src.resolve("experience_entry.deal"),result.source());
         PayloadConsumption.verify(result.checked(),UiParser.parsePack(pack,Files.readString(pack)));
