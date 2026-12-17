@@ -337,7 +337,7 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
     }
     /** Host configuration only: one requested gateway/backend and the normal finite resource bounds. */
     private fun scenarioConfig(store:String):EmbeddingConfig {
-        val backend: String = if (scenarioGateway.startsWith("http://127.0.0.1:8796/")) "deepseek-flash" else "cerebras"
+        val backend: String = if (scenarioGateway.contains(":8796") || scenarioGateway.contains("backend=deepseek-flash")) "deepseek-flash" else "cerebras"
         return EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,backend),retainState=true,target="screen")
     }
     private fun openScenario(store:String) = Embedding.open(targetContext,
