@@ -33,10 +33,13 @@ internal object BudgetAssertions {
             "Budget status $status is not a typed string on the typed difference result or on another node stating that one classification: own=$own published=$split"
         }
         val published = ViewTree.nodes(tree).filter { it !== node }.flatMap { other ->
-            val own = ViewTree.props(other).filter { it.optString("kind") == "string" }.map { it.optString("stringValue") }
-            // A visible result banner states its own classification beside a typed difference
-            // under a neutral "Reconciliation" heading. Do not infer it from a distant control label.
+            // A visible result banner keeps the classification in its own title; message prose
+            // need not repeat it. Other nodes publish a classification in status/title/text fields.
+            // The classification must be the banner result, not a heading in another panel.
+            val own = if (ViewTree.component(other) == "InsetBanner") ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in setOf("title","status") }.map { it.optString("stringValue") }
+                else ViewTree.props(other).filter { it.optString("kind") == "string" }.map { it.optString("stringValue") }
             val independentlyMarked = ViewTree.ownMarkers(other).any { it.contains("difference",true) || it.contains("budget",true) || it.contains("reconcil",true) }
+                || (ViewTree.component(other)=="InsetBanner" && ViewTree.parent(tree,other)?.let{parent->ViewTree.ownMarkers(parent).any{it.contains("reconcil",true)}}==true)
             if (!independentlyMarked) emptyList()
             else ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in (statusProps + setOf("title","message")) }.map { it.optString("stringValue") }
                 .ifEmpty { if(ViewTree.component(other)=="InsetBanner") own else emptyList() }
