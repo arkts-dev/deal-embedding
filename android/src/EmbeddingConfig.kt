@@ -8,6 +8,8 @@ data class EmbeddingConfig(
     val retainState: Boolean = false,
     val inference: InferenceProvider? = null,
     val execution: ExecutionLimits = ExecutionLimits(),
+    /** Host-selected fixed heap ceiling for the isolated generation entry; finite positive, never a model input. */
+    val generationHeapBytes: Long = 192L * 1024 * 1024,
     /**
      * Host presentation mode, issued once for this protocol before any request: exactly `screen`, `chat`
      * or `card`. The host states it; never a caller per call, generated source or a saved record. It

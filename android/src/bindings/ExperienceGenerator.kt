@@ -44,7 +44,10 @@ internal class ExperienceGenerator(private val context: Context, private val con
         }
         for (contract in config.contracts) syntaxModules["${contract.module}.d.deal"]=dev.deal.embedding.capabilities.CapabilityBindings.declaration(contract)
         val syntax=FragmentMechanisms.Session(syntaxModules)
-        val program=SandboxProgram(engine,512*1024,config.execution)
+        // The checked generation entry loads its compiled modules in one isolate. This host-chosen
+        // ceiling is separate from per-Session and checking budgets; evaluation, input, transfer and
+        // timeout bounds below remain enforced for every generation call.
+        val program=SandboxProgram(engine,512*1024,config.execution.copy(heapBytes=config.generationHeapBytes))
         var failure:Throwable?=null; var accepted:CheckedCandidate?=null
         fun deliver(request:JSONObject,value:Any)=program.evaluate("dealCapabilities.deliver(${JSONArray().put(JSONObject().put("id",request.getInt("id")).put("ok",true).put("value",value))})")
         fun reject(request:JSONObject,code:String,message:String)=program.evaluate("dealCapabilities.deliver(${JSONArray().put(JSONObject().put("id",request.getInt("id")).put("ok",false).put("error",JSONObject().put("code",code).put("message",message)))})")
