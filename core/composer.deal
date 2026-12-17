@@ -91,6 +91,22 @@ export function chatRoot(composition: screens.Composition, plan: plans.Plan | nu
 export class BodyRange { instance: string; hole: string; start: number; end: number; }
 export class Result { source: Source; fields: Field[]; computations: string[]; metadata: Metadata; bodyRanges: BodyRange[]; }
 function qualified(id: string, name: string): string { return "f_"+id+"_"+name; }
+// The completion class an emitted effect returns. The checked return type text is a class name, or a
+// nullable union of it with null/undefined (`(EstimateFinished) | null` for a Promise<EstimateFinished | null>
+// effect), so the class is the one named non-null alternative rather than the trailing `| null`.
+function completionClass(result: string): string {
+  let named: string[] = [];
+  for (let part of result.split("|")) {
+    let name: string = part.trim();
+    while (name.startsWith("(")) { name = name.substring(1).trim(); }
+    while (name.endsWith(")")) { name = name.substring(0,name.length-1).trim(); }
+    if (name === "" || name === "null" || name === "undefined") { continue; }
+    let segments: string[] = name.split(".");
+    named[named.length] = segments[segments.length-1] as string;
+  }
+  if (named.length === 1) { return named[0] as string; }
+  return result;
+}
 // The issued dependency set is closed over the checked reads of the values an operation consumes: each
 // resource a computation produces names the resources it reads, so an edit of an upstream resource
 // invalidates the invocation even when a derived result keeps the same value. Plan reads and authored
@@ -430,8 +446,7 @@ export async function assembleWith(composition: screens.Composition, computation
     // always a helper function of this region.
     let completions: string[] = [];
     for (let effect of instance.fragment.effects) { for (let fn of decoded.records(raw.functions)) { if ((fn.name as string) === effect.function) {
-      let parts: string[] = (fn.result as string).split(".");
-      completions[completions.length] = parts[parts.length-1] as string;
+      completions[completions.length] = completionClass(fn.result as string);
     } } }
     // A completion is the declared result action of an outer effect and must be an exported update
     // handler of the same owner: an asynchronous consequence that resolves to an action no reducer
@@ -1335,7 +1350,7 @@ export async function assembleWith(composition: screens.Composition, computation
         // admission record and reaches that class, so the class must be able to carry a refused dispatch.
         let parsed: Record<string, unknown> = JSON.parse(await syntax.describe(s.encode({classes:item.declarations,fields:"",functions:"",view:composition.screen.instances[0].fragment.view})));
         let completionName: string = ""; let completionLocal: string = "";
-        for (let declared of decoded.records(parsed.classes)) { if (s.identifier(declared.name) === result) { completionName = s.identifier(declared.name); } }
+        for (let declared of decoded.records(parsed.classes)) { if (s.identifier(declared.name) === completionClass(result)) { completionName = s.identifier(declared.name); } }
         if (completionName === "") { s.reject("Effect completion is not a declared action class: "+item.id+"."+effect.action); }
         completionLocal = completionName.substring(qualified(item.id,"").length);
         let accepts: boolean = false;

@@ -523,12 +523,28 @@ function effectOwner(missing: boolean): screens.Instance {
   instance.definition = screens.issueDefinition(fragment);
   return instance;
 }
+// The checked return type of an effect that may resolve to no action: `Promise<(Done) | null>`
+// describes a nullable union, so the completion the composer enforces is the named class Done.
+function nullableEffectOwner(): screens.Instance {
+  let updates: screens.Handler[] = [{action:"Start",function:"start"},{action:"Done",function:"done"}];
+  let fragment: screens.Fragment = {declarations:"export class Start { value: number; } export class Done { value: number; }",fields:[{name:"value",type:"number",role:"authoritative",dependencies:[],initial:"0",owner:"worker"}],updates:updates,effects:[{action:"Start",function:"perform"}],helpers:"export function start(state: AppState, action: Start): AppState { return {value: action.value}; } export function done(state: AppState, action: Done): AppState { return {value: action.value}; } export async function perform(state: AppState, action: Start): Promise<Done | null> { if (action.value < 0) { return null; } return {value: state.value+1}; }",view:"import * as app from \"./experience\"; import * as ui from \"./platform.dealui-pack\"; export view Panel(state: app.AppState): View { ui.Column() { ui.Button(text: \"Go\", value: state.value, onClick: action app.Start {value: payload}) } }",options:[],content:[],ports:[],holes:[],covers:[],owns:["worker"]};
+  let instance: screens.Instance = {id:"worker",kind:"custom",origin:"custom",parameters:{},fragment:fragment,bodies:{}};
+  instance.definition = screens.issueDefinition(fragment);
+  return instance;
+}
 export async function effectCompletion(): Promise<null> {
   let accepted: composer.Result = await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectOwner(false)]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null);
   insist((accepted.source.deal).includes("export async function effect_f_worker_Start"),"an effect with a declared completion emitted no effect wrapper");
   let refused: boolean = false;
   try { await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectOwner(true)]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null); } catch (error) { refused = true; }
   insist(refused,"an effect completion with no update handler was admitted");
+  // A nullable completion union is the one named class Done: its update handler satisfies the contract
+  // and the emitted wrapper reads the nullable value, not a completion named after the union text.
+  let nullable: composer.Result = await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[nullableEffectOwner()]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null);
+  insist((nullable.source.deal).includes("export async function effect_f_worker_Start"),"a nullable completion effect emitted no effect wrapper");
+  let broken: boolean = false;
+  try { await composer.assembleWith({screen:{title:"Effect",target:"screen",layout:{kind:"stack",positions:[]},slots:[],instances:[effectOwner(true)]},bindings:{},actions:{},connections:[]},[],bindings.create([]),null); } catch (error) { broken = true; }
+  insist(broken,"an absent completion handler was admitted");
   return null;
 }
 // A fragment that disagrees with the definition its instance was issued from is a replacement and
