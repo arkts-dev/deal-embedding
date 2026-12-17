@@ -335,8 +335,13 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
             finish(-1,result)
         } catch(error:Throwable) {result.putString("failure",android.util.Log.getStackTraceString(error));finish(0,result)}
     }
+    /** Host configuration only: one requested gateway/backend and the normal finite resource bounds. */
+    private fun scenarioConfig(store:String):EmbeddingConfig {
+        val backend=java.net.URI(scenarioGateway).query?.split('&')?.mapNotNull{part->part.split('=',2).takeIf{it.size==2}?.let{it[0] to it[1]}}?.toMap()?.get("backend") ?: "cerebras"
+        return EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,backend),retainState=true,target="screen")
+    }
     private fun openScenario(store:String) = Embedding.open(targetContext,
-        EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),
+        scenarioConfig(store),
         trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}})
 
 
