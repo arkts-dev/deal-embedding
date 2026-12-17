@@ -782,7 +782,7 @@ internal object ViewTree {
                 visit(child,own+previous)
                 // A rendered banner is its own labelled result, not a classification of the next
                 // sibling. Preserve headings/labels as context but do not inherit a visible decision.
-                previous=ownMarkers(child).filter{!it.contains("approved",true)}
+                previous=listOf(parent)
             }
         }
         visit(tree,emptyList())
