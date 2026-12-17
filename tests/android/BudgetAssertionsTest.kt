@@ -49,7 +49,7 @@ internal fun checkBudgetAssertions() {
     rejects("a wrong minor-unit scale") { BudgetAssertions.result(spec("ui.NumberStat",17.5,"Over"),1750,"Over") }
     rejects("a flipped sign") { BudgetAssertions.result(spec("ui.NumberStat",-1750.0,"Over"),1750,"Over") }
     rejects("a wrong classification") { BudgetAssertions.result(spec("ui.NumberStat",1750.0,"Under"),1750,"Over") }
-    for((title,value,state) in listOf("Over approved" to 1750L, "Under approved" to -1000L, "Equal to approved" to 0L)) BudgetAssertions.result(column(listOf(
+    for((title,value) in listOf("Over approved" to 1750L, "Under approved" to -1000L, "Equal to approved" to 0L)) BudgetAssertions.result(column(listOf(
         node("ui.Text",listOf(text("text","Difference (committed minus approved)"))),
         node("ui.NumberText",listOf(text("label","Difference"),number("value",value.toDouble()),text("suffix"," EUR cents"))),
         node("ui.InsetBanner",listOf(text("title",title)))
