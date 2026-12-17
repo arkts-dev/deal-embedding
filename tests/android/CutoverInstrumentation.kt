@@ -10,7 +10,6 @@ class CutoverInstrumentation : Instrumentation() {
     private var scenarioInput:String?=null
     private var scenarioRestore=false
     private var scenarioDirectory="scenario-results"
-    private var scenarioRestore=false
     private var installedProvidersOnly=false
     private var compilerPackagingOnly=false
     private var scenarioGateway="http://127.0.0.1:8787/generate"
@@ -45,7 +44,6 @@ class CutoverInstrumentation : Instrumentation() {
             checkBudgetAssertions()
             checkEquipmentAssertions()
             checkJourneyObservation()
-            if(scenarioRestore){restoreScenario(result);return}
             scenarioInput?.let { runScenarios(it,result);return }
             fun answer(id:String,selected:String,options:List<String>)=JSONObject().put("id",id).put("selected",selected).put("probabilities",JSONArray(options.map { JSONObject().put("id",it).put("p",if(it==selected)1 else 0) }))
             fun questions(input:String)=JSONArray(input)
