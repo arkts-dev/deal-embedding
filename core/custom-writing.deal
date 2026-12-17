@@ -326,6 +326,8 @@ function supportStem(name: string): string {
 // so the role decision below reads parsed reads instead of guessing a role from a field name.
 function readableTypes(input: Input, declared: Record<string, unknown>[]): Record<string, string> {
   let result: Record<string, string> = {};
+  // The compiler infers a relation's types. Availability companions are used only when the
+  // fragment declares them as fields; the composer's projections are verified after emission.
   for (let value of declared) {
     let name: string = s.identifier(value.name); let type: string = s.nonblank(value.type);
     result[name] = type; result[name+"_ready"] = "boolean"; result[name+"_reason"] = "string"; result[name+"_display"] = type;
