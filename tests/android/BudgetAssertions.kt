@@ -33,8 +33,13 @@ internal object BudgetAssertions {
             "Budget status $status is not a typed string on the typed difference result or on another node stating that one classification: own=$own published=$split"
         }
         val published = ViewTree.nodes(tree).filter { it !== node }.flatMap { other ->
-            if(!ViewTree.ownMarkers(other).any{it.contains("difference",true)||it.contains("budget",true)}) emptyList()
-            else ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in setOf("status","state","supporting") }.map { it.optString("stringValue") }
+            val own = ViewTree.props(other).filter { it.optString("kind") == "string" }.map { it.optString("stringValue") }
+            // A visible result banner states its own classification beside a typed difference
+            // under a neutral "Reconciliation" heading. Do not infer it from a distant control label.
+            val independentlyMarked = ViewTree.ownMarkers(other).any { it.contains("difference",true) || it.contains("budget",true) || it.contains("reconcil",true) }
+            if (!independentlyMarked) emptyList()
+            else ViewTree.props(other).filter { it.optString("kind") == "string" && it.optString("name") in (statusProps + setOf("title","message")) }.map { it.optString("stringValue") }
+                .ifEmpty { if(ViewTree.component(other)=="InsetBanner") own else emptyList() }
         }
         val conflicting = published.filter { value -> classifications.any { !it.equals(status,true) && classification(value).equals(it,true) } }
         check(conflicting.isEmpty()) { "Conflicting Budget statuses published: $conflicting" }
