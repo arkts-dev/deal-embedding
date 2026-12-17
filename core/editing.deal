@@ -10,6 +10,7 @@ import * as revisions from "./source-revisions";
 import * as selection from "./selection";
 import * as plan from "./plan";
 import * as coverage from "./coverage";
+import * as writing from "./custom-writing";
 import * as requirements from "./requirements";
 import * as checker from "embedding/checker";
 import * as s from "./construction-schema";
@@ -34,6 +35,7 @@ export class Issued {
   projection: revisions.Source; canonical: revisions.Source;
   coverage?: coverage.Ledger;
   authority?: requirements.Authority;
+  coverageContext?: writing.Input;
 }
 // `record` is the composition record a structural edit produced, or - for a refinement - the copied
 // authoritative record the replacement is mounted with. `dispose` is the replacement decision: only an
@@ -128,8 +130,8 @@ function refinementPlan(issued: Issued): plan.Plan | null {
   if (Object.hasOwn(issued,"authority")) { return {title:"Requirements",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:reqs,needs:[],questions:[]}; }
   return null;
 }
-// Live refinement consumes the shared admission interface before persistence: the accepted ledger is
-// revalidated for the refined candidate and rebound to the refined revision before admission.
+// Field loss is an independent mechanical regression; a fresh assessment checks behavior on
+// both replacement routes before the single revision-bound candidate can be admitted.
 function refinementBrokeRequirement(issued: Issued, before: string, after: string): string {
   let held: plan.Requirement[] = refinementRequirements(issued);
   if (held.length === 0) { return ""; }
@@ -157,74 +159,29 @@ function refinementBrokeRequirement(issued: Issued, before: string, after: strin
   }
   return "";
 }
-function refinementLedger(issued: Issued, refined: refinement.Refined, before: string, after: string): coverage.Ledger | null {
-  if (!Object.hasOwn(issued,"coverage")) { return null; }
+class AssessedEdit { refusal: string; ledger: coverage.Ledger | null; admission: coverage.Admission | null; }
+async function assessReplacement(issued: Issued, next: revisions.Revision): Promise<AssessedEdit> {
+  let record: requirements.Authority | null = authorityOf(issued);
+  if (!Object.hasOwn(issued,"coverage")) {
+    if (Object.hasOwn(issued,"authority")) { return {refusal:"Coverage admission requires the accepted revision's assessment",ledger:null,admission:null}; }
+    return {refusal:"",ledger:null,admission:null};
+  }
+  if (record === null || !Object.hasOwn(issued,"coverageContext")) { return {refusal:"No fresh coverage assessment for replacement",ledger:null,admission:null}; }
   let held: coverage.Ledger = issued.coverage as coverage.Ledger;
-  let sourceChanged: boolean = refined.revision.source.deal !== issued.canonical.deal || refined.revision.source.dealui !== issued.canonical.dealui;
-  let planHeld: plan.Plan | null = refinementPlan(issued);
-  if (planHeld === null) {
-    let reqs: plan.Requirement[] = [];
-    for (let requirement of held.requirements) { reqs[reqs.length] = {id:requirement.id,text:requirement.id,sources:[],needs:requirement.needs}; }
-    let synthetic: plan.Plan = {title:"Requirements",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:reqs,needs:[],questions:[]};
-    let unknownNeeds: coverage.NeedCoverage[] = [];
-    for (let need of held.needs) {
-      let status: string = need.status; let reason: string = need.reason; let evidenceText: string = need.evidence;
-      if (need.status === "covered" && sourceChanged) { status = "unchecked"; reason = "Refined source requires coverage revalidation"; evidenceText = refined.revision.digest; }
-      let instances: string[] = []; for (let id of need.instances) { instances[instances.length] = id; }
-      unknownNeeds[unknownNeeds.length] = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidenceText,runtime:need.runtime,runtimeAvailable:need.runtimeAvailable,runtimeReason:need.runtimeReason};
-    }
-    let result: coverage.Ledger = coverage.rebind(held,synthetic,unknownNeeds,refined.revision.revision,refined.revision.digest);
-    if (sourceChanged) {
-      for (let requirement of result.requirements) { if (requirement.status === "covered") { requirement.status = "unchecked"; requirement.reason = "Refined source requires coverage revalidation"; } }
-      coverage.refresh(result,synthetic);
-    }
-    return result;
+  let frozen: requirements.Authority = record as requirements.Authority;
+  let before: coverage.Admission = coverage.admitRevision(coverage.candidate(held,held.revision,held.digest),frozen,issued.revision,issued.digest);
+  if (!before.exact) { return {refusal:"Accepted coverage does not match the issued revision and requirements",ledger:null,admission:null}; }
+  let context: writing.Input = issued.coverageContext as writing.Input;
+  if (s.encode(writing.authorityOf(context)) !== s.encode(frozen)) { return {refusal:"Coverage context changes the frozen requirements",ledger:null,admission:null}; }
+  let judged: writing.Coverage = await writing.judgeCoverage(context,next.source);
+  let bound: coverage.Ledger = coverage.bindAuthority(judged.ledger,next.revision,next.digest,frozen);
+  let regression: string = coverage.regressions(held,bound);
+  if (regression !== "") { return {refusal:"Coverage regression in replacement: "+regression,ledger:null,admission:null}; }
+  let candidate: coverage.Candidate = coverage.candidate(bound,next.revision,next.digest);
+  if (!coverage.publishable(candidate,frozen) || coverage.admit(candidate,frozen).status !== "covered") {
+    return {refusal:"Replacement coverage is incomplete or inadmissible",ledger:null,admission:null};
   }
-  let prior: refinement.Field[] = fields(before); let next: refinement.Field[] = fields(after);
-  let affectedOwners: string[] = [];
-  for (let field of prior) {
-    let found: boolean = false;
-    for (let candidate of next) {
-      if (candidate.owner === field.owner && candidate.name === field.name && candidate.type === field.type && candidate.role === field.role && candidate.key === field.key) { found = true; }
-    }
-    if (!found && !s.contains(affectedOwners,field.owner)) { affectedOwners[affectedOwners.length] = field.owner; }
-  }
-  let needs: coverage.NeedCoverage[] = [];
-  for (let need of held.needs) {
-    let changed: boolean = sourceChanged;
-    if (affectedOwners.length > 0) {
-      if (need.instances.length === 0) { changed = true; }
-      for (let owner of need.instances) { if (s.contains(affectedOwners,owner)) { changed = true; } }
-    }
-    let status: string = need.status; let reason: string = need.reason; let evidenceText: string = need.evidence;
-    if (need.status === "covered" && changed) { status = "unchecked"; reason = "Refined source requires coverage revalidation"; evidenceText = refined.revision.digest; }
-    let instances: string[] = []; for (let id of need.instances) { instances[instances.length] = id; }
-    needs[needs.length] = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidenceText,runtime:need.runtime,runtimeAvailable:need.runtimeAvailable,runtimeReason:need.runtimeReason};
-  }
-  let result: coverage.Ledger = coverage.rebind(held,planHeld as plan.Plan,needs,refined.revision.revision,refined.revision.digest);
-  if (sourceChanged) {
-    for (let requirement of result.requirements) {
-      if (requirement.status === "covered" && (requirement.needs.length === 0 || sourceChanged)) { requirement.status = "unchecked"; requirement.reason = "Refined source requires coverage revalidation"; }
-    }
-    coverage.refresh(result,planHeld as plan.Plan);
-  }
-  return result;
-}
-class RefinementGate { refusal: string; admission: coverage.Admission | null; }
-function refinementAdmission(issued: Issued, refined: refinement.Refined, next: coverage.Ledger | null): RefinementGate {
-  if (next === null) { return {refusal:"",admission:null}; }
-  let held: coverage.Ledger = issued.coverage as coverage.Ledger;
-  let regression: string = coverage.losses(held,next);
-  if (regression !== "") { return {refusal:"Refinement loses previously covered behavior: "+regression,admission:null}; }
-  let authority: requirements.Authority | null = authorityOf(issued);
-  if (authority === null) { return {refusal:"",admission:null}; }
-  let admission: coverage.Admission = coverage.admit(coverage.candidate(next,refined.revision.revision,refined.revision.digest),authority as requirements.Authority);
-  if (admission.status === "misleading") {
-    let reason: string = "Refinement coverage admission rejected: misleading behavior";
-    for (let assessment of admission.requirements) { if (assessment.status === "misleading") { reason = reason+"; "+assessment.id+": "+assessment.reason; break; } }
-    return {refusal:reason,admission:admission};
-  }
-  return {refusal:"",admission:admission};
+  return {refusal:"",ledger:bound,admission:coverage.admit(candidate,frozen)};
 }
 // Edit the issued record by one structural operation and rebuild the pair from the edited record. The
 // addition is the catalogue fragment the selector issued for the selected kind; the assembler decides
@@ -273,56 +230,16 @@ export async function structuralEdit(issued: Issued, request: string, addition: 
     await checker.discard(committed.candidateId);
     return refused(issued,"Structural edit breaks independent requirement: "+broken,committed.checks);
   }
-  let bound: coverage.Ledger | null = null;
-  let admittedResult: coverage.Admission | null = null;
-  if (Object.hasOwn(issued,"coverage")) {
-    let authority: requirements.Authority | null = authorityOf(issued);
-    if (authority !== null) {
-      let heldLedger: coverage.Ledger = issued.coverage as coverage.Ledger;
-      let planHeld: plan.Plan | null = issued.plan;
-      let next: coverage.Ledger = heldLedger;
-      if (planHeld !== null) {
-        next = coverage.revalidate(heldLedger,planHeld as plan.Plan,outcome.composition.screen,committed.revision.revision,committed.revision.digest);
-      } else {
-        // An authority-only record has no plan needs to revalidate by screen evidence, but the
-        // committed pair still changed: no prior covered row may be inherited without revalidation.
-        let reqs: plan.Requirement[] = [];
-        for (let entry of (authority as requirements.Authority).entries) { reqs[reqs.length] = {id:entry.id,text:entry.text,sources:entry.sources,needs:entry.needs}; }
-        let synthetic: plan.Plan = {title:"Requirements",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:reqs,needs:[],questions:[]};
-        let replaced: boolean = committed.revision.digest !== issued.digest || committed.revision.source.deal !== issued.canonical.deal || committed.revision.source.dealui !== issued.canonical.dealui;
-        let replacedNeeds: coverage.NeedCoverage[] = [];
-        for (let need of heldLedger.needs) {
-          let status: string = need.status; let reason: string = need.reason; let evidenceText: string = need.evidence;
-          if (replaced && need.status === "covered") { status = "unchecked"; reason = "Structural replacement requires coverage revalidation"; evidenceText = committed.revision.digest; }
-          let instances: string[] = []; for (let id of need.instances) { instances[instances.length] = id; }
-          replacedNeeds[replacedNeeds.length] = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidenceText,runtime:need.runtime,runtimeAvailable:need.runtimeAvailable,runtimeReason:need.runtimeReason};
-        }
-        next = coverage.rebind(heldLedger,synthetic,replacedNeeds,committed.revision.revision,committed.revision.digest);
-        if (replaced) {
-          for (let requirement of next.requirements) { if (requirement.status === "covered") { requirement.status = "unchecked"; requirement.reason = "Structural replacement requires coverage revalidation"; } }
-          coverage.refresh(next,synthetic);
-        }
-      }
-      let admitted: coverage.Admission = coverage.admit(coverage.candidate(next,committed.revision.revision,committed.revision.digest),authority as requirements.Authority);
-      let regression: string = coverage.losses(heldLedger,next);
-      if (admitted.status === "misleading" || regression !== "") {
-        await checker.discard(committed.candidateId);
-        let detail: string = regression;
-        if (detail === "") {
-          detail = admitted.status;
-          for (let assessment of admitted.requirements) { if (assessment.status === "misleading") { detail = assessment.id+": "+assessment.status+" — "+assessment.reason; break; } }
-        }
-        return refused(issued,"Coverage admission rejected structural edit: "+detail,committed.checks);
-      }
-      bound = next;
-      admittedResult = admitted;
-    }
+  let assessment: AssessedEdit = await assessReplacement(issued,committed.revision);
+  if (assessment.refusal !== "") {
+    await checker.discard(committed.candidateId);
+    return refused(issued,"Coverage admission rejected structural edit: "+assessment.refusal,committed.checks);
   }
   let result: Edited = accepted(committed.revision,screens.encode(outcome.composition),s.encode(assembled.metadata),schema(assembled.fields),committed.candidateId,false,committed.checks);
   result.composition = outcome.composition;
   if (Object.hasOwn(issued,"authority")) { result.authority = issued.authority as requirements.Authority; }
-  if (bound !== null) { result.coverage = bound as coverage.Ledger; }
-  if (admittedResult !== null) { result.admission = admittedResult as coverage.Admission; }
+  if (assessment.ledger !== null) { result.coverage = assessment.ledger as coverage.Ledger; }
+  if (assessment.admission !== null) { result.admission = assessment.admission as coverage.Admission; }
   return result;
 }
 // Live refinement: the replacement pair is checked with the copied authoritative record overlaid on
@@ -337,16 +254,15 @@ export async function refine(issued: Issued, rebuilt: revisions.Source, metadata
     await checker.discard(refined.candidateId);
     return refused(issued,"Refinement breaks independent requirement: "+lostRequirement,refined.checks);
   }
-  let refinedLedger: coverage.Ledger | null = refinementLedger(issued,refined,before,after);
-  let gate: RefinementGate = refinementAdmission(issued,refined,refinedLedger);
-  if (gate.refusal !== "") {
+  let assessment: AssessedEdit = await assessReplacement(issued,refined.revision);
+  if (assessment.refusal !== "") {
     await checker.discard(refined.candidateId);
-    return refused(issued,gate.refusal,refined.checks);
+    return refused(issued,assessment.refusal,refined.checks);
   }
   let result: Edited = accepted(refined.revision,refined.record,metadata,after,refined.candidateId,refined.dispose,refined.checks);
   if (Object.hasOwn(issued,"authority")) { result.authority = issued.authority as requirements.Authority; }
-  if (refinedLedger !== null) { result.coverage = refinedLedger as coverage.Ledger; }
-  if (gate.admission !== null) { result.admission = gate.admission as coverage.Admission; }
+  if (assessment.ledger !== null) { result.coverage = assessment.ledger as coverage.Ledger; }
+  if (assessment.admission !== null) { result.admission = assessment.admission as coverage.Admission; }
   return result;
 }
 export function main(): void { return; }

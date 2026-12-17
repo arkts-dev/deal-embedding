@@ -15,6 +15,7 @@ import * as mechanisms from "./mechanisms";
 import * as settling from "./settlement";
 import * as composer from "./composer";
 import * as coverage from "./coverage";
+import * as requirements from "./requirements";
 import * as writing from "./custom-writing";
 import * as checker from "./isolated-check";
 import * as events from "./events";
@@ -132,107 +133,49 @@ function bodyNeed(instance: screens.Instance): string {
   if (instance.fragment.covers.length > 0) { need = instance.fragment.covers[0]; }
   return need;
 }
-// A checked rejection may be caused by an authored catalogue body, but only causal evidence may revert
-// one: a body is reverted only when a fresh check of the composition with exactly that body back at its
-// compiling default removes the rejection. Each causal probe is a charged candidate check, every
-// non-causal probe restores the authored bytes and notices, and an unrelated failure leaves every
-// authored body and its candidate untouched. When one body alone cannot clear a multi-body failure,
-// reverting the whole authored set is tried once and is causal only if that check accepts.
-function restoreAuthoredBodies(placed: screens.Instance[], saved: Record<string, string>[]): void {
-  let index: number = 0; while (index < placed.length) { placed[index].bodies = saved[index]; index = index+1; }
-}
-function removeBodyNotice(composition: screens.Composition, need: string): void {
-  let keptInstances: screens.Instance[] = [];
-  for (let entry of composition.screen.instances) { if (entry.id !== "notice_body_reverted_"+need) { keptInstances[keptInstances.length] = entry; } }
-  composition.screen.instances = keptInstances;
-}
-function addBodyNotice(composition: screens.Composition, need: string): void {
-  let present: boolean = false;
-  for (let entry of composition.screen.instances) { if (entry.id === "notice_body_reverted_"+need) { present = true; } }
-  if (!present) { composition.screen.instances[composition.screen.instances.length] = screens.notice("notice_body_reverted_"+need,need+": body reverted — the checked composition was rejected, so the compiling default is used"); }
-}
-async function revertBodies(composition: screens.Composition, computations: composer.Computation[], registry: bindings.Registry, plan: plans.Plan, authored: screens.Instance[], notices: string, diagnostic: string, attempts: number, ledger: coverage.Ledger): Promise<Result> {
-  let placed: screens.Instance[] = []; let saved: Record<string, string>[] = [];
-  for (let instance of authored) {
-    let present: boolean = false; for (let entry of composition.screen.instances) { if (entry.id === instance.id) { present = true; } }
-    if (!present) { continue; }
-    let copy: Record<string, string> = {};
-    for (let key of Object.keys(instance.bodies)) { copy[key] = instance.bodies[key] as string; }
-    placed[placed.length] = instance; saved[saved.length] = copy;
+// A runtime origin inside one authored body identifies that body, not every body in its
+// instance or another instance. Only the unchanged original candidate's compiler-proven
+// origin authorizes this fallback while no source replacement has been tried.
+class BodyDecision { verdict: string; body: composer.BodyRange | null; }
+function revertedBody(ranges: composer.BodyRange[], diagnostic: string, source: string): BodyDecision {
+  let offset: number = checker.executionOffset(diagnostic,source);
+  if (offset >= 0) {
+    for (let body of ranges) { if (offset > body.start && offset < body.end-1) { return {verdict:"revert",body:body}; } }
+    return {verdict:"abandon",body:null};
   }
-  let total: number = attempts;
+  if (diagnostic.trim() === "" || !checker.repairable(diagnostic)) { return {verdict:"authority",body:null}; }
+  return {verdict:"ordinary",body:null};
+}
+async function revertBody(composition: screens.Composition, computations: composer.Computation[], registry: bindings.Registry, plan: plans.Plan, body: composer.BodyRange, notices: string, diagnostic: string, attempts: number, context: selecting.Context, writingInput: writing.Input, quotePass: QuotePass, uncheckedEvidence: Unchecked[], bodyNotices: BodyNotice[]): Promise<Result> {
+  let target: screens.Instance | null = null;
+  for (let instance of composition.screen.instances) { if (instance.id === body.instance) { target = instance; } }
+  if (target === null || !Object.hasOwn((target as screens.Instance).bodies,body.hole)) { return outcomeResult("",attempts,diagnostic,null,null,null); }
+  let priorBodies: Record<string, string> = (target as screens.Instance).bodies as Record<string, string>;
+  (target as screens.Instance).bodies = {};
+  for (let key of Object.keys(priorBodies)) { if (key !== body.hole) { (target as screens.Instance).bodies[key] = priorBodies[key] as string; } }
+  let need: string = bodyNeed(target as screens.Instance);
+  addBodyNotice(composition,need);
+  let total: number = attempts+1;
   let kept: string = notices; if (diagnostic !== "") { kept = kept+"reverted: "+diagnostic+"; "; }
-  let acceptedAssembly: composer.Result | null = null; let acceptedCheck: checker.Result | null = null;
-  let revertedNeeds: string[] = []; let lastTrial: string = "";
-  let index: number = 0;
-  while (index < placed.length) {
-    restoreAuthoredBodies(placed,saved);
-    let need: string = bodyNeed(placed[index]);
-    placed[index].bodies = {};
-    addBodyNotice(composition,need);
-    let trial: composer.Result = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan));
-    let checked: checker.Result = await checker.run(trial.source.deal,trial.source.dealui,s.encode(trial.metadata),true,"");
-    total = total+1;
-    if (checked.accepted as boolean) {
-      acceptedAssembly = trial; acceptedCheck = checked; revertedNeeds[0] = need;
-      break;
+  let trial: composer.Result = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan));
+  let checked: checker.Result = await checker.run(trial.source.deal,trial.source.dealui,s.encode(trial.metadata),true,"");
+  if (checked.accepted as boolean) {
+    bodyNotices[bodyNotices.length] = {need:need,status:"reverted",reason:"Checked composition was rejected; the compiling default is used"};
+    let answers: selections.Answer[] = await coverageBatch(context,plan,composition.screen,composition,trial.source);
+    let fresh: coverage.Ledger = settledLedger(plan,coverage.judge(plan,composition.screen,answers),composition.screen,answers,quotePass,uncheckedEvidence,bodyNotices);
+    let record: requirements.Authority = writing.authorityOf(writingInput);
+    let bound: coverage.Ledger = await coverage.bind(fresh,checked.candidateId,trial.source.deal,trial.source.dealui,record);
+    if (coverage.publishable(coverage.candidate(bound,checked.candidateId,bound.digest),record)) {
+      return outcomeResult(checked.candidateId,total,kept,bound,null,screens.encode(composition));
     }
-    lastTrial = checked.diagnostics as string;
-    removeBodyNotice(composition,need);
-    restoreAuthoredBodies(placed,saved);
-    index = index+1;
+    await checker.discard(checked.candidateId);
+    return outcomeResult("",total,kept+"No admissible behavioral coverage; ",null,null,null);
   }
-  if (acceptedAssembly === null && placed.length > 1) {
-    restoreAuthoredBodies(placed,saved);
-    let needs: string[] = [];
-    let position: number = 0;
-    while (position < placed.length) {
-      let need: string = bodyNeed(placed[position]); needs[needs.length] = need;
-      placed[position].bodies = {}; addBodyNotice(composition,need); position = position+1;
-    }
-    let trial: composer.Result = await composer.assembleWith(composition,computations,registry,composer.chatRoot(composition,plan));
-    let checked: checker.Result = await checker.run(trial.source.deal,trial.source.dealui,s.encode(trial.metadata),true,"");
-    total = total+1;
-    if (checked.accepted as boolean) {
-      acceptedAssembly = trial; acceptedCheck = checked;
-      for (let need of needs) { revertedNeeds[revertedNeeds.length] = need; }
-    } else {
-      lastTrial = checked.diagnostics as string;
-      for (let need of needs) { removeBodyNotice(composition,need); }
-      restoreAuthoredBodies(placed,saved);
-    }
-  }
-  if (acceptedAssembly !== null && acceptedCheck !== null) {
-    let accepted: composer.Result = acceptedAssembly as composer.Result;
-    let checked: checker.Result = acceptedCheck as checker.Result;
-    // Catalogue fallback is a behavior change: a reverted body may not inherit its authored body's
-    // coverage. Revalidate the prior ledger against the reverted composition, mark every causally
-    // reverted need missing with the visible disclosure, and bind the fresh ledger to this candidate.
-    let fresh: coverage.Ledger = coverage.revalidate(ledger,plan,composition.screen,"","");
-    for (let need of fresh.needs) {
-      if (s.contains(revertedNeeds,need.id)) { need.status = "missing"; need.reason = "Catalogue body reverted to compiling default"; need.runtime = "unavailable"; need.runtimeAvailable = false; need.runtimeReason = "Reverted catalogue body"; }
-    }
-    for (let requirement of fresh.requirements) {
-      let lost: string = "";
-      for (let id of requirement.needs) { if (s.contains(revertedNeeds,id)) { lost = id; } }
-      if (lost !== "") { requirement.status = "missing"; requirement.reason = "Required behavior missing: "+lost; requirement.runtime = "unavailable"; requirement.runtimeAvailable = false; requirement.runtimeReason = "Required behavior missing: "+lost; }
-    }
-    coverage.refresh(fresh,plan);
-    let bound: coverage.Ledger = await coverage.bind(fresh,checked.candidateId as string,accepted.source.deal,accepted.source.dealui);
-    return outcomeResult(checked.candidateId as string,total,kept,bound,null,screens.encode(composition));
-  }
-  let explanation: string = kept;
-  if (lastTrial !== "") { explanation = explanation+"reverted pair: "+lastTrial; }
-  let failed: Result = outcomeResult("",total,explanation,null,null,null);
-  failed.outcome = outcomeOf("",lastTrial);
-  return failed;
+  diagnostic = checked.diagnostics as string;
+  return outcomeResult("",total,kept+diagnostic,null,null,null);
 }
-// Any authored body this composition actually placed: only such a body can be the cause of a rejected
-// pair, so only then does the failing-body recovery run.
-function reverting(composition: screens.Composition, authored: screens.Instance[]): boolean {
-  for (let instance of authored) { for (let entry of composition.screen.instances) { if (entry.id === instance.id) { return true; } } }
-  return false;
-}
+// Any authored body this composition actually placed: the original check must locate the origin.
+// Source-bound body ranges are omitted rather than reconstructed from current offsets after repair.
 // The outcome of the Bind stage: the located reasons of bindings that kept their need open, and
 // whether the parts implementation must be placed for the operations that were issued.
 export class Bound { unbound: string[]; placed: boolean; attempted: string[]; }
@@ -590,26 +533,19 @@ async function coverageBatch(context: selecting.Context, plan: plans.Plan, scree
   return await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+evidence+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(source)},plan,questions,false);
 }
 // Apply the located evidence passes and reconcile requirement verdicts on one freshly judged ledger.
-function settledLedger(plan: plans.Plan, ledger: coverage.Ledger, answers: selections.Answer[], quotePass: QuotePass, uncheckedEvidence: Unchecked[], bodyNotices: BodyNotice[]): coverage.Ledger {
+function settledLedger(plan: plans.Plan, ledger: coverage.Ledger, screen: screens.Screen, answers: selections.Answer[], quotePass: QuotePass, uncheckedEvidence: Unchecked[], bodyNotices: BodyNotice[]): coverage.Ledger {
   for (let rejected of quotePass.rejected) {
     for (let need of ledger.needs) { if (need.id === rejected.need) { need.status = "missing"; need.reason = rejected.reason; } }
   }
   for (let body of bodyNotices) { for (let need of ledger.needs) { if (need.id === body.need) { need.status = "missing"; need.reason = "Catalogue body "+body.status+": "+body.reason; } } }
   for (let evidence of uncheckedEvidence) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; } } }
-  ledger.requirements = coverage.requirements(plan,ledger.needs,answers);
-  coverage.refresh(ledger,plan);
+  ledger = coverage.settle(plan,screen,ledger,answers);
   return ledger;
 }
-function meaningfulCoverage(ledger: coverage.Ledger): boolean {
-  for (let need of ledger.needs) { if (need.status === "covered") { return true; } }
-  for (let requirement of ledger.requirements) { if (requirement.status === "covered") { return true; } }
-  // Actual implemented behavior with a visible checklist/evidence gap is still meaningful coverage
-  // for an admissible partial; a candidate with no implemented behavior at all is not runnable.
-  for (let need of ledger.needs) { if (need.instances.length > 0) { return true; } }
-  return false;
-}
+// Shared publication gate: exact checked candidate and authority plus positive coverage.
+// An unchanged notification does not convert a missing judgment to covered.
 function admittedStatus(ledger: coverage.Ledger, plan: plans.Plan, candidateId: string): coverage.Admission {
-  return coverage.admitPlan(coverage.candidate(ledger,candidateId,ledger.digest),plan);
+  return coverage.admitRevision(coverage.candidate(ledger,candidateId,ledger.digest),requirements.record(plan),ledger.revision,ledger.digest);
 }
 function ledgerRegressions(before: coverage.Ledger, after: coverage.Ledger): string {
   return coverage.regressions(before,after);
@@ -916,6 +852,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   let questions: selections.Question[] = coverage.questions(plan,composition.screen);
   let judged: selections.Answer[] = await selecting.batch("coverage",{original:context.original,facts:context.facts,contracts:context.contracts,specification:context.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (issued context, not a coverage verdict)\n"+coverage.evidence(composition)+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(assembled.source)},plan,questions,false);
   let ledger: coverage.Ledger = coverage.judge(plan,composition.screen,judged); let open: string[] = []; let diagnostics: string = reasons;
+  for (let evidence of quotePass.unchecked) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; } } }
   // A need whose quote the frozen request never contains is rejected with its located reason: no
   // implementation was issued for it, so the ledger reports it missing and the composition discloses
   // that reason instead of covering behavior built on asserted request wording
@@ -989,11 +926,9 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // request never supplied. The same pass rejects no need: a fabricated quote is
   // already rejected above.
   for (let evidence of uncheckedEvidence) { for (let need of ledger.needs) { if (need.id === evidence.need && need.status === "covered") { need.status = "unchecked"; need.reason = evidence.reason; diagnostics = diagnostics+need.id+": unchecked; "; } } }
-  // A requirement cannot retain a covered verdict when final evidence withholds a linked need.
-  // Reconcile after all need verdicts, including absent quotes and reverted bodies; this does not
-  // create a validated gap or authorize rewriting a covered section.
-  ledger.requirements = coverage.requirements(plan,ledger.needs,judged);
-  coverage.refresh(ledger,plan);
+  // Reconcile after all final evidence, including quote and body dispositions. One policy, no
+  // reconciliation side effects, and runtime availability follows final need verdicts only.
+  ledger = coverage.settle(plan,composition.screen,ledger,judged);
   let missingRequirements: string[] = [];
   for (let requirement of ledger.requirements) { if (requirement.status !== "covered") {
     diagnostics = diagnostics+requirement.id+": "+requirement.status+"; "; missingRequirements[missingRequirements.length] = requirement.id;
@@ -1155,18 +1090,10 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   if (checked.accepted as boolean) {
     // Disclosure notices appended after judgment do not change behavior; the assessed ledger binds to
     // this exact checked candidate revision and source digest.
-    let bound: coverage.Ledger = await coverage.bind(ledger,checked.candidateId as string,assembled.source.deal,assembled.source.dealui);
-    // Only an admissible partial with meaningful checked coverage is retained; a candidate with no
-    // covered behavior is not a built experience. The shared admission interface consumes the exact
-    // bound revision and authoritative requirement record before acceptance.
-    let admitted: coverage.Admission = admittedStatus(bound,plan,checked.candidateId as string);
-    if (plan.requirements.length > 0 && admitted.status === "misleading") {
+    let bound: coverage.Ledger = await coverage.bind(ledger,checked.candidateId as string,assembled.source.deal,assembled.source.dealui,requirements.record(plan));
+    if (!coverage.publishable(coverage.candidate(bound,checked.candidateId,bound.digest),requirements.record(plan))) {
       await checker.discard(checked.candidateId as string);
-      return outcomeResult("",attempts,diagnostics+"Misleading behavior: "+admitted.status+"; ",null,null,null);
-    }
-    if (!meaningfulCoverage(bound)) {
-      await checker.discard(checked.candidateId as string);
-      return outcomeResult("",attempts,diagnostics+"No meaningful behavioral coverage; ",null,null,null);
+      return outcomeResult("",attempts,diagnostics+"No admissible behavioral coverage; ",null,null,null);
     }
     return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null,screens.encode(composition));
   }
@@ -1175,7 +1102,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // repair admission"). A generated body that reached a provider or a storage call from a handler is
   // still a failing body, so it also authorizes the revert below; only a composition that authored no
   // placed body ends the request on that verdict.
-  let diagnostic: string = checked.diagnostics as string; let repairGoal: string = diagnostic; let previous: string = "";
+  let diagnostic: string = checked.diagnostics as string; let originalDiagnostic: string = diagnostic; let repairGoal: string = diagnostic; let previous: string = "";
   if (checker.repairable(diagnostic)) {
     let revision: revisions.Revision = await revisions.issue({deal:assembled.source.deal,dealui:assembled.source.dealui});
     let repair: inference.Operation = inference.operation(await identity.issue(),2);
@@ -1184,7 +1111,7 @@ export async function run(input: writing.Input, context: selecting.Context, plan
       previous = response.content; if (response.refusal !== "" || response.content.trim() === "") { break; }
       let applied: revisions.Applied = await revisions.apply(revision,response.content);
       if (applied.accepted) {
-        revision = applied.current; attempts = attempts+1;
+        revision = applied.current; attempts = attempts+1; originalDiagnostic = "";
         // A repaired pair keeps the issued facts as a consistency check but is no longer the pair the
         // assembly described, so admission does not require it to account for every declaration.
         checked = await checker.run(revision.source.deal,revision.source.dealui,s.encode(assembled.metadata),false,"");
@@ -1195,14 +1122,14 @@ export async function run(input: writing.Input, context: selecting.Context, plan
           // discarded and never published.
           let repairedSource: revisions.Source = {deal:revision.source.deal,dealui:revision.source.dealui};
           let rejudged: selections.Answer[] = await coverageBatch(context,plan,composition.screen,composition,repairedSource);
-          let fresh: coverage.Ledger = settledLedger(plan,coverage.judge(plan,composition.screen,rejudged),rejudged,quotePass,uncheckedEvidence,bodyNotices);
+          let fresh: coverage.Ledger = settledLedger(plan,coverage.judge(plan,composition.screen,rejudged),composition.screen,rejudged,quotePass,uncheckedEvidence,bodyNotices);
           let regression: string = ledgerRegressions(ledger,fresh);
-          if (regression === "" && !meaningfulCoverage(fresh)) { regression = "no meaningful behavioral coverage"; }
           if (regression === "") {
-            let bound: coverage.Ledger = await coverage.bind(fresh,checked.candidateId as string,repairedSource.deal,repairedSource.dealui);
-            let admitted: coverage.Admission = admittedStatus(bound,plan,checked.candidateId as string);
-            if (plan.requirements.length > 0 && admitted.status === "misleading") { regression = "misleading behavior"; }
-            else { return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null,null); }
+            let bound: coverage.Ledger = await coverage.bind(fresh,checked.candidateId as string,repairedSource.deal,repairedSource.dealui,requirements.record(plan));
+            if (coverage.publishable(coverage.candidate(bound,checked.candidateId,bound.digest),requirements.record(plan))) {
+              return outcomeResult(checked.candidateId as string,attempts,diagnostics,bound,null,null);
+            }
+            regression = "no admissible behavioral coverage";
           }
           await checker.discard(checked.candidateId as string);
           diagnostic = "Coverage regression in repaired candidate: "+regression;
@@ -1221,7 +1148,17 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // failing body: it reverts to its compiling default under the disclosure and recheck above, whether
   // the checked pair failed a repairable diagnostic, exhausted its repair asks or carried an authority
   // verdict a body can have caused.
-  if (reverting(composition,authoredBodies)) { return await revertBodies(composition,computations,registry,plan,authoredBodies,diagnostics,diagnostic,attempts,ledger); }
+  // A terminal authority verdict is not repaired and cannot authorize a compiling default,
+  // even if a handler attempted a provider access before a trap. Only an unmodified original
+  // check supplies the body-origin offset. Never apply offsets to a later source revision.
+  let evidence: string = originalDiagnostic;
+  if (evidence === "") { evidence = diagnostic; }
+  let disposition: BodyDecision = revertedBody(assembled.bodyRanges,evidence,assembled.source.deal);
+  if (disposition.verdict === "revert") {
+    return await revertBody(composition,computations,registry,plan,disposition.body as composer.BodyRange,diagnostics,evidence,attempts,context,input,quotePass,uncheckedEvidence,bodyNotices);
+  }
+  if (!checker.repairable(diagnostic)) { return outcomeResult("",attempts,diagnostic,null,null,null); }
+  if (disposition.verdict === "abandon") { return outcomeResult("",attempts,"Catalogue body abandoned: "+evidence,null,null,null); }
   return outcomeResult("",attempts,diagnostic,null,null,null);
 }
 export function main(): void { return; }
@@ -1321,7 +1258,11 @@ async function structuralKind(input: writing.Input, context: selecting.Context, 
     let refusedEdit: editing.Edited = {accepted:false,reason:reason,dispose:false,checks:edited.checks,revision:current.revision,digest:current.digest,deal:current.source.deal,dealui:current.source.dealui,record:screens.encode(composition),metadata:s.encode(assembled.metadata),fields:editing.schema(assembled.fields),candidateId:""};
     return refusedEdit;
   }
-  let bound: coverage.Ledger = coverage.bindDigest(fresh,edited.revision,edited.digest);
+  let bound: coverage.Ledger = coverage.bindAuthority(fresh,edited.revision,edited.digest,requirements.record(plan));
+  if (!coverage.publishable(coverage.candidate(bound,edited.revision,edited.digest),requirements.record(plan))) {
+    await checker.discard(edited.candidateId);
+    return {accepted:false,reason:"Structural edit coverage admission rejected: no admissible behavioral coverage",dispose:false,checks:edited.checks,revision:current.revision,digest:current.digest,deal:current.source.deal,dealui:current.source.dealui,record:screens.encode(composition),metadata:s.encode(assembled.metadata),fields:editing.schema(assembled.fields),candidateId:""};
+  }
   edited.coverage = bound;
   return edited;
 }

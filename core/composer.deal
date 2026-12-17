@@ -24,7 +24,7 @@ export class Import { module: string; alias: string; }
 // binding consumes, together with the descriptor identity that may see it.
 export class DescriptorField { name: string; type: string; descriptor: string; }
 export class Field { instance: string; local: string; name: string; type: string; role: string; initial: string; }
-export class Prepared { id: string; declarations: string; helpers: string; view: string; fields: Field[]; updates: screens.Handler[]; effects: screens.Handler[]; viewName: string; }
+export class Prepared { id: string; declarations: string; helpers: string; view: string; fields: Field[]; updates: screens.Handler[]; effects: screens.Handler[]; viewName: string; helperBodies?: Record<string, unknown>; }
 export class Source { deal: string; dealui: string; }
 // Slot records, operation dependency sets, publication and driver identities and the runtime-only
 // field list are compiler metadata. They are rebuilt on every assembly and never emitted into
@@ -88,7 +88,8 @@ export function chatRoot(composition: screens.Composition, plan: plans.Plan | nu
   }
   return {children:children,initialSelection:0};
 }
-export class Result { source: Source; fields: Field[]; computations: string[]; metadata: Metadata; }
+export class BodyRange { instance: string; hole: string; start: number; end: number; }
+export class Result { source: Source; fields: Field[]; computations: string[]; metadata: Metadata; bodyRanges: BodyRange[]; }
 function qualified(id: string, name: string): string { return "f_"+id+"_"+name; }
 // The issued dependency set is closed over the checked reads of the values an operation consumes: each
 // resource a computation produces names the resources it reads, so an edit of an upstream resource
@@ -1041,6 +1042,7 @@ export async function assembleWith(composition: screens.Composition, computation
       for (let declaredRoot of decoded.strings(projection.roots)) { s.reject("Fragment declares a root view: "+item.id+"."+declaredRoot); }
       viewActionsByInstance[item.id] = decoded.strings(projection.viewActions);
       item.declarations = projection.declarations as string; item.helpers = projection.helpers as string; item.view = projection.view as string;
+      item.helperBodies = projection.helperBodies as Record<string, unknown>;
     } }
   }
   // A view binds an exported nominal action of a placed owner, its own or another's. The emitted
@@ -1177,7 +1179,21 @@ export async function assembleWith(composition: screens.Composition, computation
   for (let record of triggers) { carriers = carriers+"    ui.Ticker(id: "+literals.quote(record.carrier)+", intervalMs: 1, running: false, onTick: action app."+record.action+" {event: payload})\n"; }
   if (deadlines.length > 0) { carriers = carriers+"    ui.Ticker(id: \"session_expiry\", intervalMs: 1, running: false, onTick: action app.ExpireSession {at: payload})\n"; }
   let actions: string[] = []; let effects: string[] = [];
+  let bodyRanges: BodyRange[] = [];
   for (let item of prepared) {
+    for (let instance of composition.screen.instances) {
+      if (instance.id !== item.id) { continue; }
+      if (Object.keys(instance.bodies).length === 0) { break; }
+      let ranges: Record<string, unknown> = item.helperBodies as Record<string, unknown>;
+      let base: number = declarations.length+item.declarations.length;
+      for (let hole of Object.keys(instance.bodies)) {
+        let name: string = qualified(item.id,hole);
+        if (!Object.hasOwn(ranges,name)) { continue; }
+        let range: number[] = decoded.numbers(ranges[name]);
+        bodyRanges[bodyRanges.length] = {instance:item.id,hole:hole,start:base+range[0],end:base+range[1]};
+      }
+      break;
+    }
     declarations = declarations+item.declarations+item.helpers;
     // A written effect composition admits is wrapped by the composed record: its own completion reducer is
     // reached through that record, so it is not an independent UI update route of its own.
@@ -1904,7 +1920,7 @@ export async function assembleWith(composition: screens.Composition, computation
   let runtimeNames: string[] = [];
   for (let name of map.runtime) { runtimeNames[runtimeNames.length] = name; }
   for (let name of composerRuntime) { if (!s.contains(runtimeNames,name)) { runtimeNames[runtimeNames.length] = name; } }
-  return {source:{deal:declarations,dealui:viewSource},fields:allFields,computations:ordered,metadata:{slots:slots,operations:operations,triggers:triggers,activation:activation,expiry:{action:"ExpireSession",carrier:"session_expiry",deadlines:deadlines},runtime:runtimeNames,publications:publications,drivers:drivers,clockDrivers:clockDrivers,readings:readings,sessionClock:sessionClock,composites:compositeActions,chatRoot:chat,notices:notices,declarations:storageNames,owners:ownerRecords,composerOwned:composerOwned,instances:instanceRecords,sources:sourceIds}};
+  return {source:{deal:declarations,dealui:viewSource},fields:allFields,computations:ordered,bodyRanges:bodyRanges,metadata:{slots:slots,operations:operations,triggers:triggers,activation:activation,expiry:{action:"ExpireSession",carrier:"session_expiry",deadlines:deadlines},runtime:runtimeNames,publications:publications,drivers:drivers,clockDrivers:clockDrivers,readings:readings,sessionClock:sessionClock,composites:compositeActions,chatRoot:chat,notices:notices,declarations:storageNames,owners:ownerRecords,composerOwned:composerOwned,instances:instanceRecords,sources:sourceIds}};
 }
 // One triggered operation's dispatch route. The issued action is bound to the slot's carrier, so the
 // composition keeps the handler reachable without a view or reducer dispatch; the dispatch consumes the

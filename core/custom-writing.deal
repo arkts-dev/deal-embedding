@@ -1,5 +1,6 @@
 import * as plans from "./plan";
 import * as coverageEvidence from "./coverage";
+import * as requirements from "./requirements";
 import * as screens from "./screen";
 import * as composer from "./composer";
 import * as bindings from "./bindings";
@@ -28,7 +29,7 @@ export class Fallback { diagnostics: string; first: selecting.Result; second: se
 // writing operation (docs/spec-v0.9.md#inference-bounds): the operation identity, its charged asks and
 // the one increased-reasoning complete ask are carried, never recreated per unit.
 export class Budget { operation: inference.Operation; thinkingUsed: boolean; wholes: number; }
-export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; requirements?: Record<string, unknown>; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; openRequirements?: string[]; pending?: string[]; replays?: string[]; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: chat.Omission[]; evidence?: Evidence[]; fallback?: Fallback; ledger?: coverageEvidence.Ledger; unitOwner?: string; budget?: Budget; }
+export class Input { original: string; facts: string; contracts: string; specification: string; language: string; pack: string; target: string; plan: plans.Plan | null; answers: Record<string, unknown>[]; providers: string[]; requirements?: Record<string, unknown>; base?: screens.Composition; computations?: composer.Computation[]; openNeeds?: string[]; openRequirements?: string[]; pending?: string[]; replays?: string[]; wholeSurface?: boolean; registry?: bindings.Registry; clockIntervalMs: number; clockToleranceMs: number; omitted?: chat.Omission[]; evidence?: Evidence[]; fallback?: Fallback; ledger?: coverageEvidence.Ledger; authority?: requirements.Authority; unitOwner?: string; budget?: Budget; }
 export class Result { candidateId: string; attempts: number; diagnostics: string; outcome: string; ledger?: coverageEvidence.Ledger; budget?: Budget; composition?: string; unitComposition?: screens.Composition; registry?: bindings.Registry; computations?: composer.Computation[]; source?: revisions.Source; metadata?: string; fresh?: boolean; replays?: string[]; }
 // Explicit candidate outcomes for every route: a checked runnable candidate is built (complete or
 // admissible partial); no candidate with repairable evidence is recoverable-not-built; an authority,
@@ -58,15 +59,24 @@ function withState(result: Result, budget: Budget, composition: screens.Composit
   result.metadata = metadata; result.fresh = fresh;
   return result;
 }
-// Bind an accepted written candidate to its exact checked revision/digest and consume the shared
-// admission interface over the authoritative requirement record before it can be returned. A candidate
-// whose admission reports misleading behavior is never published as a built experience.
-async function admittedLedger(input: Input, ledger: coverageEvidence.Ledger, candidateId: string, deal: string, dealui: string): Promise<coverageEvidence.Ledger> {
-  let bound: coverageEvidence.Ledger = await coverageEvidence.bind(ledger,candidateId,deal,dealui);
-  let plan: plans.Plan = coveragePlan(input);
-  let admission: coverageEvidence.Admission = coverageEvidence.admitPlan(coverageEvidence.candidate(bound,candidateId,bound.digest),plan);
-  if (admission.status === "misleading") { s.reject("Coverage admission: misleading behavior"); }
-  return bound;
+// The authoritative record is carried across all routes, including a whole write with no usable
+// plan or a requirement without any needs. Model answers add evidence; they do not replace it.
+export function authorityOf(input: Input): requirements.Authority {
+  if (Object.hasOwn(input,"authority")) { return input.authority as requirements.Authority; }
+  let entries: plans.Requirement[] = draftRequirements(input);
+  if (input.plan !== null) { entries = (input.plan as plans.Plan).requirements; }
+  if (entries.length === 0) { return requirements.ground("draft",input.original,[],input.answers); }
+  let ground: plans.Plan = {title:"Requirements",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:entries,needs:[],questions:[]};
+  return requirements.record(ground);
+}
+// The publication gate shares exact tuple, authority and positive-evidence rules with every other
+// route. A refused candidate must not remain registered for a later take operation.
+class Admission { ledger: coverageEvidence.Ledger | null; refusal: string; }
+async function admittedLedger(input: Input, ledger: coverageEvidence.Ledger, candidateId: string, deal: string, dealui: string): Promise<Admission> {
+  let record: requirements.Authority = authorityOf(input);
+  let bound: coverageEvidence.Ledger = await coverageEvidence.bind(ledger,candidateId,deal,dealui,record);
+  if (!coverageEvidence.publishable(coverageEvidence.candidate(bound,candidateId,bound.digest),record)) { return {ledger:null,refusal:"No admissible behavioral coverage"}; }
+  return {ledger:bound,refusal:""};
 }
 // One verdict of the one quote-evidence pass over the plan a route writes in full: a need whose quote no
 // request, answer or identified fact supports is missing and a need with no exact quote is unchecked. This
@@ -641,128 +651,84 @@ function priorRequirement(ledger: coverageEvidence.Ledger | null, id: string): c
 // the same option list, answer semantics, requirement reconciliation and runtime-availability split
 // as the ordinary route; a written draft is never judged on a narrower or more permissive rule.
 export async function judgeCoverage(input: Input, source: revisions.Source): Promise<Coverage> {
-  let plan: plans.Plan | null = input.plan;
-  let blocked: string[] = [];
-  for (let requirement of blockedRequirements(input)) { blocked[blocked.length] = requirement.id; }
-  // Every non-withheld plan need is judged against the current candidate, including retained base
-  // needs, so an edit cannot inherit a prior covered verdict without revalidation. Needs whose located
-  // quote/omission refusal withheld them from this write keep that checked refusal reason.
+  let held: Record<string, unknown> = {};
+  if (Object.hasOwn(input,"evidence")) { for (let item of input.evidence as Evidence[]) { held[item.need] = item; } }
+  if (Object.hasOwn(input,"omitted")) { for (let item of input.omitted as chat.Omission[]) { held[item.id] = {need:item.id,status:"missing",reason:item.reason}; } }
   let withheld: string[] = [];
-  if (Object.hasOwn(input,"omitted")) { for (let entry of input.omitted as chat.Omission[]) { if (!s.contains(withheld,entry.id)) { withheld[withheld.length] = entry.id; } } }
-  if (Object.hasOwn(input,"evidence")) { for (let entry of input.evidence as Evidence[]) { if (entry.status === "missing" && !s.contains(withheld,entry.need)) { withheld[withheld.length] = entry.need; } } }
-  let scope: string[] = [];
-  if (plan !== null) {
-    for (let need of (plan as plans.Plan).needs) {
-      if (s.contains(withheld,need.id)) { continue; }
-      scope[scope.length] = need.id;
-    }
+  for (let id of Object.keys(held)) {
+    let item: Evidence = held[id] as Evidence;
+    withheld[withheld.length] = id;
   }
-  let authoritative: plans.Requirement[] = draftRequirements(input);
-  let questions: selection.Question[] = coverageEvidence.questionsForDraft(plan,scope,input.original,blocked,authoritative);
-  if (questions.length === 0) {
-    let empty: coverageEvidence.Ledger = {needs:[],requirements:[],revision:"",digest:"",bound:false,runtime:"unavailable",runtimeAvailable:false,runtimeReason:"No original behavior has validated coverage"};
-    return {covered:0,implemented:0,missing:[],unchecked:[],misleading:[],draftMissing:[],draftUnchecked:[],details:[],diagnostics:"No original behavior has validated coverage",ledger:empty};
+  let batchPlan: plans.Plan = coveragePlan(input);
+  batchPlan = requirements.applied(authorityOf(input),batchPlan);
+  // Only needs the caller assigned to this write can be rewritten here. Retained needs and
+  // evidence-only gaps are probed against the current source but never excuse a paid repair
+  // of a gap source text cannot fix. All original requirements are still judged.
+  let authorised: string[] = []; let askNeeds: string[] = [];
+  for (let need of batchPlan.needs) {
+    if (Object.hasOwn(held,need.id)) { continue; }
+    askNeeds[askNeeds.length] = need.id;
+    if (!Object.hasOwn(input,"openNeeds") || s.contains(input.openNeeds as string[],need.id)) { authorised[authorised.length] = need.id; }
   }
-  let batchPlan: plans.Plan = {title:"Requested outcome",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:[],needs:[],questions:[]};
-  if (plan !== null) { batchPlan = plan as plans.Plan; }
+  let whole: boolean = input.plan === null && batchPlan.requirements.length === 0;
+  let questions: selection.Question[] = coverageEvidence.questionsForDraft(whole ? null : batchPlan,askNeeds,input.original,batchPlan.requirements);
   let evidence: string = "Whole authored source; inspect fields, handlers and views below.";
   if (Object.hasOwn(input,"base")) { evidence = coverageEvidence.evidence(input.base as screens.Composition); }
   let context: selecting.Context = {original:input.original,facts:input.facts,contracts:input.contracts,specification:input.specification+"\nNEED → PRODUCER → VIEW EVIDENCE (base navigation only; judge current source, not claimed coverage)\n"+evidence+"\nCURRENT ASSEMBLED SOURCE\n"+s.encode(source)};
-  let answers: selection.Answer[] = await selecting.batch("coverage",context,batchPlan,questions,false);
-  let prior: coverageEvidence.Ledger | null = null;
-  if (Object.hasOwn(input,"ledger")) { prior = input.ledger as coverageEvidence.Ledger; }
-  let base: screens.Composition | null = null;
-  if (Object.hasOwn(input,"base")) { base = input.base as screens.Composition; }
-  let needCoverages: coverageEvidence.NeedCoverage[] = [];
-  let currentEvidence: string = s.encode(source);
-  let draftMissing: string[] = []; let draftUnchecked: string[] = [];
-  let implemented: number = 0;
-  let claimable: plans.Plan = {title:"Requested outcome",eyebrow:"",subtitle:"",inputs:[],constants:[],requirements:authoritative,needs:[],questions:[]};
-  if (plan !== null) {
-    let heldPlan: plans.Plan = plan as plans.Plan;
-    for (let need of heldPlan.needs) {
-      let inScope: boolean = s.contains(scope,need.id);
-      let status: string = "unchecked"; let reason: string = "Coverage judgment unavailable";
-      let instances: string[] = []; let evidenceText: string = currentEvidence;
-      if (inScope) {
-        let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict(need.id,answers);
-        status = verdict.status; reason = verdict.reason;
-        if (status === "covered") { implemented = implemented+1; }
-        if (status === "missing" && reason === "Validated coverage gap") { reason = "Written route did not cover this need"; }
-        if (verdict.status === "missing") { draftMissing[draftMissing.length] = need.id; }
-        else if (verdict.status === "unchecked") { draftUnchecked[draftUnchecked.length] = need.id; }
-        // Absent request-quote evidence keeps the written behavior but downgrades its coverage with
-        // the located reason; the writer cannot repair missing request evidence by rewriting source.
-        if (Object.hasOwn(input,"evidence")) {
-          for (let item of input.evidence as Evidence[]) { if (item.need === need.id && item.status === "unchecked" && status === "covered") { status = "unchecked"; reason = item.reason; } }
-        }
-      } else {
-        let refusedReason: string = "";
-        if (Object.hasOwn(input,"omitted")) { for (let item of input.omitted as chat.Omission[]) { if (item.id === need.id) { status = "missing"; refusedReason = item.reason; } } }
-        if (refusedReason === "" && Object.hasOwn(input,"evidence")) { for (let item of input.evidence as Evidence[]) { if (item.need === need.id) { status = item.status; refusedReason = item.reason; } } }
-        if (refusedReason === "") {
-          let held: coverageEvidence.NeedCoverage | null = priorNeed(prior,need.id);
-          if (held !== null) {
-            let saved: coverageEvidence.NeedCoverage = held as coverageEvidence.NeedCoverage;
-            status = saved.status; refusedReason = saved.reason; instances = saved.instances;
-          } else if (base !== null) {
-            let found: string = slotImplements((base as screens.Composition).screen,need.id);
-            if (found === "missing") { status = "missing"; refusedReason = "Retained composition does not implement this need"; }
-            else { status = "unchecked"; refusedReason = "Retained behavior coverage not bound to this candidate"; }
-          }
-        }
-        reason = refusedReason;
-        if (status === "covered") { status = "unchecked"; reason = "Withheld behavior requires coverage revalidation"; }
-      }
-      let entry: coverageEvidence.NeedCoverage = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidenceText,runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
-      needCoverages[needCoverages.length] = entry;
-    }
-    // One shared runtime-availability policy follows every dependency the candidate reads.
-    for (let need of needCoverages) {
-      let rt: string[] = coverageEvidence.runtimeOf(heldPlan,needCoverages,need.id);
-      need.runtime = rt[0]; need.runtimeAvailable = rt[0] === "available"; need.runtimeReason = rt[1];
-    }
-    claimable = heldPlan;
-  } else {
+  let answers: selection.Answer[] = [];
+  if (questions.length > 0) { answers = await selecting.batch("coverage",context,batchPlan,questions,false); }
+  let needs: coverageEvidence.NeedCoverage[] = [];
+  let covered: string[] = []; let missing: string[] = []; let unchecked: string[] = []; let misleading: string[] = [];
+  let details: string[] = []; let draftMissing: string[] = []; let draftUnchecked: string[] = [];
+  if (batchPlan.needs.length === 0) {
+    // With no plan needs there is still a whole requested outcome to judge, not an empty success.
     let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict("outcome",answers);
-    let status: string = verdict.status; let reason: string = verdict.reason;
-    if (status === "covered") { implemented = implemented+1; }
-    if (verdict.status === "missing") { draftMissing[draftMissing.length] = "outcome"; }
-    else if (verdict.status === "unchecked") { draftUnchecked[draftUnchecked.length] = "outcome"; }
-    let available: boolean = status === "covered";
-    needCoverages[0] = {id:"outcome",status:status,reason:reason,instances:[],evidence:currentEvidence,runtime:available ? "available" : "unavailable",runtimeAvailable:available,runtimeReason:available ? "" : "Behavior is "+status};
+    if (batchPlan.requirements.length > 0) { verdict = {status:"unchecked",reason:"No issued needs implement the requirement; judge each authoritative requirement"}; }
+    needs[needs.length] = {id:"outcome",status:verdict.status,reason:verdict.reason,instances:[],evidence:s.encode(source),runtime:"unchecked",runtimeAvailable:false,runtimeReason:"No issued dependency model for whole outcome"};
+    if (verdict.status === "covered") { covered[covered.length] = "outcome"; }
+    else if (verdict.status === "misleading") { misleading[misleading.length] = "outcome"; }
+    else if (verdict.status === "missing") { missing[missing.length] = "outcome"; details[details.length] = "outcome: missing — "+verdict.reason; draftMissing[draftMissing.length] = "outcome"; }
+    else { unchecked[unchecked.length] = "outcome"; details[details.length] = "outcome: unchecked — "+verdict.reason; draftUnchecked[draftUnchecked.length] = "outcome"; }
+  } else {
+    for (let need of batchPlan.needs) {
+      let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict(need.id,answers);
+      if (Object.hasOwn(held,need.id)) { let refusal: Evidence = held[need.id] as Evidence; verdict = {status:refusal.status,reason:refusal.reason}; }
+      needs[needs.length] = {id:need.id,status:verdict.status,reason:verdict.reason,instances:[],evidence:s.encode(source),runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
+    }
+    for (let id of withheld) {
+      let present: boolean = false;
+      for (let need of needs) { if (need.id === id) { present = true; } }
+      if (present) { continue; }
+      let refusal: Evidence = held[id] as Evidence;
+      needs[needs.length] = {id:id,status:refusal.status,reason:refusal.reason,instances:[],evidence:s.encode(source),runtime:"unavailable",runtimeAvailable:false,runtimeReason:refusal.reason};
+    }
   }
-  let reqCoverages: coverageEvidence.RequirementCoverage[] = [];
-  let covered: string[] = []; let missing: string[] = []; let unchecked: string[] = []; let misleading: string[] = []; let details: string[] = [];
-  reqCoverages = coverageEvidence.requirements(claimable,needCoverages,answers);
-  for (let need of needCoverages) {
+  let ledger: coverageEvidence.Ledger = {needs:needs,requirements:[],revision:"",digest:"",bound:false,runtime:"available",runtimeAvailable:true,runtimeReason:""};
+  let screen: screens.Screen | null = null;
+  if (Object.hasOwn(input,"base")) { screen = (input.base as screens.Composition).screen; }
+  coverageEvidence.reconcile(needs.length > 0 ? batchPlan : null,screen,ledger,answers);
+  for (let need of ledger.needs) {
+    let draft: boolean = s.contains(authorised,need.id);
     if (need.status === "covered") { covered[covered.length] = need.id; }
-    else if (need.status === "missing") { missing[missing.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; }
+    else if (need.status === "missing") { missing[missing.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; if (draft) { draftMissing[draftMissing.length] = need.id; } }
     else if (need.status === "misleading") { misleading[misleading.length] = need.id; }
-    else { unchecked[unchecked.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; }
+    else { unchecked[unchecked.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; if (draft) { draftUnchecked[draftUnchecked.length] = need.id; } }
   }
-  for (let requirement of reqCoverages) {
-    if (s.contains(blocked,requirement.id)) { continue; }
-    let id: string = "requirement_"+requirement.id;
-    if (requirement.status === "covered") { covered[covered.length] = id; }
-    else if (requirement.status === "missing") { missing[missing.length] = id; details[details.length] = id+": "+requirement.status+" — "+requirement.reason; }
-    else if (requirement.status === "misleading") { misleading[misleading.length] = id; }
-    else { unchecked[unchecked.length] = id; details[details.length] = id+": "+requirement.status+" — "+requirement.reason; }
+  for (let item of ledger.requirements) {
+    let id: string = "requirement_"+item.id;
+    if (item.status === "covered") { covered[covered.length] = id; }
+    else if (item.status === "misleading") { misleading[misleading.length] = id; }
+    else if (item.status === "missing") { missing[missing.length] = id; details[details.length] = id+": "+item.status+" — "+item.reason; }
+    else { unchecked[unchecked.length] = id; details[details.length] = id+": "+item.status+" — "+item.reason; }
   }
-  let diagnostics: string = "";
-  let gaps: string[] = [];
+  let diagnostics: string = ""; let gaps: string[] = [];
   for (let id of missing) { gaps[gaps.length] = id; }
   for (let id of unchecked) { gaps[gaps.length] = id; }
   if (covered.length === 0) { diagnostics = "Zero validated behavioral coverage: "+s.encode(gaps); }
   else if (missing.length > 0) { diagnostics = "Missing or unchecked original behavior: "+s.encode(gaps); }
   else if (unchecked.length > 0) { diagnostics = "Unchecked original behavior: "+s.encode(unchecked); }
   if (misleading.length > 0) { diagnostics = diagnostics+"; Misleading behavior: "+s.encode(misleading)+". Remove or correct the invalid claims; a missing notice alone is not a correction."; }
-  let ledger: coverageEvidence.Ledger = {needs:needCoverages,requirements:reqCoverages,revision:"",digest:"",bound:false,runtime:"available",runtimeAvailable:true,runtimeReason:""};
-  let anyRuntimeUnavailable: boolean = false; let runtimeReason: string = "";
-  for (let need of needCoverages) { if (!need.runtimeAvailable) { anyRuntimeUnavailable = true; if (runtimeReason === "") { runtimeReason = need.id+": "+need.runtimeReason; } } }
-  for (let requirement of reqCoverages) { if (!requirement.runtimeAvailable) { anyRuntimeUnavailable = true; if (runtimeReason === "") { runtimeReason = requirement.id+": "+requirement.runtimeReason; } } }
-  if (anyRuntimeUnavailable) { ledger.runtime = "unavailable"; ledger.runtimeAvailable = false; ledger.runtimeReason = runtimeReason; }
-  return {covered:covered.length,implemented:implemented,missing:missing,unchecked:unchecked,misleading:misleading,draftMissing:draftMissing,draftUnchecked:draftUnchecked,details:details,diagnostics:diagnostics,ledger:ledger};
+  return {covered:covered.length,implemented:covered.length-details.length,missing:missing,unchecked:unchecked,misleading:misleading,draftMissing:draftMissing,draftUnchecked:draftUnchecked,details:details,diagnostics:diagnostics,ledger:ledger};
 }
 export async function coverage(input: Input, source: revisions.Source): Promise<string> {
   return (await judgeCoverage(input,source)).diagnostics;
@@ -816,11 +782,15 @@ async function surface(input: Input): Promise<Result> {
       if (checked.accepted as boolean) {
         let judged: Coverage = await judgeCoverage(input,current);
         if (judged.diagnostics === "") {
-          let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,checked.candidateId as string,current.deal,current.dealui);
-          return built(checked.candidateId as string,attempts,"",bound,composed);
+          let admitted: Admission = await admittedLedger(input,judged.ledger,checked.candidateId as string,current.deal,current.dealui);
+          if (admitted.refusal === "") { return built(checked.candidateId as string,attempts,"",admitted.ledger as coverageEvidence.Ledger,composed); }
+          await checker.discard(checked.candidateId as string);
+          diagnostics = admitted.refusal;
+          if (!checking.repairable(diagnostics)) { break; }
+          continue;
         }
         let surfaceDraftGaps: number = judged.draftMissing.length+judged.draftUnchecked.length;
-        if (judged.misleading.length === 0 && surfaceDraftGaps === 0 && (judged.covered > 0 || judged.implemented > 0)) {
+        if (judged.misleading.length === 0 && surfaceDraftGaps === 0 && judged.covered > 0) {
           let retainedSource: revisions.Source = current;
           let finalId: string = checked.candidateId as string;
           let retainedComposition: string = composed;
@@ -841,8 +811,12 @@ async function surface(input: Input): Promise<Result> {
               }
             }
           }
-          let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,finalId,retainedSource.deal,retainedSource.dealui);
-          return built(finalId,attempts,judged.diagnostics,bound,retainedComposition);
+          let admitted: Admission = await admittedLedger(input,judged.ledger,finalId,retainedSource.deal,retainedSource.dealui);
+          if (admitted.refusal === "") { return built(finalId,attempts,judged.diagnostics,admitted.ledger as coverageEvidence.Ledger,retainedComposition); }
+          await checker.discard(finalId);
+          diagnostics = admitted.refusal;
+          if (!checking.repairable(diagnostics)) { break; }
+          continue;
         }
         await checker.discard(checked.candidateId as string);
         diagnostics = judged.diagnostics;
@@ -871,7 +845,7 @@ export async function run(input: Input): Promise<Result> {
   // A stalled repair stops the edit route and takes this loop's one final increased-reasoning ask
   // instead of returning to unchanged offending source.
   let syntaxGoal: string = ""; let stalled: boolean = false;
-  let best: revisions.Source | null = null; let bestMissing: string[] = []; let bestDetails: string[] = []; let bestMetadata: string = ""; let bestFresh: boolean = false; let seenMissing: string[] = []; let bestLedger: coverageEvidence.Ledger | null = null;
+  let best: revisions.Source | null = null; let bestMissing: string[] = []; let bestDetails: string[] = []; let bestMetadata: string = ""; let bestFresh: boolean = false; let seenMissing: string[] = []; let bestLedger: coverageEvidence.Ledger | null = null; let bestCarried: string = "";
   let bestComposition: screens.Composition | null = null; let bestRegistry: bindings.Registry | null = null; let bestComputations: composer.Computation[] | null = null; let bestEdits: string[] = [];
   while (operation.used < operation.cap) {
     // A complete, nontruncated draft stays editable before its parsing and assembly succeed: an internal
@@ -1009,9 +983,17 @@ export async function run(input: Input): Promise<Result> {
       let checked: checking.Result = await checking.run(value.deal,value.dealui,metadata,fresh,"");
       if (checked.accepted as boolean) {
         let judged: Coverage = await judgeCoverage(input,value);
+        let prior: string = "";
+        if (Object.hasOwn(input,"ledger")) { prior = coverageEvidence.regressions(input.ledger as coverageEvidence.Ledger,judged.ledger); }
+        if (prior === "" && bestLedger !== null) { prior = coverageEvidence.regressions(bestLedger as coverageEvidence.Ledger,judged.ledger); }
+        if (prior !== "") { judged.diagnostics = "Coverage regression in written candidate: "+prior+"; "+judged.diagnostics; }
         if (judged.diagnostics === "") {
-          let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,checked.candidateId as string,value.deal,value.dealui);
-          return carryReplays(withState(built(checked.candidateId as string,attempts,"",bound,composition),budget,stateComposition,stateRegistry,stateComputations,value,metadata,fresh),input,ownEdits);
+          let admitted: Admission = await admittedLedger(input,judged.ledger,checked.candidateId as string,value.deal,value.dealui);
+          if (admitted.refusal === "") { return carryReplays(withState(built(checked.candidateId as string,attempts,"",admitted.ledger as coverageEvidence.Ledger,composition),budget,stateComposition,stateRegistry,stateComputations,value,metadata,fresh),input,ownEdits); }
+          await checker.discard(checked.candidateId as string);
+          diagnostics = admitted.refusal;
+          if (!checking.repairable(diagnostics)) { return withBudget(failed(attempts,diagnostics),budget); }
+          continue;
         }
         // A draft that implements every behavior in its own writing unit has no repairable draft gap;
         // a need owned by another writing unit (earlier failed or still pending) stays that unit's own
@@ -1029,8 +1011,16 @@ export async function run(input: Input): Promise<Result> {
             if (s.contains(judged.missing,key) || s.contains(judged.unchecked,key)) { requirementGaps = requirementGaps+1; }
           }
         }
-        let draftGaps: number = draftMissingCount+draftUncheckedCount+requirementGaps;
-        if (judged.misleading.length === 0 && draftGaps === 0 && (judged.covered > 0 || judged.implemented > 0)) {
+        let draftGaps: number = draftMissingCount+draftUncheckedCount+requirementGaps+(prior === "" ? 0 : 1);
+        // Causal evidence gaps are not source defects. Disclose delivered work instead of
+        // issuing another source edit that cannot repair missing evidence. Make sure an
+        // own unit that returned a wholly unchecked source is not mistaken for a built candidate.
+        let delivered: boolean = judged.covered > 0;
+        if (!delivered && (draftMissingCount > 0 || draftUncheckedCount > 0)) {
+          for (let id of judged.draftMissing) { if (!s.contains(pending,id)) { delivered = true; } }
+          for (let id of judged.draftUnchecked) { if (!s.contains(pending,id)) { delivered = true; } }
+        }
+        if (prior === "" && judged.misleading.length === 0 && draftGaps === 0 && delivered) {
           // Retain an admissible partial only with a visible notice for every non-covered requirement
           // and undisclosed need. Appending disclosure does not change behavior; the pair is rechecked
           // and the bound ledger still refers to the accepted retained candidate revision.
@@ -1053,8 +1043,12 @@ export async function run(input: Input): Promise<Result> {
               finalId = rechecked.candidateId as string;
             }
           }
-          let bound: coverageEvidence.Ledger = await admittedLedger(input,judged.ledger,finalId,retainedSource.deal,retainedSource.dealui);
-          return carryReplays(withState(built(finalId,attempts,judged.diagnostics,bound,retainedComposition),budget,stateComposition,stateRegistry,stateComputations,retainedSource,metadata,fresh),input,ownEdits);
+          let admitted: Admission = await admittedLedger(input,judged.ledger,finalId,retainedSource.deal,retainedSource.dealui);
+          if (admitted.refusal === "") { return carryReplays(withState(built(finalId,attempts,judged.diagnostics,admitted.ledger as coverageEvidence.Ledger,retainedComposition),budget,stateComposition,stateRegistry,stateComputations,retainedSource,metadata,fresh),input,ownEdits); }
+          await checker.discard(finalId);
+          diagnostics = admitted.refusal;
+          if (!checking.repairable(diagnostics)) { return withBudget(failed(attempts,diagnostics),budget); }
+          continue;
         }
         await checker.discard(checked.candidateId as string);
         diagnostics = judged.diagnostics; repairGoal = diagnostics; behaviorEdit = true;
@@ -1065,7 +1059,8 @@ export async function run(input: Input): Promise<Result> {
         // An omission can be disclosed; a validated false claim must be corrected before retention.
         // Missing and unchecked evidence are both gaps; misleading evidence forbids retention.
         let gapIds: string[] = []; for (let id of judged.missing) { gapIds[gapIds.length] = id; } for (let id of judged.unchecked) { gapIds[gapIds.length] = id; }
-        if (judged.misleading.length === 0 && judged.covered > 0 && (best === null || gapIds.length < bestMissing.length)) { best = value; bestMissing = gapIds; bestDetails = judged.details; bestLedger = judged.ledger; bestMetadata = metadata; bestFresh = fresh; bestComposition = stateComposition; bestRegistry = stateRegistry; bestComputations = stateComputations; let captured: string[] = []; for (let item of ownEdits) { captured[captured.length] = item; } bestEdits = captured; }
+        if (prior === "" && judged.misleading.length === 0 && judged.covered > 0 && (best === null || gapIds.length < bestMissing.length)) { best = value; bestMissing = gapIds; bestDetails = judged.details; bestLedger = judged.ledger; bestMetadata = metadata; bestFresh = fresh; bestComposition = stateComposition; bestRegistry = stateRegistry; bestComputations = stateComputations; let captured: string[] = []; for (let item of ownEdits) { captured[captured.length] = item; } bestEdits = captured; bestCarried = composition; }
+        if (prior !== "") { let verdict: string = "Coverage regression: "+prior; if (s.contains(seenMissing,verdict)) { break; } seenMissing[seenMissing.length] = verdict; continue; }
         let signature: string = s.encode(gapIds);
         if (s.contains(seenMissing,signature)) { break; }
         seenMissing[seenMissing.length] = signature;
@@ -1097,8 +1092,10 @@ export async function run(input: Input): Promise<Result> {
       if (held === null) { return withBudget(failed(attempts,diagnostics),budget); }
       // Appended gap notices are disclosure, not new behavior: the assessed behavior still binds to
       // this exact retained candidate revision and source digest.
-      let bound: coverageEvidence.Ledger = await admittedLedger(input,held as coverageEvidence.Ledger,checked.candidateId,retained.deal,retained.dealui);
-      return carryReplays(withState(built(checked.candidateId,attempts,"Missing or unchecked original behavior: "+s.encode(bestMissing),bound,""),budget,bestComposition,bestRegistry,bestComputations,retained,bestMetadata,bestFresh),input,bestEdits);
+      let admitted: Admission = await admittedLedger(input,held as coverageEvidence.Ledger,checked.candidateId,retained.deal,retained.dealui);
+      if (admitted.refusal === "") { return carryReplays(withState(built(checked.candidateId,attempts,"Missing or unchecked original behavior: "+s.encode(bestMissing),admitted.ledger as coverageEvidence.Ledger,bestCarried),budget,bestComposition,bestRegistry,bestComputations,retained,bestMetadata,bestFresh),input,bestEdits); }
+      await checker.discard(checked.candidateId);
+      return withBudget(failed(attempts,admitted.refusal),budget);
     }
     // A retained draft rejected by an authority verdict is not downgraded to a partial: the verdict is
     // the request's result and authorizes no repair.

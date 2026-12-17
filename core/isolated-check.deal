@@ -15,8 +15,8 @@ function numeric(node: Record<string, unknown>, name: string): number { let valu
 function slot(node: Record<string, unknown>, name: string): number { let value = prop(node,name); if (value === null) { return -1; } return s.integral((value as Record<string, unknown>).actionSlot); }
 function picture(node: Record<string, unknown>): string { let value = prop(node,"shapes"); if (value === null) { s.reject("Missing Surface shapes"); } let text: string = (value as Record<string, unknown>).stringValue as string; const shapes: Record<string, unknown>[] = JSON.parse(text); graphics.surface(numeric(node,"width"),numeric(node,"height"),shapes); return text; }
 function validate(report: Record<string, unknown>): string {
-  if (!(report.ok as boolean)) { return report.diagnostics as string; }
   if ((report.providerCalls as number) !== 0) { return "CHECK_PROVIDER: provider access during checking"; }
+  if (!(report.ok as boolean)) { return report.diagnostics as string; }
   let pictures: Record<string, unknown>[] = []; surfaces(tree(report),pictures); for (let node of pictures) { picture(node); } return "";
 }
 function sameNode(left: Record<string, unknown>, right: Record<string, unknown>): boolean { return left.structural === right.structural && left.keyKind === right.keyKind && left.keyString === right.keyString && left.keyNumber === right.keyNumber; }
@@ -82,6 +82,40 @@ export async function prepare(id: string): Promise<Result> {
   let diagnostic: string = validate(report);
   await host.finish(id);
   return {accepted:diagnostic === "",candidateId:id,diagnostics:diagnostic};
+}
+// The checker strips the candidate directory from the compiler's recorded location.
+// Match the origin itself, not the message, cause, or a generated JS caller frame.
+export function executionOffset(diagnostics: string, source: string): number {
+  const prefix: string = "CHECK_EXECUTION: ";
+  if (!diagnostics.startsWith(prefix)) { return -1; }
+  try {
+    const envelope: Record<string, unknown> = JSON.parse(diagnostics.substring(prefix.length));
+    const version: unknown = envelope.version;
+    if (typeof version !== "number" || version !== 2 || !Object.hasOwn(envelope,"runtime")) { return -1; }
+    const detail: Record<string, unknown> = envelope.runtime as Record<string, unknown>;
+    const file: unknown = detail.file;
+    if (typeof file !== "string" || file !== "src/experience.deal" || Object.hasOwn(detail,"hostBoundary")) { return -1; }
+    const line: unknown = detail.line; const column: unknown = detail.column;
+    if (typeof line !== "number" || typeof column !== "number") { return -1; }
+    if (Math.floor(line) !== line || Math.floor(column) !== column || line < 1 || column < 1) { return -1; }
+    // The pinned compiler counts UTF-16 columns and treats CRLF as one line break.
+    let start: number = 0; let current: number = 1; let end: number = 0;
+    while (end < source.length) {
+      let unit: string = source.substring(end,end+1);
+      if (unit === "\r" || unit === "\n") {
+        if (current === line) { break; }
+        if (unit === "\r" && source.substring(end+1,end+2) === "\n") { end = end+1; }
+        current = current+1; start = end+1;
+      }
+      end = end+1;
+    }
+    let offset: number = start+column-1;
+    if (current === line && offset < end) { return offset; }
+  } catch (unknownError) {
+    let error: Error = unknownError as Error;
+    if (!s.contains(["E8001","E8007","E8010"],error.name)) { throw error; }
+  }
+  return -1;
 }
 // A rejected candidate's diagnostic decides whether bounded repair may run. Admission verdicts are
 // authority and host-configuration decisions, and provider access during checking is an authority

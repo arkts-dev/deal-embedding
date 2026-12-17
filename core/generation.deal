@@ -13,6 +13,7 @@ import * as selection from "./construction-selection";
 import * as construction from "./construction";
 import * as bindings from "./bindings";
 import * as writing from "./custom-writing";
+import * as checker from "./isolated-check";
 import * as assets from "./generation-guidance.generated";
 // The edit route compiles into this production bundle: an Experience generated here is structurally
 // edited and refined by the same compiled policy that generated it, from the record and assembler
@@ -64,7 +65,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     // requirement review still reviews the full outcome with no plan and its record reaches the writer.
     let held: planning.Result = {plan:null,diagnostics:"",answers:[],asks:0,review:[],closed:[],requirements:authority.ground(input.requestId,input.request,factIds,[])};
     let reviewed: planning.Result = await planning.review(input,held);
-    let surfaceInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:target,plan:null,answers:reviewed.answers,requirements:authority.summary(reviewed.requirements),wholeSurface:true,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs};
+    let surfaceInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:target,plan:null,answers:reviewed.answers,requirements:authority.summary(reviewed.requirements),authority:reviewed.requirements,wholeSurface:true,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs};
     let surface: writing.Result = await writing.run(surfaceInput);
     let diagnostics: string = surface.diagnostics;
     if (reviewed.diagnostics !== "") { diagnostics = reviewed.diagnostics+(diagnostics === "" ? "" : "; "+diagnostics); }
@@ -86,7 +87,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
   if (projection !== null) { planned = (projection as chat.Projection).plan; omitted = (projection as chat.Projection).omitted; }
   let lookups: lookup.Session = lookup.session();
   let context: selection.Context = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.selectionSpecification()};
-  let writingInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:input.target,plan:planned,answers:result.answers,requirements:authority.summary(result.requirements),providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs,omitted:omitted};
+  let writingInput: writing.Input = {original:request.intent,facts:disclosed,contracts:contracts,specification:assets.writingSpecification(),language:assets.language(),pack:assets.pack(),target:input.target,plan:planned,answers:result.answers,requirements:authority.summary(result.requirements),authority:result.requirements,providers:providers,registry:bindings.create(request.capabilities),clockIntervalMs:clockIntervalMs,clockToleranceMs:clockToleranceMs,omitted:omitted};
   let ordinaryDiagnostics: string = "";
   if (planned !== null) {
     let ordinary: construction.Result = await construction.run(writingInput,context,planned as plans.Plan,bindings.create(request.capabilities),lookups,omitted);
@@ -122,7 +123,7 @@ export async function generate(request: GenerationInput): Promise<GenerationResu
     if (notices.length > 0) { writingInput.evidence = notices; }
   }
   let written: writing.Result = await writing.run(writingInput);
-  let finalDiagnostics: string = checker.repairable(written.diagnostics)?ordinaryDiagnostics+quoted+written.diagnostics:written.diagnostics;
+  let finalDiagnostics: string = written.outcome === "terminal-failure" ? written.diagnostics : ordinaryDiagnostics+quoted+written.diagnostics;
   let writtenLedger: coverage.Ledger | null = null;
   if (Object.hasOwn(written,"ledger")) { writtenLedger = written.ledger as coverage.Ledger; }
   let writtenComposition: string | null = null;
@@ -148,6 +149,34 @@ function generationResult(candidateId: string, attempts: number, diagnostics: st
   result.provenance = stored;
   if (composition !== null && composition !== "") { result.composition = composition; }
   return result;
+}
+export async function refineSourceWithContext(target: string, acceptedDeal: string, acceptedDealui: string, deal: string, dealui: string, metadata: string, before: string, after: string, record: string, requirementsJson: string, coverageJson: string, context: writing.Input): Promise<editing.Edited> {
+  let checked: requirements.Authority = writing.authorityOf(context);
+  if (requirementsJson.trim() !== "" && s.encode(authority.restore(requirementsJson)) !== s.encode(checked)) {
+    let held: revisions.Revision = await revisions.issue({deal:acceptedDeal,dealui:acceptedDealui});
+    return {accepted:false,reason:"Refinement coverage context changes the saved requirements",dispose:false,checks:0,revision:held.revision,digest:held.digest,deal:acceptedDeal,dealui:acceptedDealui,record:"",metadata:"",fields:"",candidateId:"",authority:checked};
+  }
+  let accepted: revisions.Source = {deal:acceptedDeal,dealui:acceptedDealui};
+  let held: revisions.Revision = await revisions.issue(accepted);
+  let contracts: embedding.CapabilityContract[] = [];
+  let authorityRecord: authority.Authority | null = checked;
+  let heldLedger: coverage.Ledger | null = null;
+  let invalid: string = "";
+  try { if (coverageJson.trim() !== "") { heldLedger = coverage.decode(coverageJson); } }
+  catch (unknownError) {
+    let error: Error = unknownError as Error;
+    if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
+    invalid = error.message;
+  }
+  if (invalid !== "") {
+    let refused: editing.Edited = {accepted:false,reason:"Persisted refinement state rejected: "+invalid,dispose:false,checks:0,revision:held.revision,digest:held.digest,deal:acceptedDeal,dealui:acceptedDealui,record:"",metadata:"",fields:"",candidateId:"",authority:checked};
+    return refused;
+  }
+  let needs: string[] = [];
+  for (let entry of checked.entries) { for (let id of entry.needs) { if (!s.contains(needs,id)) { needs[needs.length] = id; } } }
+  let issued: editing.Issued = {revision:held.revision,digest:held.digest,target:target,needs:needs,record:"",metadata:"",fields:"",registry:bindings.create(contracts),computations:[],plan:context.plan,projection:accepted,canonical:accepted,authority:checked,coverageContext:context};
+  if (heldLedger !== null) { issued.coverage = heldLedger; }
+  return await refine(issued,deal,dealui,metadata,before,after,record);
 }
 export function main(): void { return; }
 
@@ -198,6 +227,7 @@ export async function refineSource(target: string, acceptedDeal: string, accepte
     }
   }
   let issued: editing.Issued = {revision:held.revision,digest:held.digest,target:target,needs:needs,record:"",metadata:"",fields:"",registry:bindings.create(contracts),computations:[],plan:null,projection:accepted,canonical:accepted};
+  // Stored bytes are evidence, not permission to fabricate a new request or authority.
   if (authorityRecord !== null) { issued.authority = authorityRecord; }
   if (heldLedger !== null) { issued.coverage = heldLedger; }
   return await refine(issued,deal,dealui,metadata,before,after,record);

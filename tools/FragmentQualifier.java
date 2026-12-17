@@ -44,6 +44,7 @@ public final class FragmentQualifier {
             }
         }
         var outDeclarations=new StringBuilder();var outHelpers=new StringBuilder();
+        var helperBodies=new LinkedHashMap<String,Object>();
         for(var n:source.modules().get(FragmentSyntax.MODULE).ast().statements()){
             var d=FragmentSyntax.unwrap(n);if(d instanceof ImportDeclaration||d instanceof ClassDeclaration c&&c.name().equals("AppState"))continue;
             String original=FragmentSyntax.name(d);boolean firstRegion=declarationsNames.stream().anyMatch(old->names.getOrDefault(old,old).equals(original));
@@ -56,10 +57,18 @@ public final class FragmentQualifier {
                 if(printed.charAt(at)!='}')throw new IllegalStateException("AppState preservation range does not end at a closing brace");
                 printed.insert(at,patch.getValue());
             }
+            if(!firstRegion && d instanceof FunctionDeclaration function) {
+                var body=function.body().span();
+                // Preservation inserts fields only inside the function body; its opening brace
+                // does not move within this printed declaration.
+                helperBodies.put(function.name(),List.of(
+                    outHelpers.length()+body.startScalarOffset()-start,
+                    outHelpers.length()+body.endScalarOffset()-start+printed.length()-(end-start)));
+            }
             (firstRegion?outDeclarations:outHelpers).append(printed).append('\n');
         }
         Map<String,String> qualifiedTypes=new LinkedHashMap<>();types.forEach((key,value)->qualifiedTypes.put(key,qualifiedType(value,names)));
-        return Map.of("declarations",outDeclarations.toString(),"helpers",outHelpers.toString(),"view",adapter.view(FragmentRegions.parseView(view)),"types",qualifiedTypes,"unissuedWrites",new ArrayList<>(unissued),"viewActions",new ArrayList<>(adapter.viewActions),"roots",adapter.roots);
+        return Map.of("declarations",outDeclarations.toString(),"helpers",outHelpers.toString(),"view",adapter.view(FragmentRegions.parseView(view)),"types",qualifiedTypes,"unissuedWrites",new ArrayList<>(unissued),"viewActions",new ArrayList<>(adapter.viewActions),"roots",adapter.roots,"helperBodies",helperBodies);
     }
     /** Normalize embedding's partial state updates before checking. The compiler identifies each
      * contextual AppState construction; every omitted member is preserved from its owner parameter.

@@ -23,6 +23,7 @@ export class RequirementCoverage {
 export class Ledger {
   needs: NeedCoverage[]; requirements: RequirementCoverage[];
   revision: string; digest: string; bound: boolean;
+  authorityKey?: string;
   runtime: string; runtimeAvailable: boolean; runtimeReason: string;
 }
 // The exact accepted candidate revision together with the coverage assessments bound to it. A
@@ -89,24 +90,16 @@ export function questions(plan: plans.Plan, screen: screens.Screen): selection.Q
   for (let requirement of plan.requirements) { result[result.length] = requirementQuestion(requirement); }
   return result;
 }
-// A written draft is judged over the same obligations: the needs the route was asked to implement
-// (or the whole requested outcome when there is no plan) plus every authoritative requirement that
-// is not already blocked by a located quote or omission refusal.
-export function questionsForDraft(plan: plans.Plan | null, openNeeds: string[], original: string, blocked: string[], authoritative: plans.Requirement[]): selection.Question[] {
+// Whole-draft judging asks about the requirements frozen for this candidate, not only the
+// replaceable decomposition. A refusal is evidence to locate, not authority to omit a requirement.
+export function questionsForDraft(plan: plans.Plan | null, openNeeds: string[], original: string, authoritative: plans.Requirement[]): selection.Question[] {
   let result: selection.Question[] = [];
   if (plan !== null) {
     for (let need of (plan as plans.Plan).needs) {
       if (s.contains(openNeeds,need.id)) { result[result.length] = draftNeedQuestion(need.id,need.words); }
     }
-    for (let requirement of (plan as plans.Plan).requirements) {
-      if (!s.contains(blocked,requirement.id)) { result[result.length] = requirementQuestion(requirement); }
-    }
-  } else {
-    result[result.length] = draftNeedQuestion("outcome",original);
-    for (let requirement of authoritative) {
-      if (!s.contains(blocked,requirement.id)) { result[result.length] = requirementQuestion(requirement); }
-    }
-  }
+  } else { result[result.length] = draftNeedQuestion("outcome",original); }
+  for (let requirement of authoritative) { result[result.length] = requirementQuestion(requirement); }
   return result;
 }
 export function answerVerdict(id: string, answers: readonly selection.Answer[]): Verdict {
@@ -243,7 +236,8 @@ function requirementsOf(plan: plans.Plan, needs: readonly NeedCoverage[], answer
     for (let id of requirement.needs) {
       let found: NeedCoverage | null = needCoverage(needs,id);
       if (found === null) {
-        status = "missing"; reason = "Lost requirement need: "+id; runtimeAvailable = false; runtimeReason = "Required behavior missing: "+id; continue;
+        if (status !== "misleading") { status = "missing"; reason = "Lost requirement need: "+id; }
+        runtimeAvailable = false; runtimeReason = "Required behavior missing: "+id; continue;
       }
       let need: NeedCoverage = found as NeedCoverage;
       evidence = evidence+need.id+"="+need.evidence+"\n";
@@ -278,7 +272,14 @@ function finishRuntime(ledger: Ledger): void {
 }
 // One refresh over the final reconciled ledger: every need and requirement runtime-availability row is
 // recomputed from the final status map, then the ledger-level result is derived from those rows.
-export function refresh(ledger: Ledger, plan: plans.Plan | null): Ledger {
+export function settle(plan: plans.Plan, screen: screens.Screen, ledger: Ledger, answers: readonly selection.Answer[]): Ledger {
+  ledger.requirements = requirementsOf(plan,ledger.needs,answers);
+  return refresh(ledger,plan);
+}
+// Construct a provisional revalidation ledger. Release policy uses this for fresh candidate
+// evidence with the same sources and dependencies; acceptance uses publishable, not this
+// helper alone, to enforce revision, authority, positive coverage and regression rules.
+function refreshFields(ledger: Ledger, plan: plans.Plan | null): Ledger {
   let statusMap: Record<string, string> = {};
   for (let need of ledger.needs) { statusMap[need.id] = need.status; }
   if (plan !== null && (plan as plans.Plan).needs.length > 0) {
@@ -311,8 +312,7 @@ export function refresh(ledger: Ledger, plan: plans.Plan | null): Ledger {
     requirement.runtime = "available"; requirement.runtimeAvailable = available; requirement.runtimeReason = reason;
     if (!available) { requirement.runtime = "unavailable"; }
   }
-  finishRuntime(ledger);
-  return ledger;
+  return finishRuntime(ledger);
 }
 function copyNeed(value: NeedCoverage): NeedCoverage {
   let instances: string[] = []; for (let id of value.instances) { instances[instances.length] = id; }
@@ -325,15 +325,24 @@ function copyRequirement(value: RequirementCoverage): RequirementCoverage {
 // Bind an assessed ledger to one exact accepted candidate revision. The digest is the lowercase
 // SHA-256 of compact JSON.stringify({deal, dealui}) UTF-8 bytes, the same source identity source edits
 // use. Neither the old ledger nor its arrays are mutated.
-export async function bind(ledger: Ledger, revision: string, deal: string, dealuii: string): Promise<Ledger> {
-  let digest: string = await data.sha256(s.encode({deal:deal,dealui:dealuii}));
-  return bindDigest(ledger,revision,digest);
+export async function bind(ledger: Ledger, revision: string, deal: string, dealui: string, record: authority.Authority): Promise<Ledger> {
+  let digest: string = await data.sha256(s.encode({deal:deal,dealui:dealui}));
+  return bindAuthority(ledger,revision,digest,record);
 }
-export function bindDigest(ledger: Ledger, revision: string, digest: string): Ledger {
+// The authority identity travels with the evidence. Exact revision identity alone cannot admit
+// a prior verdict after requirement text, provenance, links, answers or facts have changed.
+function bindDigest(ledger: Ledger, revision: string, digest: string): Ledger {
   let needs: NeedCoverage[] = []; for (let need of ledger.needs) { needs[needs.length] = copyNeed(need); }
   let reqs: RequirementCoverage[] = []; for (let requirement of ledger.requirements) { reqs[reqs.length] = copyRequirement(requirement); }
   let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:ledger.runtime,runtimeAvailable:ledger.runtimeAvailable,runtimeReason:ledger.runtimeReason};
-  refresh(result,null);
+  return finishRuntime(result);
+}
+function authorityKey(record: authority.Authority): string {
+  return s.encode({requestId:record.requestId,intent:record.intent,factIds:record.factIds,answers:record.answers,entries:record.entries});
+}
+export function bindAuthority(ledger: Ledger, revision: string, digest: string, record: authority.Authority): Ledger {
+  let result: Ledger = bindDigest(ledger,revision,digest);
+  result.authorityKey = authorityKey(record);
   return result;
 }
 export function candidate(ledger: Ledger, revision: string, digest: string): Candidate {
@@ -358,78 +367,48 @@ export function revalidate(previous: Ledger, plan: plans.Plan, screen: screens.S
   let slots: Record<string, string> = encodedSlots(screen);
   for (let need of plan.needs) {
     let prior: NeedCoverage | null = findNeed(previous,need.id);
-    let now: boolean = implemented(screen,need.id);
     let evidence: string = evidenceOf(screen,need.id,encoded,slots);
     let status: string = "unchecked"; let reason: string = "Behavior changed; coverage requires revalidation";
-    if (!now) {
+    if (!implemented(screen,need.id)) {
       status = "missing"; reason = slotReason(screen,need.id,"No implementation");
-      if (prior !== null && prior.status === "missing" && prior.evidence === evidence) { reason = prior.reason; }
-      if (prior !== null && prior.status === "misleading" && prior.evidence === evidence) { status = "misleading"; reason = prior.reason; }
-    } else if (prior !== null && prior.evidence === evidence && evidence !== "") {
-      status = normalized(prior.status); reason = prior.reason;
-    } else if (prior !== null && prior.status === "missing" && prior.evidence === evidence) {
-      status = "missing"; reason = prior.reason;
-    } else {
-      status = "unchecked"; reason = "Behavior changed; coverage requires revalidation";
-    }
+      if (prior !== null && prior.evidence === evidence && (prior.status === "missing" || prior.status === "misleading")) { status = normalized(prior.status); reason = prior.reason; }
+    } else if (prior !== null && prior.evidence === evidence && evidence !== "") { status = normalized(prior.status); reason = prior.reason; }
     let instances: string[] = []; if (prior !== null) { for (let id of prior.instances) { instances[instances.length] = id; } }
-    let entry: NeedCoverage = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
-    needs[needs.length] = entry; statusMap[need.id] = status;
+    needs[needs.length] = {id:need.id,status:status,reason:reason,instances:instances,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
+    statusMap[need.id] = status;
   }
-  // A projected-out slot stays a missing obligation with its located reason even when the plan no
-  // longer lists the need; reconciliation must not lose it before requirement admission.
   for (let slot of screen.slots) {
-    if (slot.status !== "missing") { continue; }
-    let found: boolean = false;
-    for (let need of needs) { if (need.id === slot.need) { found = true; } }
-    if (found) { continue; }
+    if (slot.status !== "missing" || Object.hasOwn(statusMap,slot.need)) { continue; }
     let prior: NeedCoverage | null = findNeed(previous,slot.need);
     let status: string = "missing"; let reason: string = slot.reason; let instances: string[] = []; let evidence: string = evidenceOf(screen,slot.need,encoded,slots);
     if (prior !== null) { status = normalized(prior.status); reason = prior.reason; for (let id of prior.instances) { instances[instances.length] = id; } evidence = prior.evidence; }
-    let entry: NeedCoverage = {id:slot.need,status:status,reason:reason,instances:instances,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:"Behavior is "+status};
-    needs[needs.length] = entry; statusMap[slot.need] = status;
+    needs[needs.length] = {id:slot.need,status:status,reason:reason,instances:instances,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:"Behavior is "+status};
+    statusMap[slot.need] = status;
   }
-  for (let need of needs) {
-    let runtime: string[] = runtimeNeed(plan,screen,need.id,statusMap,[]);
-    need.runtime = runtime[0]; need.runtimeAvailable = runtime[0] === "available"; need.runtimeReason = runtime[1];
-  }
+  let provisional: Ledger = {needs:needs,requirements:[],revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:"available",runtimeAvailable:true,runtimeReason:""};
   let reqs: RequirementCoverage[] = [];
   for (let requirement of plan.requirements) {
     let prior: RequirementCoverage | null = findRequirement(previous,requirement.id);
-    let status: string = "unchecked"; let reason: string = "Behavior changed; coverage requires revalidation";
-    let evidence: string = ""; let runtimeAvailable: boolean = true; let runtimeReason: string = ""; let changed: boolean = false;
+    let evidence: string = ""; let missing: string = ""; let misleading: string = ""; let unchecked: string = "";
     for (let id of requirement.needs) {
       let found: NeedCoverage | null = needCoverage(needs,id);
-      if (found === null) { status = "missing"; reason = "Lost requirement need: "+id; changed = true; runtimeAvailable = false; runtimeReason = "Required behavior missing: "+id; continue; }
+      if (found === null) { missing = "Lost requirement need: "+id; continue; }
       let need: NeedCoverage = found as NeedCoverage;
       evidence = evidence+need.id+"="+need.evidence+"\n";
-      if (need.status === "misleading") { status = "misleading"; reason = "Required behavior misleading: "+id; changed = true; }
-      else if (need.status === "missing") { if (status !== "misleading") { status = "missing"; reason = "Required behavior missing: "+id; } changed = true; }
-      else if (need.status !== "covered") { if (status !== "misleading" && status !== "missing") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } changed = true; }
-      if (!need.runtimeAvailable && runtimeAvailable) { runtimeAvailable = false; runtimeReason = "Required behavior runtime unavailable: "+id+" — "+need.runtimeReason; }
+      if (need.status === "misleading") { misleading = "Required behavior misleading: "+id; }
+      else if (need.status === "missing") { missing = "Required behavior missing: "+id; }
+      else if (need.status !== "covered") { unchecked = "Required behavior unchecked: "+id; }
     }
-    if (!changed) {
-      if (requirement.needs.length > 0) {
-        if (prior !== null && prior.status !== "covered" && prior.status !== "unchecked") { status = normalized(prior.status); reason = prior.reason; }
-        else if (prior !== null && prior.status === "covered") { status = "covered"; reason = ""; }
-        else if (prior !== null && prior.status === "unchecked") { status = "unchecked"; reason = prior.reason; }
-        else { status = "unchecked"; reason = "Requirement has no bound coverage assessment"; }
-      } else if (sameRevision && prior !== null) {
-        status = normalized(prior.status); reason = prior.reason;
-      } else {
-        status = "unchecked";
-        if (prior === null) { reason = "Requirement has no bound coverage assessment"; }
-        else { reason = "Behavior changed; coverage requires revalidation"; }
-      }
-    }
-    if (status !== "covered") { if (runtimeReason === "") { runtimeReason = "Requirement is "+status; } runtimeAvailable = false; }
-    let entry: RequirementCoverage = {id:requirement.id,status:normalized(status),reason:reason,needs:requirement.needs,evidence:evidence,runtime:"available",runtimeAvailable:runtimeAvailable,runtimeReason:runtimeReason};
-    if (!runtimeAvailable) { entry.runtime = "unavailable"; }
-    reqs[reqs.length] = entry;
+    let status: string = "unchecked"; let reason: string = "Behavior changed; coverage requires revalidation";
+    if (misleading !== "") { status = "misleading"; reason = misleading; }
+    else if (missing !== "") { status = "missing"; reason = missing; }
+    else if (unchecked !== "") { status = "unchecked"; reason = unchecked; }
+    else if (requirement.needs.length > 0 && prior !== null && prior.status !== "unchecked") { status = normalized(prior.status); reason = prior.reason; }
+    else if (requirement.needs.length === 0 && sameRevision && prior !== null) { status = normalized(prior.status); reason = prior.reason; }
+    reqs[reqs.length] = {id:requirement.id,status:status,reason:reason,needs:requirement.needs,evidence:evidence,runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
   }
-  let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:"available",runtimeAvailable:true,runtimeReason:""};
-  finishRuntime(result);
-  return result;
+  provisional.requirements = reqs;
+  return refreshFields(provisional,plan);
 }
 // Rebind an accepted ledger to a new candidate revision after its needs were revalidated, preserving
 // each prior requirement judgment and reconciling it against the new need statuses. No inference and
@@ -444,41 +423,33 @@ export function rebind(previous: Ledger, plan: plans.Plan, needs: NeedCoverage[]
   let reqs: RequirementCoverage[] = requirementsOf(plan,needs,answers);
   let result: Ledger = {needs:needs,requirements:reqs,revision:revision,digest:digest,bound:revision !== "" && digest !== "",runtime:"available",runtimeAvailable:true,runtimeReason:""};
   refresh(result,plan);
-  return result;
+  return finishRuntime(result);
 }
 // Actual loss rule for revalidation downgrades: previously covered behavior that became missing or
 // misleading is a loss, while a changed candidate whose prior covered rows are now unchecked pending
 // fresh revalidation remains an admissible partial.
-export function losses(before: Ledger, after: Ledger): string {
-  let problems: string[] = [];
-  for (let need of after.needs) {
-    if (need.status === "misleading") { problems[problems.length] = "misleading "+need.id; continue; }
-    for (let prior of before.needs) { if (prior.id === need.id && prior.status === "covered" && (need.status === "missing" || need.status === "misleading")) { problems[problems.length] = "covered need "+need.id+" became "+need.status; } }
-  }
-  for (let requirement of after.requirements) {
-    if (requirement.status === "misleading") { problems[problems.length] = "misleading "+requirement.id; continue; }
-    for (let prior of before.requirements) { if (prior.id === requirement.id && prior.status === "covered" && (requirement.status === "missing" || requirement.status === "misleading")) { problems[problems.length] = "covered requirement "+requirement.id+" became "+requirement.status; } }
-  }
-  let result: string = "";
-  for (let problem of problems) { if (result !== "") { result = result+"; "; } result = result+problem; }
-  return result;
-}
 // The one regression rule for every accepted candidate revision: no previously covered need or
 // requirement may become non-covered, and no misleading behavior may appear. Missing/unchecked
 // partials remain admissible with their visible reasons.
 export function regressions(before: Ledger, after: Ledger): string {
   let problems: string[] = [];
-  for (let need of after.needs) {
-    if (need.status === "misleading") { problems[problems.length] = "misleading "+need.id; continue; }
-    for (let prior of before.needs) { if (prior.id === need.id && prior.status === "covered" && need.status !== "covered") { problems[problems.length] = "covered need "+need.id+" became "+need.status; } }
+  for (let need of after.needs) { if (need.status === "misleading") { problems[problems.length] = "misleading need "+need.id; } }
+  for (let row of after.requirements) { if (row.status === "misleading") { problems[problems.length] = "misleading requirement "+row.id; } }
+  // A vanished row is not a clean revalidation. Any previously covered obligation must be
+  // explicitly reassessed as covered in the replacement before admission.
+  for (let prior of before.needs) {
+    if (prior.status !== "covered") { continue; }
+    let next: NeedCoverage | null = findNeed(after,prior.id);
+    if (next === null) { problems[problems.length] = "covered need "+prior.id+" disappeared"; }
+    else if ((next as NeedCoverage).status !== "covered") { problems[problems.length] = "covered need "+prior.id+" became "+(next as NeedCoverage).status; }
   }
-  for (let requirement of after.requirements) {
-    if (requirement.status === "misleading") { problems[problems.length] = "misleading "+requirement.id; continue; }
-    for (let prior of before.requirements) { if (prior.id === requirement.id && prior.status === "covered" && requirement.status !== "covered") { problems[problems.length] = "covered requirement "+requirement.id+" became "+requirement.status; } }
+  for (let prior of before.requirements) {
+    if (prior.status !== "covered") { continue; }
+    let next: RequirementCoverage | null = findRequirement(after,prior.id);
+    if (next === null) { problems[problems.length] = "covered requirement "+prior.id+" disappeared"; }
+    else if ((next as RequirementCoverage).status !== "covered") { problems[problems.length] = "covered requirement "+prior.id+" became "+(next as RequirementCoverage).status; }
   }
-  let result: string = "";
-  for (let problem of problems) { if (result !== "") { result = result+"; "; } result = result+problem; }
-  return result;
+  return problems.join("; ");
 }
 function assessmentOf(entry: authority.Entry, ledger: Ledger, exact: boolean): Assessment {
   if (!exact) { return {id:entry.id,status:"unchecked",reason:"No validated coverage bound to candidate revision",needs:entry.needs,runtime:"unchecked",runtimeAvailable:false,runtimeReason:"No validated coverage bound to candidate revision"}; }
@@ -487,7 +458,7 @@ function assessmentOf(entry: authority.Entry, ledger: Ledger, exact: boolean): A
   let status: string = normalized(held.status); let reason: string = held.reason;
   for (let id of entry.needs) {
     let need: NeedCoverage | null = findNeed(ledger,id);
-    if (need === null) { status = "missing"; reason = "Lost requirement need: "+id; continue; }
+    if (need === null) { if (status !== "misleading") { status = "missing"; reason = "Lost requirement need: "+id; } continue; }
     if (need.status === "misleading") { status = "misleading"; reason = "Required behavior misleading: "+id; }
     else if (need.status === "missing") { if (status !== "misleading") { status = "missing"; reason = "Required behavior missing: "+id; } }
     else if (need.status !== "covered") { if (status === "covered" || status === "unchecked") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } }
@@ -514,6 +485,7 @@ function assessmentOf(entry: authority.Entry, ledger: Ledger, exact: boolean): A
 // changes no state; a candidate whose assessment is bound to another revision inherits nothing.
 export function admit(candidate: Candidate, record: authority.Authority): Admission {
   let exact: boolean = candidate.revision !== "" && candidate.digest !== "" && candidate.ledger.revision === candidate.revision && candidate.ledger.digest === candidate.digest && candidate.ledger.bound;
+  if (Object.hasOwn(candidate.ledger,"authorityKey")) { exact = exact && (candidate.ledger.authorityKey as string) === authorityKey(record); }
   let assessments: Assessment[] = [];
   for (let entry of record.entries) { assessments[assessments.length] = assessmentOf(entry, candidate.ledger, exact); }
   let status: string = "covered"; let reason: string = "";
@@ -538,8 +510,26 @@ export function admitPlan(candidate: Candidate, plan: plans.Plan): Admission {
 }
 // Verify a specific expected revision identity rather than trusting the candidate object's own pair.
 export function admitRevision(candidate: Candidate, record: authority.Authority, revision: string, digest: string): Admission {
-  let expected: Candidate = {revision:revision,digest:digest,ledger:candidate.ledger};
-  return admit(expected,record);
+  if (candidate.revision === revision && candidate.digest === digest) { return admit(candidate,record); }
+  // Do not reuse the caller candidate, or one of its tuples, when the expected identity differs.
+  let empty: Ledger = {needs:[],requirements:[],revision:"",digest:"",bound:false,runtime:"unavailable",runtimeAvailable:false,runtimeReason:""};
+  return admit({revision:revision,digest:digest,ledger:empty},record);
+}
+// Publication needs exact evidence, at least one covered obligation and no misleading row.
+// Partial acceptance still has to carry visible checked reasons for every gap in the result.
+export function publishable(candidate: Candidate, record: authority.Authority): boolean {
+  let admission: Admission = admit(candidate,record);
+  if (!admission.exact || admission.status === "misleading") { return false; }
+  let covered: boolean = false;
+  for (let need of candidate.ledger.needs) {
+    if (need.status === "misleading") { return false; }
+    if (need.status === "covered") { covered = true; }
+  }
+  for (let row of candidate.ledger.requirements) {
+    if (row.status === "misleading") { return false; }
+    if (row.status === "covered") { covered = true; }
+  }
+  return covered;
 }
 // Trace issued needs to actual owners/resources and view source. These are navigation facts, not
 // assertions of coverage: the judge must still inspect the complete source and original constraints.
@@ -582,10 +572,12 @@ export function restore(raw: string): Ledger {
   catch (unknownError) { let error: Error = unknownError as Error; s.reject("Malformed coverage ledger: "+error.message); }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) { s.reject("Malformed coverage ledger"); }
   let value: Record<string, unknown> = parsed as Record<string, unknown>;
-  s.closed(value,["needs","requirements","revision","digest","bound","runtime","runtimeAvailable","runtimeReason"],[]);
+  s.closed(value,["needs","requirements","revision","digest","bound","runtime","runtimeAvailable","runtimeReason"],["authorityKey"]);
   let needs: NeedCoverage[] = []; for (let item of decoded.records(value.needs)) { needs[needs.length] = restoreNeed(item); }
   let requirements: RequirementCoverage[] = []; for (let item of decoded.records(value.requirements)) { requirements[requirements.length] = restoreRequirement(item); }
-  return {needs:needs,requirements:requirements,revision:s.text(value.revision),digest:s.text(value.digest),bound:s.truth(value.bound),runtime:availability(value.runtime),runtimeAvailable:s.truth(value.runtimeAvailable),runtimeReason:s.text(value.runtimeReason)};
+  let result: Ledger = {needs:needs,requirements:requirements,revision:s.text(value.revision),digest:s.text(value.digest),bound:s.truth(value.bound),runtime:availability(value.runtime),runtimeAvailable:s.truth(value.runtimeAvailable),runtimeReason:s.text(value.runtimeReason)};
+  if (Object.hasOwn(value,"authorityKey")) { result.authorityKey = s.text(value.authorityKey); }
+  return result;
 }
 export function encode(ledger: Ledger): string { return persisted(ledger); }
 export function decode(raw: string): Ledger { return restore(raw); }
