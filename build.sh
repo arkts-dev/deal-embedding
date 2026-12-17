@@ -144,7 +144,12 @@ package_aar() {
     jar --create --file "$OUTPUT_DIR/aar/classes.jar" -C "$OUTPUT_DIR/classes" .
     cp -r "$OUTPUT_DIR/bundles/." "$OUTPUT_DIR/aar/assets/"
     mkdir -p "$OUTPUT_DIR/aar/assets/generation"
-    for declaration in "${GENERATION_HOST_DECLARATIONS[@]}"; do cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/aar/assets/generation/"; done
+    cp "$OUTPUT_DIR/generation/deal.json" "$OUTPUT_DIR/aar/assets/generation/deal.json" || { echo "Missing generation manifest: generation/deal.json" >&2; return 1; }
+    test -s "$OUTPUT_DIR/aar/assets/generation/deal.json" || { echo "Empty generation manifest: generation/deal.json" >&2; return 1; }
+    for declaration in "${GENERATION_HOST_DECLARATIONS[@]}"; do
+        cp "$ROOT/core/host/$declaration" "$OUTPUT_DIR/aar/assets/generation/$declaration" || { echo "Missing packaged generation host declaration: $declaration" >&2; return 1; }
+        test -s "$OUTPUT_DIR/aar/assets/generation/$declaration" || { echo "Empty packaged generation host declaration: $declaration" >&2; return 1; }
+    done
     cp -r "$ROOT/android/assets/embedding" "$OUTPUT_DIR/aar/assets/"
     cp -r "$OUTPUT_DIR/projections/." "$OUTPUT_DIR/aar/assets/embedding/"
     cp -r "$OUTPUT_DIR/protocol-build/aar/assets/." "$OUTPUT_DIR/aar/assets/"

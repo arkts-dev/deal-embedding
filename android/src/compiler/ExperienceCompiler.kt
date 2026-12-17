@@ -7,6 +7,13 @@ import java.io.File
 /** Checks and lowers source against host-supplied declarations and the renderer pack. */
 internal class ExperienceCompiler(private val context: Context, private val config: RuntimeConfig, private val log: EmbeddingLog = EmbeddingLog(context, config.execution)) {
     private val storage = ExperienceStorage(context, config.storageName)
+    /** Report which packaged asset is absent instead of failing later inside an isolate. */
+    private fun contract(asset: String): String {
+        val bytes=try{context.assets.open(asset).bufferedReader().use{it.readText()}}
+        catch(error:java.io.IOException){throw ProtocolFailure("UNPACKAGED_GENERATION_ASSET","$asset: ${error.message}").also{it.initCause(error)}}
+        check(bytes.isNotBlank()){"Empty packaged generation asset: $asset"}
+        return bytes
+    }
     fun compile(dealSource: String, uiSource: String, target: String?, composition: String, fresh: Boolean): File {
         // The frozen target is carried, never chosen: an absent or out-of-set value rejects before a manifest exists.
         val issuedTarget = issueTarget(target)
@@ -19,28 +26,28 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             File(distribution,"ui").copyRecursively(File(sources,"ui"),overwrite=true)
             val app = File(sources, "${config.sourceName}.deal").apply { writeText(dealSource) }
             val view = File(sources, "${config.sourceName}.dealui").apply { writeText(uiSource) }
-            val packSource = context.assets.open("embedding/platform.dealui-pack").bufferedReader().use { it.readText() }
+            val packSource = contract("embedding/platform.dealui-pack")
             val pack = File(project, "platform.dealui-pack").apply { writeText(packSource) }
             val parsedPack = deal.ui.UiParser.parsePack(pack.toPath(), packSource)
             RenderComponent.verify(parsedPack)
             val imports=JSONArray(FragmentMechanisms.invoke("imports",JSONObject().put("source",deal.ui.UiSourceGenerator.compilerSource(dealSource)).toString()))
             // Trusted compiled policy is a real source module, not an external/native exemption.
             File(sources,"embedding").mkdirs()
-            File(sources,"embedding/policy.deal").writeText(context.assets.open("distribution/embedding/policy.deal").bufferedReader().use { it.readText() })
+            File(sources,"embedding/policy.deal").writeText(contract("distribution/embedding/policy.deal"))
             val externals = JSONObject()
-            File(project,"graphics.d.deal").writeText(context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() })
+            File(project,"graphics.d.deal").writeText(contract("protocol/graphics.d.deal"))
             externals.put("embedding/graphics",JSONObject().put("declaration","graphics.d.deal"))
             // The host-timezone day mechanism is a checked module of composed source, not a provider:
             // its declaration compiles like the graphics declarations and the isolate supplies the reading.
-            File(project,"day.d.deal").writeText(context.assets.open("protocol/day.d.deal").bufferedReader().use { it.readText() })
+            File(project,"day.d.deal").writeText(contract("protocol/day.d.deal"))
             externals.put("embedding/day",JSONObject().put("declaration","day.d.deal"))
             // The public-probe mechanism is a checked module of composed source beside the day mechanism:
             // its declaration compiles like the graphics declarations and the isolate supplies the binding.
-            File(project,"probe.d.deal").writeText(context.assets.open("protocol/probe.d.deal").bufferedReader().use { it.readText() })
+            File(project,"probe.d.deal").writeText(contract("protocol/probe.d.deal"))
             externals.put("embedding/probe",JSONObject().put("declaration","probe.d.deal"))
             // The host Session facts compiled admission re-reads are a frozen host module, so the
             // emitted provider import compiles exactly as it does in the deterministic lanes.
-            File(project,"session.d.deal").writeText(context.assets.open("generation/session.d.deal").bufferedReader().use { it.readText() })
+            File(project,"session.d.deal").writeText(contract("generation/session.d.deal"))
             externals.put("embedding/session",JSONObject().put("declaration","session.d.deal"))
             // Deal UI's framework-owned store: the emitted effect-bound calls compile against the same
             // declaration the packaged renderer compiles against, so the module resolves instead of
@@ -66,7 +73,7 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             // private checking projection replaces those call sites with a local fresh-result helper;
             // the accepted app source below is restored and compiled with the real declarations.
             val packs = mapOf("./platform.dealui-pack" to parsedPack)
-            val externalDeclarations = mapOf("embedding/graphics" to context.assets.open("protocol/graphics.d.deal").bufferedReader().use { it.readText() })
+            val externalDeclarations = mapOf("embedding/graphics" to contract("protocol/graphics.d.deal"))
             val memory = mapOf(
                 "embedding/session.d.deal" to mapOf("failureOutcome" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY),
                 "embedding/probe.d.deal" to mapOf("fetch" to deal.amend.EffectAnalysis.ExternalMemory.READ_ONLY)
@@ -126,8 +133,8 @@ internal class ExperienceCompiler(private val context: Context, private val conf
             File(output,"admission.json").writeText(JSONObject().put("imports",imports).put("providers",JSONArray(config.contracts.map{it.module}))
                 .put("packDigests",JSONArray(metadata.packDigests().values.toList())).put("packVersions",JSONArray(metadata.packVersions().values.toList()))
                 .put("issuedPackDigest",parsedPack.digest()).put("issuedPackVersion",parsedPack.version())
-                .put("propConstraints",JSONObject(context.assets.open("embedding/prop-constraints.json").bufferedReader().use{it.readText()}))
-                .put("cardProfile",JSONObject(context.assets.open("embedding/card-profile.json").bufferedReader().use{it.readText()}))
+                .put("propConstraints",JSONObject(contract("embedding/prop-constraints.json")))
+                .put("cardProfile",JSONObject(contract("embedding/card-profile.json")))
                 .put("declarations",JSONArray(declarations)).put("fresh",fresh)
                 .also { if(!composition.isBlank()) it.put("composition",compositionJson) }
                 .put("target",issuedTarget).toString())

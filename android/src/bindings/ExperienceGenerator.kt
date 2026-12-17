@@ -34,13 +34,20 @@ internal fun catalogRevision(config: RuntimeConfig): String = MessageDigest.getI
 
 /** Transport/compiler mechanisms for the sole compiled DEAL generation entry. No retries or composition policy. */
 internal class ExperienceGenerator(private val context: Context, private val config: RuntimeConfig, private val engine: JavaScriptSandbox, private val capabilityHost: dev.deal.embedding.capabilities.CapabilityHost) {
+    /** Stage and generation use the same host contracts; report which packaged asset is absent. */
+    private fun contract(asset: String): String {
+        val bytes=try{context.assets.open(asset).bufferedReader().use{it.readText()}}
+        catch(error:java.io.IOException){throw ProtocolFailure("UNPACKAGED_GENERATION_ASSET","$asset: ${error.message}").also{it.initCause(error)}}
+        check(bytes.isNotBlank()){"Empty packaged generation asset: $asset"}
+        return bytes
+    }
     fun generate(intent: String, disclosedContext: String, model: ModelClient, cancellation: GenerationCancellation, progress: (String) -> Unit, log: EmbeddingLog = EmbeddingLog(context, config.execution), contextId: String = UUID.randomUUID().toString(), contextSchema: JSONObject = WireType("record").json(), request: FrozenRequest? = null): CheckedCandidate {
         require(intent.isNotBlank())
         val revision=catalogRevision(config)
         val checked=CandidateChecks(context,config,engine,log)
         val syntaxModules=linkedMapOf<String,String>()
         for ((module,asset) in mapOf("embedding/graphics" to "protocol/graphics.d.deal", "embedding/day" to "protocol/day.d.deal", "embedding/probe" to "protocol/probe.d.deal", "embedding/session" to "generation/session.d.deal", "embedding/policy" to "distribution/embedding/policy.deal", "host/storage" to "distribution/ui/host/storage.d.deal")) {
-            syntaxModules[module + (if (module == "embedding/policy") ".deal" else ".d.deal")]=context.assets.open(asset).bufferedReader().use { it.readText() }
+            syntaxModules[module + (if (module == "embedding/policy") ".deal" else ".d.deal")]=contract(asset)
         }
         for (contract in config.contracts) syntaxModules["${contract.module}.d.deal"]=dev.deal.embedding.capabilities.CapabilityBindings.declaration(contract)
         val syntax=FragmentMechanisms.Session(syntaxModules)
