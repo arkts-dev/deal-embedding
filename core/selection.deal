@@ -64,6 +64,7 @@ export function decode(raw: string, questions: Question[]): Answer[] {
   const envelope: Envelope = JSON.parse(raw);
   const values = envelope.answers;
   if (values.length !== questions.length) { s.reject("Incomplete selection batch"); }
+  if (values.length === 0) { return []; }
   let ids: string[] = []; let result: Answer[] = [];
   for (let question of questions) {
     let found: boolean = false;

@@ -34,13 +34,15 @@ export async function batch(stage: string, context: Context, plan: plans.Plan, q
       let result = await inference.choose(operation,stage,instructions,previous,"",2000,s.encode(questions));
       completion = result.content; refusal = result.refusal;
     }
-    if (completion.trim() === "" && refusal === "") { previous = completion; }
+    if (completion.trim() === "" && refusal === "") { previous = completion; continue; }
     else {
       if (refusal !== "") { return []; }
       try {
         let envelope: Record<string, unknown> = JSON.parse(completion); declared.closed(envelope,declared.selectionAnswer());
-        if (s.records(envelope,"answers").length === 0) { previous = completion; }
-        else { return selections.decode(completion,questions); }
+        // An empty envelope is no verdict: return no decoded answers so callers keep their own retry
+        // and handoff decisions instead of treating an empty batch as a malformed batch.
+        if (s.records(envelope,"answers").length === 0) { return []; }
+        return selections.decode(completion,questions);
       }
       catch (errorUnknown) { let error: Error = errorUnknown as Error; if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; } return []; }
     }
