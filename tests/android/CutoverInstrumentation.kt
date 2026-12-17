@@ -784,7 +784,7 @@ internal object ViewTree {
                 // The nearest section gives its value identity. Only a direct text label gives a
                 // following number its difference identity; a banner is never inherited by its peer.
                 visit(child,if(banner) emptyList() else own,if(banner) emptyList() else previous)
-                previous=ownMarkers(child).filter{it.trim().equals("Difference (committed minus approved)",true)||it.contains("difference",true)}.map{"Difference (committed minus approved)"}
+                previous=ownMarkers(child).filter{it.contains("difference",true)}.map{"Difference"}
             }
         }
         visit(tree,emptyList(),emptyList())
