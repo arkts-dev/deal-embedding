@@ -892,7 +892,15 @@ export async function run(input: Input): Promise<Result> {
     // an empty body is the same absent response as an ordinary stop and takes no further ask
     // (docs/spec-v0.9.md#coverage-and-recovery). Truncation is a stated length/unknown stop with no view terminator in a
     // nonempty body, which the recovery below reads; an empty body states nothing to recover.
-    if (response.content.trim() === "") { diagnostics = "Custom writer returned empty text (finish="+response.finish+")"; break; }
+    if (response.content.trim() === "") {
+      // A length stop with an empty body is a truncated draft, not a no-output response: the output budget
+      // ended before any text (an increased-reasoning ask can spend it on reasoning alone). The stop stands
+      // (docs/spec-v0.9.md#coverage-and-recovery), and the located reason distinguishes truncation from a
+      // provider that answered nothing.
+      if (response.finish === "length") { diagnostics = "Truncated custom draft (finish=length): the output budget ended before any text; return a shorter complete draft."; }
+      else { diagnostics = "Custom writer returned empty text (finish="+response.finish+")"; }
+      break;
+    }
     let regions: fragments.Parsed = fragments.parse(response.content);
     let missingViewEnd: boolean = response.content.includes("<view>") && !response.content.includes("</view>");
     if (!edit && (response.finish === "length" || response.finish === "unknown" && missingViewEnd) && !regions.accepted) {
