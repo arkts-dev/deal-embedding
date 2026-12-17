@@ -172,7 +172,20 @@ function promptPlan(input: Input): plans.Plan | null {
   if (!Object.hasOwn(input,"base")) { return held; }
   let needs: string[] = unitNeeds(input); let requirements: string[] = unitRequirements(input);
   let keptNeeds: plans.Need[] = [];
-  for (let need of held.needs) { if (s.contains(needs,need.id)) { keptNeeds[keptNeeds.length] = need; } }
+  for (let need of held.needs) {
+    if (!s.contains(needs,need.id)) { continue; }
+    // The full frozen plan remains the coverage authority. Its prompt face omits a figure example
+    // whose own operands and result contradict the determinable request relation, so the writer is
+    // not instructed to reproduce the refused calculation.
+    if (need.type === "figure") {
+      let issued: parts.Definitions = parts.define({title:held.title,eyebrow:held.eyebrow,subtitle:held.subtitle,inputs:held.inputs,constants:held.constants,requirements:[],needs:[need],questions:held.questions});
+      issued = parts.obligations(issued,input.original,input.facts);
+      let refused: boolean = false;
+      for (let figure of issued.figures) { if (figure.need === need.id && figure.refusal !== "") { refused = true; } }
+      if (refused) { continue; }
+    }
+    keptNeeds[keptNeeds.length] = need;
+  }
   let keptRequirements: plans.Requirement[] = [];
   for (let requirement of held.requirements) {
     let keep: boolean = s.contains(requirements,requirement.id);
