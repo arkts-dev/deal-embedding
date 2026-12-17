@@ -23,6 +23,7 @@ import * as embedding from "embedding";
 import * as scalar from "./scalar-read";
 import * as decisions from "./select-decisions";
 import * as mechanisms from "./mechanisms";
+import * as parts from "./parts";
 
 export class Fallback { diagnostics: string; first: selecting.Result; second: selecting.Result; scalarCandidates: scalar.Candidate[]; }
 // One originating custom-writing budget shared by every split unit, repair and reentry of the same
@@ -467,6 +468,10 @@ export async function assembleRegions(regions: fragments.Regions, input: Input):
       fields[fields.length] = {name:name,type:type,role:"authoritative",dependencies:[],initial:initial,owner:owner};
     } else {
       fields[fields.length] = {name:name,type:type,role:"derived",dependencies:dependencies,initial:"null",owner:owner};
+      if (input.plan !== null) {
+        let refusal: string = parts.writtenRelation(input.plan as plans.Plan,name,initial,input.original,input.facts);
+        if (refusal !== "") { s.reject(refusal); }
+      }
       calculations[calculations.length] = {instance:owner,field:name,value:initial,ready:"true",reason:"\"A value this calculation reads is unavailable\"",dependencies:dependencies};
     }
     index = index+1;
