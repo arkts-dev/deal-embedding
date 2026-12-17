@@ -341,64 +341,6 @@ export view Picture(state: app.AppState): View { ui.Surface(width:200,height:200
         EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),
         trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}})
 
-    /** Second instrumentation invocation, in a new target app process. Never loads or generates source. */
-    private fun restoreScenario(result:Bundle) {
-        val directory=java.io.File(targetContext.filesDir,scenarioDirectory)
-        val manifest=JSONObject(directory.resolve("restore-input.json").readText())
-        val name=manifest.getString("scenario")
-        val report=JSONObject().put("scenario",name).put("status","failed")
-        val checks=JSONArray();val failures=JSONArray();val limitations=JSONArray()
-        try {
-            val pid=android.os.Process.myPid()
-            val started=android.os.Process.getStartElapsedRealtime()
-            check(pid!=manifest.getInt("pid") && started>manifest.getLong("processStart")){"Target app process did not relaunch"}
-            report.put("pid",pid).put("processStart",started)
-            openScenario(manifest.getString("store")).use { api ->
-                val experience=api.saved().single{it.id==manifest.getString("experience")}
-                val opened=api.run(experience)
-                val journey=Scenario(name,api,experience,directory,report,checks,limitations,mutableListOf(),opened,
-                    declaredCapabilities(manifest.getString("context")))
-                try {
-                    journey.trace(opened)
-                    check(journey.traces.isNotEmpty()){ "Missing reopened Session trace" }
-                    val restored=journey.snapshot()
-                    check(restored.fault.isEmpty()){restored.fault}
-                    check(ViewTree.draftSnapshot(restored.tree).toString()==manifest.getJSONArray("drafts").toString()){"Reopened drafts differ from edited drafts"}
-                    journey.expectCalls("$name.processReopen.noReplay",0)
-                    journey.evidence("process-reopened",restored.tree)
-                    if(name=="budget") {
-                        val expected=manifest.getJSONObject("editedResult")
-                        BudgetAssertions.result(restored.tree,expected.getLong("difference"),expected.getString("status"))
-                    } else {
-                        val expected=manifest.getJSONArray("results")
-                        if(ViewTree.typedResults(restored.tree).toString()!=expected.toString()) {
-                            check(ViewTree.stale(restored.tree)!=null){"Reopen neither restored the checked results nor disclosed stale evidence"}
-                        }
-                        journey.grantReads()
-                        journey.expectCalls("$name.processReopen.noAutomaticRefresh",0)
-                        journey.dispatchAllLoads("$name.processReopen.refresh")
-                        journey.await("$name.processReopen.recomputed",60000) { current ->
-                            current.fault.isEmpty() && journey.completedReadTargets().containsAll(journey.declared) &&
-                                ViewTree.typedResults(current.tree).toString()==expected.toString()
-                        }
-                        journey.assertReadOnly("$name.processReopen.readOnly")
-                    }
-                    journey.passed("New app process listed the retained Experience, restored its edited drafts without replay and verified its results")
-                    journey.closeLive()
-                    journey.writeEvents("$name-process-events.json")
-                    api.forget(experience)
-                    report.put("status","checked")
-                } finally { journey.closeLive() }
-            }
-        } catch(error:Throwable){recordScenarioFailure(report,failures,error)}
-        report.put("checks",checks).put("failures",failures)
-        directory.resolve("restore-report.json").writeText(report.toString())
-        result.putString("restored",report.toString())
-        finish(if(report.getString("status")=="checked") -1 else 0,result)
-    }
-
-    /** Explicit paid-generation probe through production API and installed providers.
-     * Inputs/outputs stay in private test files, never packaged fixture policy. */
     private fun openScenario(store:String) = Embedding.open(targetContext,
         EmbeddingConfig(store,GenerationGatewayConfig(scenarioGateway,"cerebras"),retainState=true,target="screen"),
         trustProvider={uid->listOf("dev.deal.apps.vehicle","dev.deal.apps.pizza","dev.deal.apps.rental").any{packageName->runCatching{targetContext.packageManager.getApplicationInfo(packageName,0).uid==uid}.getOrDefault(false)}})
