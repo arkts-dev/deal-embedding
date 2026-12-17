@@ -772,20 +772,22 @@ internal object ViewTree {
     /** Own identifying strings plus the parent's and the immediately preceding sibling's. */
     fun entries(tree:JSONObject):List<Entry> {
         val result=mutableListOf<Entry>()
-        fun visit(node:JSONObject,inherited:List<String>) {
+        fun visit(node:JSONObject,inheriting:List<String>,previousLabel:List<String>) {
             val own=ownMarkers(node)
-            result.add(Entry(node,own+inherited))
+            val direct=if(own.any{it.contains("difference",true)}) listOf("Difference") else previousLabel
+            result.add(Entry(node,own+inheriting+direct))
             val children=node.optJSONArray("children")?:return
             var previous=emptyList<String>()
             for(i in 0 until children.length()) {
                 val child=children.getJSONObject(i)
-                // A typed value may use the directly preceding label; other statuses cannot label it.
-                val context: List<String> = if(child.optString("component").substringAfterLast('.')=="InsetBanner") own else own+previous.filter{it.contains("difference",true)}.map{"Difference"}
-                visit(child,context)
-                previous=own
+                val banner=child.optString("component").substringAfterLast('.')=="InsetBanner"
+                // The nearest section gives its value identity. Only a direct text label gives a
+                // following number its difference identity; a banner is never inherited by its peer.
+                visit(child,if(banner) emptyList() else own,if(banner) emptyList() else previous)
+                previous=ownMarkers(child).filter{it.trim().equals("Difference (committed minus approved)",true)||it.contains("difference",true)}.map{"Difference (committed minus approved)"}
             }
         }
-        visit(tree,emptyList())
+        visit(tree,emptyList(),emptyList())
         return result
     }
     fun numbers(tree:JSONObject,markers:List<String>,components:Set<String> = NUMERIC):List<Pair<JSONObject,Double>> {
