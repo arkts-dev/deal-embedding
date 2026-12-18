@@ -1245,7 +1245,7 @@ export async function assembleWith(composition: screens.Composition, computation
         // facts give that call. The owner's own decision about that tap is the candidate the composed
         // admission commits, so a refused or duplicate tap returns the pre-reducer state: neither the
         // operation record nor a private attempt of a lane whose operation is already in flight is written.
-        body = "  let updated: AppState = recompute("+reducer+"(state, action));\n  let next: AppState = bump(updated, state);\n  let admittedAt: number = session.now();\n";
+        body = "  let updated: AppState = recompute("+reducer+"(state, action));\n  let next: AppState = updated === state ? state : bump(updated, state);\n  let admittedAt: number = session.now();\n";
         let index: number = 0;
         for (let record of starts) {
           let operation: OperationRecord | null = null;
@@ -1282,7 +1282,7 @@ export async function assembleWith(composition: screens.Composition, computation
         // `unknown` outcome - an invalidated reply or the refusal of a call that already left the lane - is
         // stale, never an error an explicit retry would replay.
         let instant: string = "action."+s.identifier((settles[0] as screens.Dispatch).instant);
-        body = "  let live: AppState = expireOperations(state, "+instant+", session.period());\n  let updated: AppState = recompute("+reducer+"(live, action"+helperArguments(composition,item.id,update.function,"live","action")+"));\n  let next: AppState = bump(updated, live);\n";
+        body = "  let live: AppState = expireOperations(state, "+instant+", session.period());\n  let updated: AppState = recompute("+reducer+"(live, action"+helperArguments(composition,item.id,update.function,"live","action")+"));\n  let next: AppState = updated === live ? live : bump(updated, live);\n";
         for (let record of settles) {
           let sequence: string = "action."+s.identifier(record.attempt);
           let settled: string = "next."+qualified(item.id,record.outcome);
@@ -1316,7 +1316,7 @@ export async function assembleWith(composition: screens.Composition, computation
           tappedCount = tappedCount+1;
         } }
         if (tappedCount === 0) {
-          body = "  let updated: AppState = recompute("+reducer+"(state, action"+helperArguments(composition,item.id,update.function,"state","action")+"));\n  return bump(updated, state);\n";
+          body = "  let updated: AppState = recompute("+reducer+"(state, action"+helperArguments(composition,item.id,update.function,"state","action")+"));\n  if (updated === state) { return state; }\n  return bump(updated, state);\n";
         } else {
           body = "  let updated: AppState = recompute("+reducer+"(state, action));\n"+captures
             +"  let tapped: AppState = "+copyExpression(allFields,captured,"updated")+";\n"
@@ -1547,7 +1547,7 @@ export async function assembleWith(composition: screens.Composition, computation
   // Own one shallow typed copy before recomputing. Mutating this fresh container preserves the
   // caller's state and borrowed child references, without emitting three full-state copies for
   // every derived field (quadratic source growth also inflated the selector's exact-source context).
-  let recompute: string = "export function recompute(candidate: AppState): AppState {\n  let state: AppState = "+copyExpression(allFields,{},"candidate")+";\n"; let ordered: string[] = [];
+  let recompute: string = "export function recompute(candidate: AppState): AppState {\n  let state: AppState = "+copyExpression(allFields,{},"candidate")+";\n"; let inputSame: string = "  if ("; let firstInput: boolean = true; for (let target of allFields) { if (target.role !== "derived") { if (!firstInput) { inputSame = inputSame+" && "; } inputSame = inputSame+"candidate."+target.name+" === state."+target.name; firstInput = false; } } inputSame = inputSame+") { return candidate; }\n"; let ordered: string[] = [];
   while (ordered.length < allComputations.length) {
     let progress: boolean = false;
     for (let computation of allComputations) {
@@ -1653,7 +1653,7 @@ export async function assembleWith(composition: screens.Composition, computation
     }
     if (!progress) { s.reject("Derived dependency cycle"); }
   }
-  recompute = recompute+"  return state;\n}\n";
+  recompute = recompute+inputSame+"  return state;\n}\n";
   let initial: Record<string, string> = {};
   for (let item of allFields) { initial[item.name] = item.initial; if (item.role === "derived") { initial[item.name+"_ready"] = "false"; initial[item.name+"_reason"] = "\"Not ready\""; if (displayable(item.type)) { initial[item.name+"_display"] = placeholder(item.type); } } }
   declarations = declarations+recompute+initialStateSource(allFields,initial)+snapshotSource+hook+expirySource+recordExpiry+admitSource+settleSource+bumpSource+operationSource+"export function main(): void { return; }\n";
@@ -1910,7 +1910,7 @@ export async function assembleWith(composition: screens.Composition, computation
     declarations = declarations+"export function composite_"+actionName+"(state: AppState, action: "+compositeClass+"): AppState {\n  let candidate: AppState = state;\n"+body+"  return candidate;\n}\n";
     // The composite dispatch identity is issued metadata for the execution consumer that constructs
     // the arms; it is not a view-routed update, so it carries no UI dispatch marker.
-    declarations = declarations+"export function update_"+actionName+"(state: AppState, action: "+compositeClass+"): AppState {\n  let updated: AppState = recompute(composite_"+actionName+"(state, action));\n  return bump(updated, state);\n}\n";
+    declarations = declarations+"export function update_"+actionName+"(state: AppState, action: "+compositeClass+"): AppState {\n  let updated: AppState = recompute(composite_"+actionName+"(state, action));\n  if (updated === state) { return state; }\n  return bump(updated, state);\n}\n";
     compositeActions[compositeActions.length] = {action:actionName,type:compositeClass,update:"update_"+actionName,arms:armRecords};
   }
   // Composition-scope resources the composer issues carry their own owner, so admission can tell an
@@ -2008,6 +2008,7 @@ function triggerRoute(route: RouteRecord, fields: Field[]): string {
     +"}\n"
     +"// @ui-update\nexport function update_"+dispatch+"(state: AppState, action: "+dispatch+"): AppState {\n"
     +"  let updated: AppState = recompute(trigger_"+id+"(state, action));\n"
+    +"  if (updated === state) { return state; }\n"
     +"  return bump(updated, state);\n"
     +"}\n";
   // The dispatched provider call: the same send admission a pressed control runs (Session facts, identity,
