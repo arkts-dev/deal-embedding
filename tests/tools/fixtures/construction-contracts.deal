@@ -268,6 +268,12 @@ export function schemas(): null {
   insist(coverage.judge(independent,emptyScreen,[]).requirements[0].status === "unchecked","Missing requirement judgment fabricated coverage");
   let judged: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"requirement_exclude\",\"selected\":\"covered\",\"probabilities\":[{\"id\":\"covered\",\"p\":1},{\"id\":\"missing\",\"p\":0},{\"id\":\"misleading\",\"p\":0}]}]}",questions);
   insist(coverage.judge(independent,emptyScreen,judged).requirements[0].status === "covered","Explicit original exclusion judgment lost");
+  // A judgment below the coverage threshold stays unchecked and its ledger reason names the
+  // selected option and the probability beside the threshold instead of reading as no judgment.
+  let weak: selection.Answer[] = selection.decode("{\"answers\":[{\"id\":\"requirement_exclude\",\"selected\":\"covered\",\"probabilities\":[{\"id\":\"covered\",\"p\":0.4},{\"id\":\"missing\",\"p\":0.35},{\"id\":\"misleading\",\"p\":0.25}]}]}",questions);
+  let weakLedger: coverage.Ledger = coverage.judge(independent,emptyScreen,weak);
+  insist(weakLedger.requirements[0].status === "unchecked","A below-threshold coverage judgment covered a requirement");
+  insist(weakLedger.requirements[0].reason === "Coverage judgment below its 0.5 threshold: selected covered at 0.4","The threshold reason is lost: "+weakLedger.requirements[0].reason);
   // Maximum-length plan identifiers remain exact when the framework qualifies selection IDs.
   let longId: string = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab";
   let longPlan: plans.Plan = plans.decode("{\"title\":\"Long identity\",\"inputs\":[],\"constants\":[],\"requirements\":[{\"id\":\""+longId+"\",\"text\":\"Keep\",\"sources\":[\"request\"],\"needs\":[]}],\"needs\":[],\"questions\":[]}",[],[],"","");

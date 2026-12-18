@@ -117,7 +117,14 @@ export function questionsForDraft(plan: plans.Plan | null, openNeeds: string[], 
 export function answerVerdict(id: string, answers: readonly selection.Answer[]): Verdict {
   let result: Verdict = {status:"unchecked",reason:"Coverage judgment unavailable"};
   for (let answer of answers) {
-    if (answer.id !== id || !answer.accepted) { continue; }
+    if (answer.id !== id) { continue; }
+    if (!answer.accepted) {
+      // A judgment whose winning probability is below the coverage threshold does not settle coverage:
+      // it stays unchecked, and the located reason names the selected option and its probability
+      // beside the threshold instead of reading as a judgment that never arrived.
+      result = {status:"unchecked",reason:"Coverage judgment below its "+String(selection.threshold("coverage"))+" threshold: selected "+answer.selected+" at "+String(answer.probability)};
+      continue;
+    }
     if (answer.selected === "covered") { result = {status:"covered",reason:""}; }
     else if (answer.selected === "missing") { result = {status:"missing",reason:"Validated coverage gap"}; }
     else if (answer.selected === "misleading") { result = {status:"misleading",reason:"Validated misleading behavior"}; }
@@ -255,7 +262,7 @@ function requirementsOf(plan: plans.Plan, needs: readonly NeedCoverage[], answer
       evidence = evidence+need.id+"="+need.evidence+"\n";
       if (need.status === "misleading") { status = "misleading"; reason = "Required behavior misleading: "+id; }
       else if (need.status === "missing") { if (status !== "misleading") { status = "missing"; reason = "Required behavior missing: "+id; } }
-      else if (need.status !== "covered") { if (status === "covered" || status === "unchecked") { status = "unchecked"; reason = "Required behavior unchecked: "+id; } }
+      else if (need.status !== "covered") { if (status === "covered" || status === "unchecked") { status = "unchecked"; reason = "Required behavior unchecked: "+id; if (verdict.status === "unchecked" && verdict.reason.startsWith("Coverage judgment below its")) { reason = reason+" ("+verdict.reason+")"; } } }
       if (!need.runtimeAvailable && runtimeAvailable) { runtimeAvailable = false; runtimeReason = "Required behavior runtime unavailable: "+id+" — "+need.runtimeReason; }
     }
     if (status !== "covered") {
