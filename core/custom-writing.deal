@@ -669,7 +669,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     askNeeds[askNeeds.length] = need.id;
     if (!Object.hasOwn(input,"openNeeds") || s.contains(input.openNeeds as string[],need.id)) { authorised[authorised.length] = need.id; }
   }
-  let whole: boolean = input.plan === null && batchPlan.requirements.length === 0;
+  let whole: boolean = input.plan === null;
   if (whole) { batchPlan = requirements.applied(authorityOf(input),batchPlan); }
   let questions: selection.Question[] = coverageEvidence.questionsForDraft(whole ? null : batchPlan,askNeeds,input.original,input.facts,batchPlan.requirements);
   let evidence: string = "Whole authored source; inspect fields, handlers and views below.";
@@ -683,12 +683,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
   if (batchPlan.needs.length === 0) {
     // With no plan needs there is still a whole requested outcome to judge, not an empty success.
     let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict("coverage_outcome",answers);
-    if (batchPlan.requirements.length > 0) { verdict = {status:"unchecked",reason:"No issued needs implement the requirement; judge each authoritative requirement"}; }
     needs[needs.length] = {id:"outcome",status:verdict.status,reason:verdict.reason,instances:[],evidence:s.encode(source),runtime:"unchecked",runtimeAvailable:false,runtimeReason:"No issued dependency model for whole outcome"};
-    if (verdict.status === "covered") { covered[covered.length] = "outcome"; }
-    else if (verdict.status === "misleading") { misleading[misleading.length] = "outcome"; }
-    else if (verdict.status === "missing") { missing[missing.length] = "outcome"; details[details.length] = "outcome: missing — "+verdict.reason; draftMissing[draftMissing.length] = "outcome"; }
-    else { unchecked[unchecked.length] = "outcome"; details[details.length] = "outcome: unchecked — "+verdict.reason; draftUnchecked[draftUnchecked.length] = "outcome"; }
   } else {
     for (let need of batchPlan.needs) {
       let verdict: coverageEvidence.Verdict = coverageEvidence.answerVerdict("coverage_"+need.id,answers);
@@ -711,7 +706,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
   if (Object.hasOwn(input,"base")) { screen = (input.base as screens.Composition).screen; }
   ledger = coverageEvidence.settle(batchPlan,screen,ledger,answers);
   for (let need of ledger.needs) {
-    let draft: boolean = s.contains(authorised,need.id);
+    let draft: boolean = s.contains(authorised,need.id) || input.plan === null && need.id === "outcome";
     if (need.status === "covered") { covered[covered.length] = need.id; }
     else if (need.status === "missing") { missing[missing.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; if (draft) { draftMissing[draftMissing.length] = need.id; } }
     else if (need.status === "misleading") { misleading[misleading.length] = need.id; }
