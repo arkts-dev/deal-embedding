@@ -212,6 +212,24 @@ export function verify(plan: plans.Plan, declared: DeclaredField[], request: str
   if (grounding.requestedRelation(request,facts) !== null) {
     if (!holds(plan,declared,request,facts)) { return "Written derivation does not compute the request relation over its supplied local inputs"; }
   }
+  // A numeric result that reads a supplied operand but gates the whole calculation on a boolean state
+  // field whose initial value is false is behind a later action, not on the initial screen: the value
+  // is not shown when the screen opens. A supplied-input result has to be visible in the initial
+  // state (the composer always runs recompute in initialState), so the gate is refused.
+  for (let field of declared) {
+    if (field.type !== "number") { continue; }
+    let reads: string[] = stateReads(field.initial);
+    let suppliedReads: number = 0;
+    for (let read of reads) { if (planReadId(plan,read) !== "") { suppliedReads = suppliedReads+1; } }
+    if (suppliedReads === 0) { continue; }
+    for (let read of reads) {
+      if (planReadId(plan,read) !== "") { continue; }
+      for (let other of declared) {
+        if (other.name !== read || other.type !== "boolean") { continue; }
+        if (other.initial.trim() === "false") { return "Written numeric derivation "+field.name+" is gated on state flag "+other.name+" that is false initially; the requested result must show on the initial screen"; }
+      }
+    }
+  }
   let derivations: Derivation[] = derivationsOf(plan,declared);
   if (derivations.length === 0) { return ""; }
   let starting: Record<string, unknown> = {};
