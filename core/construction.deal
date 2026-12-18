@@ -77,10 +77,15 @@ export class QuotePass { rejected: Unchecked[]; unchecked: Unchecked[]; }
 export function quotes(plan: plans.Plan, original: string, facts: string, answers: readonly Record<string, unknown>[]): QuotePass {
   let result: QuotePass = {rejected:[],unchecked:[]};
   for (let need of plan.needs) {
-    if (need.type !== "content" && need.type !== "action") { continue; }
+    let evidenced: boolean = need.type === "content" || need.type === "action";
+    // A figure need is evidenced by its formula and worked example, not by request wording: a quote
+    // an author put on it is not its evidence. An absent quote on a figure is therefore not the
+    // content/action unchecked reason. A nonempty quote the request never contains is fabricated
+    // evidence for every need, so it is rejected wherever it appears.
+    if (!evidenced && need.quote === "") { continue; }
     let evidence: disclosure.Quote = disclosure.quoteEvidence(original,facts,answers,need.quote);
     if (evidence.status === "fabricated") { result.rejected[result.rejected.length] = {need:need.id,reason:evidence.reason}; }
-    else if (evidence.status === "absent") { markUnchecked(result.unchecked,need.id,evidence.reason); }
+    else if (evidenced && evidence.status === "absent") { markUnchecked(result.unchecked,need.id,evidence.reason); }
   }
   return result;
 }
