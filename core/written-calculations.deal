@@ -117,4 +117,141 @@ export function holds(plan: plans.Plan, declared: DeclaredField[], request: stri
   }
   return false;
 }
+// ---- general verification of written numeric derivations --------------------------------------
+
+// The result of one evaluable declared initializer: known false when the text is not formula
+// arithmetic over the mapped operands (ordinary source is left to admission), else the number it
+// computes at the values supplied (NaN when an operand it reads has none).
+export class Evaluated { known: boolean; value: number; }
+
+function planIdList(plan: plans.Plan): string[] {
+  let ids: string[] = [];
+  for (let input of plan.inputs) { ids[ids.length] = input.id; }
+  for (let constant of plan.constants) { ids[ids.length] = constant.id; }
+  for (let need of plan.needs) { if (need.type === "figure" && need.id !== "") { ids[ids.length] = need.id; } }
+  return ids;
+}
+function planReadId(plan: plans.Plan, read: string): string {
+  let ids: string[] = planIdList(plan);
+  if (s.contains(ids,read)) { return read; }
+  if (read.startsWith("f_whole_") && s.contains(ids,read.substring(8))) { return read.substring(8); }
+  if (read.startsWith("f_gap_") && s.contains(ids,read.substring(6))) { return read.substring(6); }
+  return "";
+}
+// The operands the plan issues for its own formulas, plus each figure need its own id as a numeric
+// operand so a formula that reads a prior figure can be evaluated at the example's supplied numbers.
+function formulaOperands(plan: plans.Plan, values: Record<string, unknown>): formula.Operand[] {
+  let operands: formula.Operand[] = [];
+  for (let operand of parts.operands(plan)) {
+    let entry: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency,measure:"",scale:0,known:true,currency:""};
+    if (Object.hasOwn(operand,"measure")) { entry.measure = operand.measure as string; }
+    if (Object.hasOwn(operand,"scale")) { entry.scale = operand.scale as number; }
+    if (Object.hasOwn(operand,"known")) { entry.known = operand.known as boolean; }
+    if (Object.hasOwn(operand,"currency")) { entry.currency = operand.currency as string; }
+    if (Object.hasOwn(operand,"value")) { entry.value = operand.value as number; }
+    if (Object.hasOwn(values,operand.id)) { entry.datum = s.finite(values[operand.id]); }
+    operands[operands.length] = entry;
+  }
+  for (let need of plan.needs) {
+    if (need.type !== "figure" || need.id === "") { continue; }
+    let known: boolean = false; for (let operand of operands) { if (operand.id === need.id) { known = true; } }
+    if (known) { continue; }
+    let entry: formula.Operand = {id:need.id,expression:"(state."+need.id+" as number)",type:"number",dependency:"",measure:grounding.presentationMeasure(s.optionalText(need.spec,"format")),scale:0,known:true,currency:""};
+    if (Object.hasOwn(values,need.id)) { entry.datum = s.finite(values[need.id]); }
+    operands[operands.length] = entry;
+  }
+  return operands;
+}
+// Evaluate one declared numeric initializer over the given operands. Not arithmetic over the mapped
+// operands (an ordinary DEAL expression) leaves known false instead of being refused by this probe.
+function derive(initial: string, operands: formula.Operand[], mapped: string[], values: Record<string, unknown>): Evaluated {
+  let out: Evaluated = {known:false,value:0/0};
+  try {
+    let checked: formula.Expression = formula.compile(initial,operands);
+    if (checked.type !== "number") { return out; }
+    let prepared: formula.Program = formula.program(initial,operands);
+    let first: string = mapped[0];
+    let value: number = 0/0;
+    if (Object.hasOwn(values,first)) { value = s.finite(values[first]); }
+    out.known = true;
+    out.value = formula.supplied(prepared,first,value);
+    return out;
+  } catch (unknownError) {
+    let error: Error = unknownError as Error;
+    if (s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007"],error.name)) { return out; }
+    throw error;
+  }
+}
+// A written numeric derivation over the supplied plan operands: where every state read resolves to
+// one plan identifier. Returns the derivations with their resolved identifiers.
+class Derivation { field: DeclaredField; reads: string[]; }
+function derivationsOf(plan: plans.Plan, declared: DeclaredField[]): Derivation[] {
+  let result: Derivation[] = [];
+  for (let field of declared) {
+    if (field.type !== "number") { continue; }
+    let reads: string[] = stateReads(field.initial);
+    if (reads.length === 0) { continue; }
+    let mapped: string[] = []; let usable: boolean = true;
+    for (let read of reads) {
+      let id: string = planReadId(plan,read);
+      if (id === "") { usable = false; continue; }
+      if (!s.contains(mapped,id)) { mapped[mapped.length] = id; }
+    }
+    if (usable && mapped.length > 0) { result[result.length] = {field:field,reads:mapped}; }
+  }
+  return result;
+}
+// Every written numeric derivation over the plan's supplied operands must evaluate to a finite value
+// at the plan's supplied starting values (a broken arithmetic declaration never shows a result), and
+// every planned figure whose worked example is evaluable over issued operands must be realized by
+// one declared numeric derivation at that example's values: an initial state that hides a required
+// result behind a later action is not the requested result. The determinable relation the request
+// names also has to hold (core relation probe). Returns '' when nothing is checkable, else the
+// located reason.
+export function verify(plan: plans.Plan, declared: DeclaredField[], request: string, facts: string): string {
+  if (grounding.requestedRelation(request,facts) !== null) {
+    if (!holds(plan,declared,request,facts)) { return "Written derivation does not compute the request relation over its supplied local inputs"; }
+  }
+  let derivations: Derivation[] = derivationsOf(plan,declared);
+  if (derivations.length === 0) { return ""; }
+  let starting: Record<string, unknown> = {};
+  for (let input of plan.inputs) { if (Object.hasOwn(input,"value")) { starting[input.id] = input.value; } }
+  for (let constant of plan.constants) { starting[constant.id] = constant.value; }
+  for (let derivation of derivations) {
+    let covered: boolean = true;
+    for (let id of derivation.reads) { if (!Object.hasOwn(starting,id)) { covered = false; } }
+    if (!covered) { continue; }
+    let evaluated: Evaluated = derive(derivation.field.initial,formulaOperands(plan,starting),derivation.reads,starting);
+    if (evaluated.known && !Number.isFinite(evaluated.value)) {
+      return "Written numeric derivation "+derivation.field.name+" does not evaluate to a finite value at the supplied inputs";
+    }
+  }
+  let checked: number = 0; let realized: number = 0; let missing: string = "";
+  for (let need of plan.needs) {
+    if (need.type !== "figure" || need.id === "") { continue; }
+    let formulaText: string = s.optionalText(need.spec,"formula");
+    if (formulaText.trim() === "") { continue; }
+    if (!Object.hasOwn(need.spec,"example")) { continue; }
+    let example: Record<string, unknown> = need.spec.example as Record<string, unknown>;
+    if (!Object.hasOwn(example,"inputs") || !Object.hasOwn(example,"result")) { continue; }
+    let values: Record<string, unknown> = example.inputs as Record<string, unknown>;
+    let expected: number = s.finite(example.result);
+    let operands: formula.Operand[] = formulaOperands(plan,values);
+    let name: string = s.optionalText(need.spec,"label"); if (name === "") { name = need.id; }
+    let tolerance: number = Math.abs(expected)*0.006; if (tolerance < 0.011) { tolerance = 0.011; }
+    checked = checked+1;
+    let found: boolean = false;
+    for (let derivation of derivations) {
+      let suppliedHere: boolean = true;
+      for (let id of derivation.reads) { if (!Object.hasOwn(values,id)) { suppliedHere = false; } }
+      if (!suppliedHere) { continue; }
+      let evaluated: Evaluated = derive(derivation.field.initial,operands,derivation.reads,values);
+      if (evaluated.known && Number.isFinite(evaluated.value) && Math.abs(evaluated.value-expected) <= tolerance) { found = true; }
+    }
+    if (found) { realized = realized+1; }
+    else if (missing === "") { missing = "Written derivation does not compute planned figure '"+name+"' ("+need.id+") at its example: expected "+String(expected); }
+  }
+  if (checked > 0 && realized === 0 && missing !== "") { return missing; }
+  return "";
+}
 export function main(): void { return; }

@@ -674,22 +674,28 @@ function priorRequirement(ledger: coverageEvidence.Ledger | null, id: string): c
 // The request's supplied amounts and their difference are not an authoring style choice. A checked
 // candidate must realize the determinable relation in state; a screen that computes the opposite
 // direction, keeps a partial calculation or needs a fabricated load is not behavior coverage.
+// Whether the plan or the request states a numeric obligation the written source must realize:
+// the requested relation, or any planned figure that carries both a formula and a worked example.
+function writtenObligation(plan: plans.Plan, request: string, facts: string): boolean {
+  if (grounding.requestedRelation(request,facts) !== null) { return true; }
+  for (let need of plan.needs) {
+    if (need.type !== "figure") { continue; }
+    if (s.optionalText(need.spec,"formula").trim() === "") { continue; }
+    if (!Object.hasOwn(need.spec,"example")) { continue; }
+    if (Object.hasOwn(need.spec.example as Record<string, unknown>,"inputs") && Object.hasOwn(need.spec.example as Record<string, unknown>,"result")) { return true; }
+  }
+  return false;
+}
 function writtenRefusal(plan: plans.Plan | null, fields: Record<string, unknown>[], request: string, facts: string): string {
-  if (plan === null || grounding.requestedRelation(request,facts) === null) { return ""; }
+  if (plan === null) { return ""; }
   let declared: written.DeclaredField[] = [];
   for (let value of fields) {
     let initial: string = s.nonblank(value.initial);
     let fieldType: string = s.nonblank(value.type);
-    let reads: boolean = false;
-    for (let operand of parts.operands(plan as plans.Plan)) {
-      let source: string = operand.expression.trim();
-      if (source.startsWith("(state.") && source.endsWith(")")) { source = source.substring(1,source.length-1); }
-      if (initial.includes(source)) { reads = true; }
-    }
-    if (reads) { declared[declared.length] = {name:s.identifier(value.name),type:fieldType,initial:initial}; }
+    if (fieldType !== "number") { continue; }
+    declared[declared.length] = {name:s.identifier(value.name),type:fieldType,initial:initial};
   }
-  if (written.holds(plan as plans.Plan,declared,request,facts)) { return ""; }
-  return "Written derivation does not compute the request relation over its supplied local inputs";
+  return written.verify(plan as plans.Plan,declared,request,facts);
 }
 export async function judgeCoverage(input: Input, source: revisions.Source): Promise<Coverage> {
   let held: Record<string, unknown> = {};
@@ -753,7 +759,7 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
     else { unchecked[unchecked.length] = id; details[details.length] = id+": "+item.status+" — "+item.reason; }
   }
   let relationError: string = "";
-  if (grounding.requestedRelation(input.original,input.facts) !== null) {
+  if (writtenObligation(batchPlan,input.original,input.facts)) {
     let fields: Record<string, unknown>[] = [];
     try {
       let described: unknown = JSON.parse(await syntax.describe(s.encode({classes:"",fields:source.deal,functions:"",view:""})));
