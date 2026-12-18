@@ -89,39 +89,77 @@ internal class SandboxProgram(engine: JavaScriptSandbox, returnLimit: Int, priva
 }
 
 internal object SandboxBundle {
-    // Only immutable APK text is shared. Factories execute afresh in each isolate;
-    // generated output, protocol state and authority are never cached here.
+    // Only immutable APK text is shared. Its per-file text and its assembled factory text are
+    // distinct: appending into a growing StringBuilder repeatedly retains geometric copies, which
+    // at the ~2 MB generation bundle contributes several large UTF-16 arrays before isolate startup.
     private val texts = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, String>>()
-    private val modules = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, String>>()
+    private val factoryCache = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, String>>()
+    private val bundleCache = java.util.WeakHashMap<android.content.res.AssetManager, MutableMap<String, String>>()
+
     @Synchronized private fun text(context: Context, path: String): String =
         texts.getOrPut(context.assets) { mutableMapOf() }.getOrPut(path) {
             context.assets.open(path).bufferedReader().use { it.readText() }
         }
-    private fun StringBuilder.asset(context: Context, path: String) {
-        append(text(context, path)).append('\n')
-    }
-    private fun StringBuilder.factory(key: String, source: String) {
-        append("factories[").append(JSONObject.quote(key)).append("] = function(require,module,exports,process,console) {\n")
-        append(source).append("\n};\n")
-    }
-    @Synchronized fun factories(context: Context, root: String): String =
-        modules.getOrPut(context.assets) { mutableMapOf() }.getOrPut(root) { buildString {
-            fun add(path: String, relative: String) { for(name in context.assets.list(path).orEmpty()) { val key=if(relative.isEmpty())name else "$relative/$name";if(name.endsWith(".js"))factory(key,text(context,"$path/$name"))else add("$path/$name",key) } }
+
+    @Synchronized private fun factories(context: Context, root: String): String =
+        factoryCache.getOrPut(context.assets) { mutableMapOf() }.getOrPut(root) {
+            val entries = mutableListOf<Pair<String, String>>()
+            fun add(path: String, relative: String) {
+                for (name in context.assets.list(path).orEmpty()) {
+                    val key = if (relative.isEmpty()) name else "$relative/$name"
+                    if (name.endsWith(".js")) entries += key to text(context, "$path/$name") else add("$path/$name", key)
+                }
+            }
             add(root, "")
-        } }
-    fun build(context: Context, bindings: List<String>, configure: String, invocation: String, output: File? = null, assetRoot: String? = null): String = buildString {
+            entries.sortBy { it.first }
+            val capacity = entries.sumOf { it.second.length + it.first.length + 100 } + 64
+            buildString(capacity) {
+                for ((key, source) in entries) {
+                    append("factories[").append(JSONObject.quote(key))
+                        .append("] = function(require,module,exports,process,console) {\n")
+                    append(source).append("\n};\n")
+                }
+            }
+        }
+
+    fun build(context: Context, bindings: List<String>, configure: String, invocation: String, output: File? = null, assetRoot: String? = null): String {
         require((output == null) != (assetRoot == null))
-        asset(context, "embedding/bindings/sandbox.js")
-        asset(context, "embedding/bindings/checkpoint.js")
-        bindings.forEach { asset(context, "embedding/bindings/$it") }
-        append(configure).append("\n(() => { const factories = Object.create(null);\n")
-        if (output != null) {
-            output.walkTopDown().filter { it.isFile && it.extension == "js" }.sortedBy { it.path }.forEach {
-                factory(it.relativeTo(output).invariantSeparatorsPath, it.readText())
+        // The same immutable engine and asset root is assembled for every isolate. Only the small
+        // per-request configure/invocation tail is copied; no generated output or state is cached.
+        val base = if (output == null) {
+            synchronized(this) {
+                bundleCache.getOrPut(context.assets) { mutableMapOf() }.getOrPut(assetRoot!! + "\u0000" + bindings.joinToString(",")) {
+                    val parts = buildList {
+                        add(text(context, "embedding/bindings/sandbox.js"))
+                        add(text(context, "embedding/bindings/checkpoint.js"))
+                        for (binding in bindings) add(text(context, "embedding/bindings/$binding"))
+                    }
+                    val factoryText = factories(context, assetRoot)
+                    buildString(parts.sumOf { it.length } + factoryText.length + 96) {
+                        for (part in parts) append(part).append('\n')
+                        append("(() => { const factories = Object.create(null);\n")
+                        append(factoryText)
+                    }
+                }
             }
         } else {
-            append(factories(context, assetRoot!!))
+            val parts = buildList {
+                add(text(context, "embedding/bindings/sandbox.js"))
+                add(text(context, "embedding/bindings/checkpoint.js"))
+                for (binding in bindings) add(text(context, "embedding/bindings/$binding"))
+            }
+            val files = output.walkTopDown().filter { it.isFile && it.extension == "js" }.sortedBy { it.path }.toList()
+            val factoryTexts = files.map { it.relativeTo(output).invariantSeparatorsPath to it.readText() }
+            buildString(parts.sumOf { it.length } + factoryTexts.sumOf { it.first.length + it.second.length + 100 } + 96) {
+                for (part in parts) append(part).append('\n')
+                append("(() => { const factories = Object.create(null);\n")
+                for ((key, source) in factoryTexts) {
+                    append("factories[").append(JSONObject.quote(key))
+                        .append("] = function(require,module,exports,process,console) {\n")
+                    append(source).append("\n};\n")
+                }
+            }
         }
-        append("return ").append(invocation).append("; })();")
+        return base + configure + "\n" + "return " + invocation + "; })();"
     }
 }
