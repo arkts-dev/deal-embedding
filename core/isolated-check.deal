@@ -127,6 +127,45 @@ export function repairable(diagnostics: string): boolean {
   if (diagnostics.startsWith("CHECK_PROVIDER:")) { return false; }
   return true;
 }
+// One repair hint per diagnostic the writer otherwise repeats: the code and message text name the
+// family, and the hint names the exact correction beside the diagnostic's own guidance. The raw
+// protocol-v3 report is kept as the evidence; the hints are appended, never substituted for it.
+function repairHints(diagnostics: string): string {
+  try {
+    const REPAIR_HINTS: string[][] = [
+      ["E3007", "comparison", "compare only a guarded value: state.<name>_ready && (state.<name> as number), or compute from an authoritative number; never compare a derived number | null without its ready guard and as-number assertion"],
+      ["E3007", "", "both operands must be one declared type; derived values bind state.<name>_display under state.<name>_ready, not the raw nullable state.<name>"],
+      ["E3004", "", "use a declared type name: declare the class in <classes> or use string|number|boolean|T[]; a name the source never declares (for example Action) does not exist"],
+      ["E2001", "", "the name is not declared or issued in this source: use an identifier from the issued writer interface or declare it in the matching region"],
+      ["E2002", "", "a name is declared twice: remove or rename one declaration"]
+    ];
+    const report: Record<string, unknown> = JSON.parse(diagnostics) as Record<string, unknown>;
+    const version: unknown = report.version; const status: unknown = report.status;
+    if (typeof version !== "number" || version !== 3) { return ""; }
+    if (typeof status !== "string" || status !== "rejected") { return ""; }
+    let lines: string[] = [];
+    for (let item of decoded.records(report.diagnostics)) {
+      if (s.text(item.severity) !== "error") { continue; }
+      const code: string = s.text(item.code); const message: string = s.text(item.message);
+      let hint: string = "";
+      for (let row of REPAIR_HINTS) {
+        if (row[0] !== code) { continue; }
+        if (row[1] !== "" && message.indexOf(row[1] as string) < 0) { continue; }
+        hint = row[2] as string; break;
+      }
+      if (hint === "") { continue; }
+      let line: string = "FIX ("+code+"): "+hint;
+      if (Object.hasOwn(item,"guidance")) {
+        for (let guidance of decoded.strings(item.guidance)) { if (guidance !== "" && line.indexOf(guidance) < 0) { line = line+" "+guidance; } }
+      }
+      if (!s.contains(lines,line)) { lines[lines.length] = line; }
+    }
+    if (lines.length === 0) { return ""; }
+    return "\nREPAIR HINTS\n"+lines.join("\n");
+  } catch (unknownError) { return ""; }
+}
+// The diagnostics string a repair ask receives: the unchanged report plus its hints, when any apply.
+export function withRepairHints(diagnostics: string): string { return diagnostics+repairHints(diagnostics); }
 // One diagnostic's offending source. The compiler's protocol-v3 range names the file index and the
 // exact UTF-16 offsets it reported (dependencies/deal/docs/diagnostics-protocol-v3.md DiagnosticJson),
 // so the issued pair's own bytes at that range are the offending source: an edit anywhere else in the

@@ -924,7 +924,7 @@ export async function run(input: Input): Promise<Result> {
     } else { if (truncated) { tokens = 8000; } if (thinking) { tokens = tokens*3; } budget.wholes = budget.wholes+1; }
     // Every actual dispatch is charged before transport; failures propagate unchanged.
     let feedback: string = diagnostics;
-    if (edit && feedback !== "") { feedback = "Repair this exact issued revision. Return only the revision-bound JSON edit object requested above; preserve the original goal and working source.\nEXACT DIAGNOSTICS\n"+feedback; }
+    if (edit && feedback !== "") { feedback = "Repair this exact issued revision. Return only the revision-bound JSON edit object requested above; preserve the original goal and working source.\nEXACT DIAGNOSTICS\n"+checking.withRepairHints(feedback); }
     else if (feedback !== "") { feedback = feedback+"\n"+fragments.responseContract(); }
     // The edit prompt already contains the exact current revision. A prior raw writer/repair
     // response may be rejected or describe older bytes; do not present it as an assistant example.

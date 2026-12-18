@@ -37,6 +37,16 @@ export function repairAdmission(): null {
   for (const diagnostics of ["CHECK_PROP: Surface.width finite","CHECK_CARD: sixth picture","CHECK_SURFACE: missing, blank or unchanged frame scene","CHECK_TREE: bad tree","{\"version\":3,\"status\":\"rejected\",\"files\":[{\"file\":\"src/experience.deal\",\"revision\":\"fixture-revision\",\"snapshot\":\"current\"}],\"diagnostics\":[{\"code\":\"E8001\",\"severity\":\"error\",\"message\":\"Checked source assertion rejected\",\"responsibility\":\"SOURCE_CONTRACT\",\"range\":{\"file\":0,\"at\":[1,1,1,2]}}]}","FIXTURE_CHECK: source repair required"]) {
     insist(checking.repairable(diagnostics),"Source feedback refused repair: "+diagnostics);
   }
+  // A protocol-v3 report keeps its raw JSON as evidence and gains the curated fix line for the
+  // repeated generated-source failures; a plain diagnostic is returned unchanged.
+  const guarded: string = "{\"version\":3,\"status\":\"rejected\",\"files\":[{\"file\":\"src/experience.deal\",\"revision\":\"fixture-revision\",\"snapshot\":\"current\"}],\"diagnostics\":[{\"code\":\"E3007\",\"severity\":\"error\",\"message\":\"Invalid operand types for comparison: number | null and number\",\"reason\":\"operator.relational.operands\",\"guidance\":[\"Choose operands allowed by the operator; DEAL does not implicitly coerce operands.\"]},{\"code\":\"E3004\",\"severity\":\"error\",\"message\":\"Unknown type 'Action'\",\"reason\":\"type.unknown\"}]}";
+  const hinted: string = checking.withRepairHints(guarded);
+  insist(hinted.startsWith(guarded),"The raw protocol-v3 report was not kept as the leading evidence");
+  insist(hinted.includes("REPAIR HINTS"),"The repair hints block is missing");
+  insist(hinted.includes("FIX (E3007):")&&hinted.includes("state.<name>_ready && (state.<name> as number)"),"The nullable-comparison fix line is missing");
+  insist(hinted.includes("Choose operands allowed by the operator; DEAL does not implicitly coerce operands."),"The diagnostic's own guidance was not carried into the fix line");
+  insist(hinted.includes("FIX (E3004):")&&hinted.includes("declare the class in <classes>"),"The unknown-type fix line is missing");
+  insist(checking.withRepairHints("CHECK_PROP: Surface.width finite") === "CHECK_PROP: Surface.width finite","A plain diagnostic gained a hint block");
   return null;
 }
 
