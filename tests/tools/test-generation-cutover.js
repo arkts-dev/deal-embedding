@@ -2055,10 +2055,10 @@ async function run(mode){
      }
      if(mode==='misleading-partial'&&r.stage==='coverage'){
       const questions=JSON.parse(r.questions);
-      value={content:JSON.stringify({answers:questions.map(q=>{const selected=q.id==='calculate'?'misleading':'covered';assert(q.options.some(o=>o.id===selected));return {id:q.id,selected,probabilities:q.options.map(o=>({id:o.id,p:o.id===selected?1:0}))};})}),finish:'stop',refusal:''};break;
+      value={content:JSON.stringify({answers:questions.map(q=>{const selected=q.id==='coverage_calculate'?'misleading':'covered';assert(q.options.some(o=>o.id===selected));return {id:q.id,selected,probabilities:q.options.map(o=>({id:o.id,p:o.id===selected?1:0}))};})}),finish:'stop',refusal:''};break;
      }
      if(['retained','retained-delegated','repeated','retained-operation-failure','retained-admission-failure'].includes(mode)&&r.stage==='coverage') {
-      const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id==='calculate'?'missing':'covered',probabilities:q.options.map(o=>({id:o.id,p:o.id==='covered'?q.id==='calculate'?0:1:o.id==='missing'?q.id==='calculate'?1:0:0}))}))}),finish:'stop',refusal:''};break;
+      const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id==='coverage_calculate'?'missing':'covered',probabilities:q.options.map(o=>({id:o.id,p:o.id==='covered'?q.id==='coverage_calculate'?0:1:o.id==='missing'?q.id==='coverage_calculate'?1:0:0}))}))}),finish:'stop',refusal:''};break;
      }
      if(mode==='budget' && r.stage==='custom-edit'){
       assert.equal(r.maxTokens,4000);if(r.ask>2){assert(r.diagnostics.includes('EDIT REJECTED'));assert(r.diagnostics.includes('Zero validated behavioral coverage'));}
@@ -2500,7 +2500,7 @@ async function run(mode){
       if((mode==='gap-ownership'||FRAGMENT_FAULTS.has(mode))&&asks.filter(a=>a.stage==='coverage').length===1){
        const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:q.id==='coverage_calculate'?'missing':'covered',probabilities:q.options.map(o=>({id:o.id,p:o.id==='covered'?q.id==='coverage_calculate'?0:1:o.id==='missing'?q.id==='coverage_calculate'?1:0:0}))}))}),finish:'stop',refusal:''};break;
       }
-      const missed=q=>mode==='fallback-read'?q.id!=='calculate':mode==='decisions-covered-need'&&q.id==='requirement_preserve'||mode==='classified-whole-gap'&&q.id==='requirement_surface';
+      const missed=q=>mode==='fallback-read'?q.id!=='coverage_calculate':mode==='decisions-covered-need'&&q.id==='requirement_preserve'||mode==='classified-whole-gap'&&q.id==='requirement_surface';
       const questions=JSON.parse(r.questions);value={content:JSON.stringify({answers:questions.map(q=>({id:q.id,selected:missed(q)?'missing':'covered',probabilities:q.options.map(o=>({id:o.id,p:o.id===(missed(q)?'missing':'covered')?1:0}))}))}),finish:'stop',refusal:''};}
      else throw Error('Unexpected inference stage: '+r.stage);break;
     }
