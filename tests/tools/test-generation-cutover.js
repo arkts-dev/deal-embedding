@@ -14,6 +14,13 @@ const RETAINED=new Set(['ordinary','catalogue','catalogue-empty','catalogue-sect
 // judgment accepted as covered are both kept from the writer, so only a need the judgment left missing
 // and the addition decision authorized is requested.
 function writtenNeeds(asks){return asks.filter(r=>r.stage==='custom-section').map(r=>(r.input.match(/missing needs: (\[[^\]]*\])/)||[''])[0]);}
+// A compiler-proven runtime origin inside one authored body: the runtime envelope names the file,
+// line and UTF-16 column of the failing source, which the causal revert locates in the body range.
+function originEnvelope(src,token,message){
+ const at=src.indexOf(token);assert(at>=0,'the origin token is not in the composed source: '+token);
+ const before=src.slice(0,at);const line=before.split('\n').length;const column=at-before.lastIndexOf('\n');
+ return 'CHECK_EXECUTION: '+JSON.stringify({version:2,runtime:{file:'src/experience.deal',line,column,message}});
+}
 function writerExample(prompt){
  const match=prompt.match(/\nEXAMPLE VIEW \(syntax only;[^\n]*\)\n([\s\S]+?)\nEND EXAMPLE VIEW\n/);
  assert(match,'writer did not receive the Deal UI example');
@@ -1025,56 +1032,52 @@ async function run(mode){
    assert.equal(snapshot.error,null,mode+' '+JSON.stringify(snapshot.error));
    if(mode==='catalogue-body-authority'){assert.equal(snapshot.result.candidateId,'');assert.equal(snapshot.result.outcome,'terminal-failure');assert.equal(snapshot.result.diagnostics,'CHECK_PROVIDER: provider access during checking');assert.equal(checks,1);assert.equal(asks.filter(r=>r.stage==='assembled-edit').length,0);return snapshot;}
    // A reverted pair the checker still rejects ships nothing; every other body mode must build.
-   if(mode!=='catalogue-body-recheck-failed'&&mode!=='catalogue-body-two-none'&&mode!=='catalogue-body-reverted'&&mode!=='catalogue-body-abandoned'&&mode!=='catalogue-body-rejected')assert(snapshot.result.candidateId,mode+' must build: '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
+   if(mode!=='catalogue-body-recheck-failed'&&mode!=='catalogue-body-two-none'&&mode!=='catalogue-body-two-set'&&mode!=='catalogue-body-reverted'&&mode!=='catalogue-body-abandoned'&&mode!=='catalogue-body-rejected')assert(snapshot.result.candidateId,mode+' must build: '+JSON.stringify(snapshot.result)+' stages '+JSON.stringify(asks.map(r=>r.stage)));
    // Fill order: the content parameters are filled before any catalogue body is authored.
    const fillIndex=asks.findIndex(r=>r.stage==='content');
    const bodyIndex=asks.findIndex(r=>r.stage==='catalogue-body');
    assert(fillIndex>=0&&bodyIndex>fillIndex,'catalogue bodies were authored before the content fill: '+JSON.stringify(asks.map(r=>r.stage)));
    if(mode==='catalogue-body-two-revert'){
-    // Two authored bodies; only the failing rows body reverts after a causal probe. The valid timer
-    // sibling stays authored, its source marker survives, and no notice is attached to its need.
+    // Two authored bodies; the runtime origin the rejection envelope locates is in the rows body, so
+    // only that body reverts to its compiling default. The valid timer sibling stays authored, its
+    // source marker survives, and no notice is attached to its need.
     assert.equal(catalogueBodyAsks.length,2,'one body ask per authored instance: '+catalogueBodyAsks.length);
-    assert.equal(checks,3,'the authored pair, the failed non-causal probe and the causal reverted check: '+checks);
-    assert.equal(snapshot.result.candidateId,'checked-3','the causally reverted candidate was not retained: '+JSON.stringify(snapshot.result));
-    assert.equal(snapshot.result.attempts,3,'the causal probe checks were not charged as attempts: '+snapshot.result.attempts);
-    assert.equal(compiledPairs.length,3,'each causal probe is one checked source: '+compiledPairs.length);
+    assert.equal(checks,2,'the authored pair and the causally reverted check: '+checks);
+    assert.equal(snapshot.result.candidateId,'checked-2','the causally reverted candidate was not retained: '+JSON.stringify(snapshot.result));
+    assert.equal(snapshot.result.attempts,2,'the authored and reverted checks were not charged as attempts: '+snapshot.result.attempts);
+    assert.equal(compiledPairs.length,2,'each checked source is recorded: '+compiledPairs.length);
     assert(compiledPairs[0].includes('rowAuthoredMarker')&&compiledPairs[0].includes('timerAuthoredMarker'),'the authored pair did not carry both bodies');
-    assert(compiledPairs[1].includes('rowAuthoredMarker')&&!compiledPairs[1].includes('timerAuthoredMarker'),'the first non-causal probe reverted more than its own body');
-    assert(compiledPairs[2].includes('timerAuthoredMarker')&&!compiledPairs[2].includes('rowAuthoredMarker'),'the failed probe did not restore the authored sibling before the causal probe');
+    assert(compiledPairs[1].includes('timerAuthoredMarker')&&!compiledPairs[1].includes('rowAuthoredMarker'),'the revert dropped the sibling or kept the failing body');
     assert(acceptedSource.deal.includes('timerAuthoredMarker'),'the valid authored sibling was discarded or reverted');
     assert(!acceptedSource.deal.includes('rowAuthoredMarker'),'the failing authored body stayed in the accepted source');
     assert(acceptedSource.dealui.includes('rows: body reverted — the checked composition was rejected'),'the failing body revert was not disclosed on its need: '+acceptedSource.dealui);
     assert(!acceptedSource.dealui.includes('timed: body reverted'),'a non-causal sibling was disclosed as reverted: '+acceptedSource.dealui);
    }else if(mode==='catalogue-body-two-set'){
-    // Two authored bodies where rejection persists while either marker remains and clears only when both
-    // revert: the whole-set causal probe must record both reverted needs, notices and ledger rows.
+    // Two authored bodies whose rejection's runtime origin is inside the rows body: the located body
+    // reverts, and the recheck that still carries the timer body is rejected. Only the origin-evidenced
+    // body reverts; a reverted pair that still fails ships nothing.
     assert.equal(catalogueBodyAsks.length,2,'one body ask per authored instance: '+catalogueBodyAsks.length);
-    assert.equal(checks,4,'the original check, two individual probes and the whole-set probe: '+checks);
-    assert.equal(snapshot.result.candidateId,'checked-4','the whole-set reverted candidate was not retained: '+JSON.stringify(snapshot.result));
-    assert.equal(snapshot.result.outcome,'built','the whole-set reverted candidate was not built: '+snapshot.result.outcome);
-    assert.equal(snapshot.result.attempts,4,'every causal probe check was not charged: '+snapshot.result.attempts);
-    assert.equal(compiledPairs.length,4,'each causal probe is one checked source: '+compiledPairs.length);
-    assert(compiledPairs[1].includes('rowAuthoredMarker')&&!compiledPairs[1].includes('timerAuthoredMarker'),'the first probe did not revert only its own body');
-    assert(compiledPairs[2].includes('timerAuthoredMarker')&&!compiledPairs[2].includes('rowAuthoredMarker'),'the first failed probe did not restore the authored body');
-    assert(!compiledPairs[3].includes('timerAuthoredMarker')&&!compiledPairs[3].includes('rowAuthoredMarker'),'the whole-set probe did not revert both authored bodies');
-    assert(acceptedSource.dealui.includes('timed: body reverted — the checked composition was rejected')&&acceptedSource.dealui.includes('rows: body reverted — the checked composition was rejected'),'both reverted needs lost their notices: '+acceptedSource.dealui);
-    const timed=snapshot.result.coverage&&snapshot.result.coverage.needs.find(entry=>entry.id==='timed');
-    const rows=snapshot.result.coverage&&snapshot.result.coverage.needs.find(entry=>entry.id==='rows');
-    assert(timed&&timed.status==='missing'&&timed.reason==='Catalogue body reverted to compiling default','the timed reverted need was not missing in the bound ledger: '+JSON.stringify(timed));
-    assert(rows&&rows.status==='missing'&&rows.reason==='Catalogue body reverted to compiling default','the rows reverted need was not missing in the bound ledger: '+JSON.stringify(rows));
+    assert.equal(checks,2,'the authored check and the reverted recheck: '+checks);
+    assert.equal(snapshot.result.candidateId,'','a failing reverted candidate shipped');
+    assert.equal(snapshot.result.outcome,'recoverable-not-built','the failed reverted candidate outcome changed: '+snapshot.result.outcome);
+    assert.equal(snapshot.result.attempts,2,'the authored and reverted checks were not charged: '+snapshot.result.attempts);
+    assert.equal(compiledPairs.length,2,'each checked source is recorded: '+compiledPairs.length);
+    assert(compiledPairs[0].includes('timerAuthoredMarker')&&compiledPairs[0].includes('rowAuthoredMarker'),'the authored pair did not carry both bodies');
+    assert(!compiledPairs[1].includes('rowAuthoredMarker')&&compiledPairs[1].includes('timerAuthoredMarker'),'the reverted check reverted the wrong or more than the located body');
+    assert(snapshot.result.diagnostics.includes('the authored row body reached a provider'),'the failure that triggered the revert is lost: '+snapshot.result.diagnostics);
+    assert(snapshot.result.diagnostics.includes('CHECK_PROVIDER: the persisted authored body reached a provider'),'the reverted pair\'s verdict is lost: '+snapshot.result.diagnostics);
+
    }else if(mode==='catalogue-body-two-none'){
-    // No causal probe clears an unrelated rejection: both authored bodies are restored after the failed
-    // probes, no reverted candidate ships and the original terminal authority failure remains the verdict.
+    // An authority verdict with no runtime origin inside an authored body is not causal evidence for
+    // either body: nothing reverts, no candidate ships, and the terminal verdict remains.
     assert.equal(catalogueBodyAsks.length,2,'one body ask per authored instance: '+catalogueBodyAsks.length);
-    assert.equal(checks,4,'the original check, two individual probes and the whole-set probe: '+checks);
-    assert.equal(snapshot.result.candidateId,'','a reverted candidate shipped although no probe cleared the rejection');
+    assert.equal(checks,1,'only the original candidate check ran: '+checks);
+    assert.equal(snapshot.result.candidateId,'','a reverted candidate shipped although no body origin was evidenced');
     assert.equal(snapshot.result.outcome,'terminal-failure','the unrelated authority failure was hidden: '+snapshot.result.outcome);
-    assert.equal(snapshot.result.attempts,4,'every causal probe check was not charged: '+snapshot.result.attempts);
-    assert.equal(compiledPairs.length,4,'each causal probe is one checked source: '+compiledPairs.length);
-    assert(compiledPairs[1].includes('rowAuthoredMarker')&&!compiledPairs[1].includes('timerAuthoredMarker'),'the first probe reverted more than its own body');
-    assert(compiledPairs[2].includes('timerAuthoredMarker')&&!compiledPairs[2].includes('rowAuthoredMarker'),'the first failed probe did not restore the authored body');
-    assert(!compiledPairs[2].includes('timed: body reverted'),'the first failed probe left its reverted notice behind');
-    assert(!compiledPairs[3].includes('timerAuthoredMarker')&&!compiledPairs[3].includes('rowAuthoredMarker'),'the whole-set probe did not revert both authored bodies');
+    assert.equal(snapshot.result.diagnostics,'CHECK_PROVIDER: unrelated provider access',snapshot.result.diagnostics);
+    assert.equal(snapshot.result.attempts,1,'the candidate check was not charged: '+snapshot.result.attempts);
+    assert.equal(compiledPairs.length,1,'no probed source was checked: '+compiledPairs.length);
+    assert(compiledPairs[0].includes('timerAuthoredMarker')&&compiledPairs[0].includes('rowAuthoredMarker'),'a body reverted without causal evidence');
    }else if(mode==='catalogue-body'){
     // One authoring ask for the instance; the authored body replaces the compiling default.
     assert.equal(catalogueBodyAsks.length,1,'one body ask per instance: '+catalogueBodyAsks.length);
@@ -1093,7 +1096,7 @@ async function run(mode){
     // revert and the reverted pair's own verdict reach the caller.
     assert.equal(snapshot.result.candidateId,'','a failing reverted pair still shipped a candidate');
     assert.equal(checks,2,'the authored check and the reverted recheck: '+checks);
-    assert(snapshot.result.diagnostics.includes('CHECK_EXECUTION: the authored body traps on its first frame'),'the failure that triggered the revert is lost: '+snapshot.result.diagnostics);
+    assert(snapshot.result.diagnostics.includes('the authored body traps on its first frame'),'the failure that triggered the revert is lost: '+snapshot.result.diagnostics);
     assert(snapshot.result.diagnostics.includes('CHECK_EXECUTION: the reverted composition still traps'),'the reverted pair\'s verdict is lost: '+snapshot.result.diagnostics);
    } else if(mode==='catalogue-body-abandoned'){
     // A body that closes its declaration and declares a class is source outside the hole: the classifier
@@ -2552,12 +2555,28 @@ async function run(mode){
       if(!report.accepted)scriptedRejection=report;
      } else if(mode==='structural-check-failed'&&checks===1)scriptedRejection={accepted:false,candidateId:'',diagnostics:'FIXTURE_CHECK: the rebuilt record did not check'};
      else if(mode==='structural-authority'&&checks===1)scriptedRejection={accepted:false,candidateId:'',diagnostics:'ADMISSION_IMPORT: std/console'};
-     else if(mode==='catalogue-body-recheck-failed')scriptedRejection={accepted:false,candidateId:'',diagnostics:checks===1?'CHECK_EXECUTION: the authored body traps on its first frame':'CHECK_EXECUTION: the reverted composition still traps'};
+     else if(mode==='catalogue-body-recheck-failed'){
+      if(checks===1){
+       // A compiler-proven origin inside the authored body: only a runtime envelope locating the
+       // body reverts it to its compiling default. The composed function's own emitted value is
+       // the origin, not another occurrence of the same field text elsewhere in the source.
+       const src=request.args[0];const fn=src.indexOf('function f_section_timed_whenFinished');assert(fn>=0,'the authored body function is not in the composed source');
+       const at=src.indexOf('f_section_timed_running: false',fn);assert(at>fn,'the authored body value is not in its composed function');
+       const before=src.slice(0,at);const line=before.split('\n').length;const column=at-before.lastIndexOf('\n');
+       scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_EXECUTION: '+JSON.stringify({version:2,runtime:{file:'src/experience.deal',line,column,message:'the authored body traps on its first frame'}})};
+      }else scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_EXECUTION: the reverted composition still traps'};
+     }
      else if(mode==='catalogue-body-authority'&&checks===1)scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_PROVIDER: provider access during checking'};
      else if(mode==='lookup-refused-partial-edited'&&checks===1)scriptedRejection={accepted:false,candidateId:'',diagnostics:'FIXTURE_CHECK: retain exact pair and revise highlight label'};
-     else if(mode==='catalogue-body-two-set'&&(request.args[0].includes('timerAuthoredMarker')||request.args[0].includes('rowAuthoredMarker')))scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_PROVIDER: authored body set reached a provider'};
+     else if(mode==='catalogue-body-two-set'){
+      // The rejection's runtime origin is inside the row body, so the row body reverts; the recheck
+      // still carries the timer body and is still rejected. The ported rule reverts only the
+      // origin-located body: there is no whole-set probe.
+      if(request.args[0].includes('rowAuthoredMarker'))scriptedRejection={accepted:false,candidateId:'',diagnostics:originEnvelope(request.args[0],'rowAuthoredMarker','the authored row body reached a provider')};
+      else if(request.args[0].includes('timerAuthoredMarker'))scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_PROVIDER: the persisted authored body reached a provider'};
+     }
      else if(mode==='lookup-refused-partial-authority'&&checks===2)scriptedRejection={accepted:false,candidateId:'',diagnostics:'ADMISSION_IMPORT: std/console'};
-     else if(mode==='catalogue-body-two-revert'&&request.args[0].includes('rowAuthoredMarker'))scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_PROVIDER: authored row body reached a provider'};
+     else if(mode==='catalogue-body-two-revert'&&request.args[0].includes('rowAuthoredMarker'))scriptedRejection={accepted:false,candidateId:'',diagnostics:originEnvelope(request.args[0],'rowAuthoredMarker','the authored row body trapped')};
      else if(mode==='catalogue-body-two-none')scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_PROVIDER: unrelated provider access'};
      else if(mode==='catalogue-body-rejected'&&checks===1)scriptedRejection={accepted:false,candidateId:'',diagnostics:'CHECK_EXECUTION: the authored body traps on its first frame'};
      else if(['repair','assembled-recovery'].includes(mode)&&checks===1)scriptedRejection={accepted:false,candidateId:'',diagnostics:'FIXTURE_CHECK: source repair required'};
