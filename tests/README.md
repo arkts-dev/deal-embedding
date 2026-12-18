@@ -406,4 +406,4 @@ The scenario runner's typed journey assertions are in `tests/android/CutoverInst
 
 The tracked [scenario inputs and acceptance criteria](scenarios/README.md) are in
 `scenarios/requests.json`. They are separate opt-in acceptance work, not default
-mocked regression passes. No historical build output is needed to recover inputs.
+mocked regression passes.

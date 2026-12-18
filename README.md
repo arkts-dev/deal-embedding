@@ -14,7 +14,7 @@
 
 ## Standalone build
 
-`build.sh` requires absolute `OUTPUT_DIR` and explicit `ANDROID_JAR`, `AIDL`, `RUNTIME_CP`; `KOTLIN_HOME` is optional. `DEAL_ROOT` and `DEAL_UI_ROOT` default to the ignored independent checkouts under `dependencies/`; absolute overrides are supported and must match the lock. Library builds do not consume application source.
+`build.sh` requires absolute `OUTPUT_DIR` and explicit `ANDROID_JAR`, `AIDL`, `RUNTIME_CP`; `KOTLIN_HOME` is optional.
 
 ## Development with demos
 
@@ -29,11 +29,11 @@ deal-embedding/
   core/
 ```
 
-Initialize once with `python3 tools/dependencies.py setup`. Existing checkouts are never reset/switched/updated automatically; setup/check fail on revision mismatch or tracked edits. Builds validate pins even on cache hits. Absolute `DEAL_ROOT` / `DEAL_UI_ROOT` overrides are allowed but subject to the same checks. Updating a dependency requires an explicit reviewed lock change; builds never pull master.
+Initialize once with `python3 tools/dependencies.py setup`. Existing checkouts are never reset, switched or updated automatically; setup and builds fail on revision mismatch or tracked edits, even on cache hits. `DEAL_ROOT` / `DEAL_UI_ROOT` absolute overrides must match the lock; dependency updates require a reviewed lock change.
 
 ```sh
 JAVA_OPTS=-Xmx768m bash demos/build.sh calendar vehicle todo organizer rental pizza tests
 bash tests/run.sh
 ```
 
-Demo apps compile separately against the packaged AAR; white-box tests and compiler integration stay in the framework, and standalone library builds consume no demo/test source. Build output, tools and signing material stay ignored under `build/`.
+Demo apps compile separately against the packaged AAR; white-box tests and compiler integration stay in the framework. Build output, tools and signing material stay ignored under `build/`.

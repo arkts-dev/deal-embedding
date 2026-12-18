@@ -4,4 +4,4 @@ Authority: [spec-v0.9](../docs/spec-v0.9.md).
 
 Implement native execution, IPC, storage, rendering and resource enforcement mechanisms. Put controller decisions in compiled DEAL, not Kotlin or bridge JavaScript. Boundary validation and native containment remain mechanisms.
 
-Keep application source outside library inputs. Preserve classified failures and cleanup evidence; do not infer repair eligibility from process exit status. Keep credentials out of packaged assets and observations.
+Preserve classified failures and cleanup evidence; do not infer repair eligibility from process exit status.

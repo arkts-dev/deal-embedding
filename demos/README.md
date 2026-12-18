@@ -4,7 +4,7 @@ Framework-owned copies of Calendar, Vehicle, Todo, Organizer, Rental and Pizza, 
 
 ## Dependency boundary
 
-Applications compile separately against the packaged embedding AAR; they do not compile/import framework implementation sources or compiler internals. Shared demo code owns only application/domain/presentation responsibilities. Compiler integration, AAR assembly, runtime packaging and white-box fixtures stay outside `demos/`, in framework `tools/` and `tests/`. The standalone framework `build.sh` never consumes demos or tests.
+Applications compile separately against the packaged embedding AAR; they do not compile/import framework implementation sources or compiler internals. Shared demo code owns only application/domain/presentation responsibilities. Compiler integration, AAR assembly, runtime packaging and white-box fixtures stay outside `demos/`, in framework `tools/` and `tests/`. 
 
 Only this repository and its ignored independent DEAL/Deal UI checkouts under `dependencies/` are project sources (see the root [README](../README.md)). Run `python3 tools/dependencies.py setup` once from the framework root on the pinned layout (`dependencies.lock.json`). Build outputs stay under framework `build/` and are ignored.
 
