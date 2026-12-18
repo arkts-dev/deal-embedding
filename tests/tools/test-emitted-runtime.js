@@ -192,19 +192,14 @@ const {providerContract,factsContract,catalogueContract,declaration}=require('./
   let facts=[];
   nodes(tree,'Stat',node=>facts.push({label:props(node).label.stringValue,value:props(node).value.stringValue}));
   assert.deepEqual(facts,[{label:'first',value:'items'},{label:'second',value:'done'}],'each fact keeps its label and value roles');
-  // The spotlight is the one styled presentation the section issues: every other styled text is the
-  // muted disclosure of a gap, and none of them borrows the body or heading presentation
-  // (`docs/spec-v0.9.md` "Coverage and recovery": a partial states a visible reason for every gap). Each
-  // need whose request quote is absent is disclosed unchecked with its located reason, and the one
-  // requirement those unchecked needs leave uncovered is disclosed with its own reason instead of being
-  // reported built.
+  // The spotlight is the one styled presentation the section issues; every need carries request
+  // quote evidence, so no need and no requirement is an uncovered gap and no muted disclosure is
+  // composed (`docs/spec-v0.9.md` "Coverage and recovery": a partial states a visible reason for
+  // every gap).
   const styled=texts(tree).filter(entry=>entry.style!=='');
   assert.deepEqual(styled.filter(entry=>entry.style!=='muted'),[{text:'Highlighted message',style:'heading'}],'only the spotlight message carries its heading style');
   const muted=styled.filter(entry=>entry.style==='muted').map(entry=>entry.text).sort();
-  // Every need with an absent quote is disclosed unchecked with its located reason, and the requirement
-  // that links only those needs is disclosed in turn: an uncovered requirement is a gap in completeness,
-  // so the composition states it beside the need notices it aggregates (spec-v0.9 "Coverage and recovery").
-  assert.deepEqual(muted,['Requirement preserve: missing or unchecked original behavior','details: unchecked — Content or action need has no exact quote evidence','facts: unchecked — Content or action need has no exact quote evidence','watch: unchecked — Content or action need has no exact quote evidence'],'each need with an absent request quote is disclosed unchecked with its located reason, and the requirement its unchecked needs leave uncovered is disclosed too: '+JSON.stringify(muted));
+  assert.deepEqual(muted,[],'a covered section composed a gap disclosure: '+JSON.stringify(muted));
   const accents=[];nodes(tree,'Column',node=>{const style=props(node).style;if(style!==undefined&&style.stringValue==='accent')accents.push(node);});
   assert.equal(accents.length,1,'the spotlight is the one accented container');
   assert.deepEqual(accents[0].children.map(child=>props(child).text.stringValue),['Highlighted message'],'the accent tone holds the highlighted message');
