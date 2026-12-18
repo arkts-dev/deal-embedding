@@ -821,7 +821,7 @@ async function surface(input: Input): Promise<Result> {
     let response = await inference.ask(operation,"surface-whole",instructions(input,"surface-whole"),previous,feedback,14000,thinking);
     previous = response.content;
     if (response.refusal !== "") { diagnostics = "Whole Surface refused: "+response.refusal; break; }
-    if (response.content.trim() === "") { diagnostics = "Whole Surface returned empty text (finish="+response.finish+")"; break; }
+    if (response.content.trim() === "") { diagnostics = response.finish === "length" ? "Truncated whole Surface draft (finish=length): the output budget ended before any text; return a shorter complete Surface draft." : "Whole Surface returned empty text (finish="+response.finish+")"; break; }
     let source: revisions.Source | null = null; let metadata: string = ""; let fresh: boolean = true; let composed: string = "";
     try { let built: Assembled = await assemble(response.content,input); let pair: revisions.Source = {deal:built.deal,dealui:built.dealui}; source = pair; metadata = built.metadata; composed = built.composition; }
     catch (unknownError) {
@@ -905,7 +905,7 @@ export async function run(input: Input): Promise<Result> {
   while (operation.used < operation.cap) {
     // A complete, nontruncated draft stays editable before its parsing and assembly succeed: an internal
     // draft is repaired through region edits, an assembled pair through DEAL/Deal UI edits.
-    let edit: boolean = (draft !== null || raw !== null) && edits < 3 && !stalled;
+    let edit: boolean = (draft !== null || raw !== null) && edits < 3 && !stalled && !truncated;
     let thinking: boolean = !edit && (edits >= 3 || budget.wholes > 2 || stalled);
     if (budget.thinkingUsed) { break; }
     let stage: string = "custom-whole"; let tokens: number = 8000;
@@ -957,6 +957,14 @@ export async function run(input: Input): Promise<Result> {
     let missingViewEnd: boolean = response.content.includes("<view>") && !response.content.includes("</view>");
     if (!edit && (response.finish === "length" || response.finish === "unknown" && missingViewEnd) && !regions.accepted) {
       truncated = true; diagnostics = "Truncated custom draft (finish="+response.finish+"); return all four complete regions."; continue;
+    }
+    // A length stop on an edit answer means the edit was cut off, not that it can be applied or
+    // followed by another edit against the same unchanged revision: the next try writes the draft
+    // whole with the truncation named, the way a cut-off fresh draft is retried.
+    if (edit && response.finish === "length") {
+      truncated = true;
+      diagnostics = "Truncated custom draft (finish=length): the output budget ended before the edit was complete; return a shorter complete draft.";
+      continue;
     }
     truncated = false;
     let source: revisions.Source | null = null;
