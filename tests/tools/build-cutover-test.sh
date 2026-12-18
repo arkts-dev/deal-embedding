@@ -11,8 +11,8 @@ export DEAL_BUILD_LOCK_HELD="$PWD"
 SDK="${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}"; TOOLS="$SDK/build-tools/36.0.0"; ANDROID="$SDK/platforms/android-37.0/android.jar"
 KOTLIN_HOME="${KOTLIN_HOME:-/snap/kotlin/current}"
 OUT=build/v08-cutover/device-test
-TARGET="${INSTRUMENTATION_TARGET:-dev.deal.cutover.tests}"
 PACKAGE="${DEAL_TEST_PACKAGE:-dev.deal.cutover.tests}"
+TARGET="${INSTRUMENTATION_TARGET:-$PACKAGE}"
 [[ "$PACKAGE" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]] || { echo 'Invalid DEAL_TEST_PACKAGE' >&2; exit 1; }
 KEYSTORE="${DEAL_TEST_KEYSTORE:-build/debug.keystore}"
 mkdir -p "$OUT"
