@@ -734,6 +734,11 @@ async function withNotices(source: revisions.Source, missing: string[]): Promise
   let nodes: string = "";
   for (let id of missing) {
     if (source.dealui.includes(id)) { continue; }
+    // A composition that already carries the requirement's notice instance discloses that
+    // requirement in its own view, so the detail adds no second view node.
+    let token: string = id; let colon: number = id.indexOf(": ");
+    if (colon >= 0) { token = id.substring(0,colon); }
+    if (token.startsWith("requirement_") && source.dealui.includes("f_"+token+"_Panel")) { continue; }
     nodes += "ui.Text(text: "+s.encode("Missing or unchecked behavior: "+id)+", style: \"muted\")\n";
   }
   if (nodes === "") { return source; }
