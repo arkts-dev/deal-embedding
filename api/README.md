@@ -1,6 +1,6 @@
 # Public declarations
 
-[spec-v0.9](../docs/spec-v0.9.md) is the sole embedding authority. These declarations describe the implementation interface, not an independent protocol specification. Reconcile every discrepancy with the spec.
+Authority: [spec-v0.9](../docs/spec-v0.9.md). These declarations describe the implementation interface, not an independent protocol specification; reconcile every discrepancy with the spec.
 
 - `embedding.d.deal`: public records and functions.
 

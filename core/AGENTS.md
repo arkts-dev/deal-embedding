@@ -1,6 +1,6 @@
 # Compiled DEAL policy
 
-[spec-v0.9](../docs/spec-v0.9.md) is the sole embedding authority. Existing routes, schemas, host declarations, guidance and examples are subordinate; replace conflicting behavior rather than preserving legacy policy.
+Authority: [spec-v0.9](../docs/spec-v0.9.md); replace conflicting behavior rather than preserving legacy routes, schemas, declarations or guidance.
 
 Implement controller, generation, selection, composition, recovery and observation policy in DEAL. Host calls expose typed mechanisms, not policy shortcuts. Keep request/Session state isolated and carry immutable originating correlation across asynchronous work.
 
@@ -12,7 +12,7 @@ Keep operational failures distinct from source diagnostics. Test production-reac
 
 Consult the pinned [DEAL 1.6 specification](../dependencies/deal/docs/spec-v1.6.md) and [language reference](../dependencies/deal/skills/write-deal/references/language.md) for syntax and semantics.
 
-- **Data:** Construct nominal values with contextually typed object literals. Supply fields explicitly instead of using constructors, field initializers, or object spread. Use classes instead of tuples and result classes with a status field instead of arbitrary unions.
+- **Data:** Construct nominal values with contextually typed object literals. Supply fields explicitly instead of using constructors, field initializers, or object spread. Use classes instead of tuples and result classes with a status field instead of arbitrary unions. A literal stored into an untyped record or `unknown` is not contextually typed: build it as a typed local (`let e: Evidence = {...}`) first; `as T` asserts an instance, never converts.
 - **JSON:** Write `const envelope: Envelope = JSON.parse(raw);` as in [`selection.deal`](selection.deal). A trailing `as Envelope` checks the value without reconstructing it. Import shared classes: identical shapes do not imply identical types.
 - **Collections:** Reuse [`decoded.deal`](decoded.deal) to validate and copy into fresh invariant records and arrays. `Array.isArray` does not narrow: assert `readonly unknown[]` after the test. For another mutable element type, reconstruct with `Array.from` using an explicit mapper return type.
 - **Narrowing:** Guard nullable locals before nominal identity comparison ([`runActivate`](catalogue.deal)). Calls clear field/index refinements; `await` clears enclosing-function refinements. Recheck as needed.

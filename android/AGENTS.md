@@ -1,6 +1,6 @@
 # Android
 
-[spec-v0.9](../docs/spec-v0.9.md) is the sole embedding authority; code and other guidance are subordinate.
+Authority: [spec-v0.9](../docs/spec-v0.9.md).
 
 Implement native execution, IPC, storage, rendering and resource enforcement mechanisms. Put controller decisions in compiled DEAL, not Kotlin or bridge JavaScript. Boundary validation and native containment remain mechanisms.
 

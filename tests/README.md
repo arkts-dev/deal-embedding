@@ -97,23 +97,19 @@ mutation whose transport failed after the call left the lane is `unknown`, and t
 reply with the invocation that issued it. `UiSession` records that outcome in the observation instead of
 reporting both cases as `failed`.
 
-One lane per invocation, a **per-lane command-tree bound** (40 seconds by default; the catalogue
-lanes take 840-1920 seconds and the composer lanes 418-1876 seconds because their cold compiler
-preparation and assertion stages are larger, the renderer-rules lane takes 120 seconds because it compiles
-its JVM harness first (measured 34.8 s, 33 s of it compilation), the stage-orchestration lane takes 1070
-seconds because its inner fake-build caps sum to 1060 s, the cache-control lane takes 4790 seconds because
-its fake harness caps sum to 4780 s, a
-`build:`/`isolation:` lane takes its stage's own declared bound plus 30/60 seconds, and a `boundary:`
-or `boundary-plan` lane takes the standalone proof's declared bound), no automatic broad gate or build.
+One lane per invocation, a **per-lane command-tree bound** (40 seconds by default; the catalogue and
+composer lanes declare larger bounds for their cold compiler preparation and assertion stages, the
+renderer-rules lane 120 seconds for its JVM harness, the stage-orchestration and cache-control lanes
+contain their fake-build caps, a `build:`/`isolation:` lane takes its stage's declared bound plus
+30/60 seconds, and a `boundary:` or `boundary-plan` lane the standalone proof's declared bound), no
+automatic broad gate or build.
 Full logs and exit/timing receipts are kept in ignored `build/verification/short-checks/`.
 A timeout is a failure, not a negative-control pass. Earlier validated compiler artifacts survive;
 fix/profile the named stage instead of restarting a whole gate. Preparation alone is not verification.
 No claim that every cold compiler stage finishes within this bound: unresolved expensive stages stop.
 
-Library `build.sh` now has independently content-validated stages, one declared preparation bound per
-stage in `tools/stage-bounds.txt` beside the coldest cost measured on this toolchain with the gate's
-`JAVA_OPTS=-Xmx768m` (the Kotlin stage is the widest at 142 s idle and 295 s on the loaded gate host
-against its 600 s bound); a single
+Library `build.sh` has independently content-validated stages, one declared preparation bound per
+stage in `tools/stage-bounds.txt`; a single
 shared default could not contain the coldest stage, so the gate stopped inside a stage instead of
 reporting a real failure. `build.sh` refuses a stage it declares no bound for, and the
 isolated proof and the short-check lanes derive their outer bounds from the same declaration. Separate
@@ -153,7 +149,7 @@ lifecycle assertions against embedding's real pack and host, loading renderer ad
 projections before mounting. Only the synthetic numeric component and payload-free Button dispatches
 are adapted to the real pack ABI; upstream assertions remain intact and the dependency checkout stays clean.
 
-## Legacy broad commands (explicit, not the short feedback path)
+## Broad commands (explicit, not the short feedback path)
 
 From the framework root:
 
@@ -171,13 +167,12 @@ bash tests/host.sh gate
 Both commands fail immediately with exit 75 if another build/check owns the output lock. They print
 stage, elapsed seconds and exit status; a stage timeout fails rather than counting as a negative-control
 pass. The runner holds the build lock across its tests so no cooperating build replaces their inputs.
-`DEAL_BUILD_LOCK_HELD` is an internal child-build marker; do not set it manually. The legacy wrapper's outer limits remain 120 seconds per focused item, packaging 30 minutes and
-90 minutes for the broad gate; the new library-stage bounds still apply inside them. These are local
-compiler/CPU limits, not device waits, and are not promises of speed. Prefer the short lanes above.
+`DEAL_BUILD_LOCK_HELD` is an internal child-build marker; do not set it manually. The wrapper's outer limits are 120 seconds per focused item, packaging 30 minutes and 90 minutes for
+the broad gate; the library-stage bounds still apply inside them. These are local compiler/CPU limits,
+not device waits, and not promises of speed. Prefer the short lanes above.
 Use `set -o pipefail` when piping either command into `tee`.
 
-The original final-gate commands remain supported, but do not protect the interval between build and
-tests from another build:
+The final-gate commands do not protect the interval between build and tests from another build:
 
 ```sh
 JAVA_OPTS=-Xmx768m bash demos/build.sh tests
@@ -197,18 +192,9 @@ exclusive items run on an idle host, in order: the vocabulary item (it compiles 
 staging tree and writes `composed-executable`, so it observes both of the sequences that own those
 trees), the two fake-build harnesses (whose inner caps observe a hang at 4-8 seconds), the standalone
 proof. Production-seam mutation audits run only when explicitly requested, not in this gate.
-A sequence stops at its
-first failing item, and no exclusive item starts behind a failed sequence, so a failing gate reports
-only items it observed. Historical timings below predate removal of the matrix and default mutation
-audit; they are not measurements of the current gate. The concurrent phase took 330 s over the six
-sequences it declared then and the exclusive tail 350 s while the demo and fixture caches were warm;
-the constructive sequence is a seventh, measured at 39 s warm, still shorter than the longest declared
-sequence, so it adds no wall time to the phase that sequence already bounds. One run whose demo
-and fixture caches were all cold took 914 s of tail, 595 s of it the standalone proof repackaging every
-declared demo target over the batch's two jobs; the proof now repackages over the three jobs the
-production batch itself declares, which measured 68 s for the same seven targets against a warm
-target tree. The same items one after another measured 2.4-2.9 ks, which no longer fits the wall bound
-the verification gate gives this lane. The concurrency removes wall time only, never an assertion.
+A sequence stops at its first failing item, and no exclusive item starts behind a failed sequence, so
+a failing gate reports only items it observed. The concurrency removes wall time only, never an
+assertion.
 
 For ISSUE-0003 policy/composer changes, use the smaller lanes first (existing packaged compiler
 classes are required; these do not rebuild the AAR):
@@ -259,7 +245,7 @@ emitted byte with fresh JVM compilations of two alternating apps, including reco
 The pair lanes write only their own `build/v08-cutover/composer-pairs/<pair>/` tree, so the default run
 drives three of them at a time (`PAIR_WORKERS`); `numeric` stays serial and last because the persistence
 item replays the pair it leaves in that tree, and no lane republishes a pair outside it. A pair's
-compiler call is bounded at 120 s because three lanes now share the host where one did before, and a
+compiler call is bounded at 300 s because three lanes share the host, and a
 lane names itself in every `composer stage` line it prints; a failing lane is reported by name and fails
 the run after the lanes already started are reaped.
 Catalogue runtime groups are `timers`, `reading`, `quick`, `points`, `ideas`, `drafts`, `day`,
@@ -318,9 +304,7 @@ then runs the test target once on the serial lane, after the batch. Every demo t
 so the batch's profile check is a tripwire for a future provider-profile target rather than a live branch.
 
 The same batch is also the default of `demos/build.sh`: a caller that names two or more demo targets and
-no `DEAL_BUILD_JOBS` gets `min(cores, 3)` jobs, measured on this toolchain at 230 s for three targets one
-at a time against 135 s over three jobs, which is the difference between the deterministic gate finishing
-inside the wall bound it is given and not. It overlaps targets only: every target keeps its own build tree
+no `DEAL_BUILD_JOBS` gets `min(cores, 3)` jobs. It overlaps targets only: every target keeps its own build tree
 and the one lock-holding build still compiles, dexes, packages and signs each of them. A caller that sets
 `DEAL_BUILD_JOBS=1` or names one demo target keeps the serial lane, in the caller's own order, and a batch
 refuses a repeated target before any work instead of racing one build tree.
@@ -340,12 +324,19 @@ mechanisms only); it checks reuse, source/classpath invalidation and damaged/del
 
 `DEAL_ROOT` and `DEAL_UI_ROOT` accept absolute override paths and default to the framework's `dependencies/deal` and `dependencies/deal-ui` independent ignored checkouts. Run `python3 tools/dependencies.py setup` first; the test runner verifies exact lock pins and rejects tracked dependency edits. Tests use the compiler classes built by the framework library build; upstream compiler build outputs are not required. `tests/run.sh` changes to the framework root and works from any caller directory. Individual test tools assume that root as working directory.
 
-Test APK packaging (`bash tests/tools/build-cutover-test.sh`) now validates four independent artifact stages: resources, test Kotlin/JAR, DEX and signed APK. Unchanged stages are reused, damaged outputs invalidate their owner, and a timeout retains validated predecessors. Bounds are 90/480/150/90 seconds respectively for resources, Kotlin/JAR, DEX and packaging
-(`DEAL_TEST_COMPILE_SECONDS` adjusts the Kotlin bound); each is above twice the coldest cost the
-gate measured with its own sequences beside it (24.7/220.2/41.4/29.8 s on 2026-11-26, against the
-earlier 30/240/45/30 s that left packaging 0.24 s of headroom), the Kotlin bound covers a cold compile of
-the instrumentation source set with the Compose compiler plugin, measured at 127 s on this toolchain, and
-a bound is preparation only because no assertion result is ever cached. The standalone boundary's own preparation bounds are derived from that same declaration on a cold tree: 1350 s for the isolated library build (the sum of the declared stage bounds plus the conformance slack, against 136 s measured for one full build) and 1260 s for one demo-packaging batch (900 s declared floor against 327 s measured for the seven declared targets over the two declared jobs, or 180 s per target when a host or `DEAL_DEMO_JOBS=1` runs the batch serially), so one cold proof is bounded at 2670 s in `tests/tools/test-standalone-boundary.py`. The isolated build and the demo batch share no output tree, so one proof prepares both at the same time, each still under its own bound and its own named stop: one cold proof measured 146 s end to end, 117 s of it the isolated build and 82 s of it the batch, prepared together. `DEAL_TEST_KEYSTORE` selects an existing debug signing key explicitly; it never changes an installed package's signing identity or resets data. Device assertions always run separately. For diagnostic gate resumption, `DEAL_GATE_FROM=tests/tools/<script>` starts an explicitly labelled segment, not a complete gate pass: the named item and the items after it in its own concurrent sequence run, no other sequence starts, the exclusive items still run afterwards, and only a name no item of the lane declares is reported as an unknown segment (exit 2).
+Test APK packaging (`bash tests/tools/build-cutover-test.sh`) validates four independent artifact stages: resources, test Kotlin/JAR, DEX and signed APK. Unchanged stages are reused, damaged outputs invalidate their owner, and a timeout retains validated predecessors. Bounds are 90/480/150/90 seconds respectively for resources, Kotlin/JAR, DEX and packaging
+(`DEAL_TEST_COMPILE_SECONDS` adjusts the Kotlin bound); a bound is preparation only because no
+assertion result is ever cached. The standalone boundary's own preparation bounds are derived from that
+same declaration on a cold tree: 1350 s for the isolated library build (the sum of the declared stage
+bounds plus the conformance slack) and 1260 s for one demo-packaging batch, so one cold proof is bounded
+at 2670 s in `tests/tools/test-standalone-boundary.py`. The isolated build and the demo batch share no
+output tree, so one proof prepares both at the same time, each still under its own bound and its own
+named stop. `DEAL_TEST_KEYSTORE` selects an existing debug signing key explicitly; it never changes an
+installed package's signing identity or resets data. Device assertions always run separately. For
+diagnostic gate resumption, `DEAL_GATE_FROM=tests/tools/<script>` starts an explicitly labelled segment,
+not a complete gate pass: the named item and the items after it in its own concurrent sequence run, no
+other sequence starts, the exclusive items still run afterwards, and only a name no item of the lane
+declares is reported as an unknown segment (exit 2).
 
 Android instrumentation sources are in `tests/android/`; the APK is `build/v08-cutover/device-test/tests.apk`. Installing/running is explicit, never part of the build. Device construction can be selected with `-e construction true -e mode ordinary` (also catalogue, mixed, partial, syntax-recovery, gap-reader, money, time, lazy-formula); `-e providers true`, `-e targets true` and `-e storage true` isolate the other nonvisual groups. Selected groups are not the complete device suite. Existing package names and private test-resource cleanup behavior are unchanged. `-e timer true` runs the production-renderer Timer check in `TimerPainterChecks.kt` (`adb shell am instrument -w -e timer true dev.deal.cutover.tests/.CutoverInstrumentation`): an epoch deadline counts down and an epoch origin counts up while visible, a pre-1970 origin paints its whole elapsed span, the lifecycle owner around the renderer leaving `RESUMED` freezes the painted second while the page stays visible (an ungated tick loop moves it), returning recomputes from the presentation clock without replaying the hidden seconds (the first reading after `RESUMED` that leaves the frozen one is compared with the clock, so a renderer that resumes its frozen reading stays more than the one-second tolerance off instead of converging), a reached deadline paints zero from its deadline and stays there, ticking dispatches no action, and removing the node stops painting. The same check fails against the removed epoch-division painter.
 
@@ -369,7 +360,7 @@ that depend on it.
 
 ## Verification items
 
-`tests/run.sh` is the deterministic gate. Besides the domain regressions it now runs:
+`tests/run.sh` is the deterministic gate. Besides the domain regressions it runs:
 
 - `tools/preservation.py begin|end` around the whole lane: original request bytes, saved sources,
   grants and failed evidence are snapshotted and verified as retained. `test-preservation.py` proves

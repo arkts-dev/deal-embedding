@@ -1,4 +1,4 @@
-# Original v0.8 acceptance scenarios
+# Acceptance scenarios
 
 `requests.json` is the tracked input set for Budget, Departure, Food and Equipment.
 It preserves the original `name`, `intent` and context JSON string exactly. The
@@ -6,8 +6,8 @@ context contains disclosed task facts, supporting fact IDs and capability
 references. It contains no provider replies, credentials, saved state or answers
 for production code to consume. Capability references are not permissions.
 
-These are normative acceptance cases, not the exhaustive scope of v0.8. The
-framework specification remains authoritative. Never rewrite the requests, relax
+These are normative acceptance cases, not the exhaustive scope of the specification.
+The framework specification remains authoritative. Never rewrite the requests, relax
 constraints or add scenario-specific production behavior to obtain a pass.
 The dates remain fixed; any test clock must be explicit and isolated, never
 silently rewrite task dates or change the device clock.
@@ -62,8 +62,5 @@ Keep run outputs and failed evidence in ignored `build/`, not in these inputs.
 
 ## Provenance
 
-Recovered once from the retained original request set and cross-checked against
-all four archived request envelopes. No runtime or verification command reads
-those archives. Full historical catalogues and private operation state are not
-copied. Live acceptance refreshes current contracts and checks authority.
+Live acceptance refreshes current contracts and checks authority.
 Original input file SHA-256: `6bbfb3a85900da95ece4ff72a75d7ff80f1306bc6714eaf5e5416aa558e3cc96`.

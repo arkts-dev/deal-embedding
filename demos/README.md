@@ -1,26 +1,16 @@
 # Illustrative Android demos
 
-Framework-owned hard copies of Calendar, Vehicle, Todo, Organizer, Rental and Pizza, including shared demo UI. `android/apps/` contains unchanged application sources and manifests. These are illustrative consumers, not framework implementation or v0.8 delivery claims.
+Framework-owned copies of Calendar, Vehicle, Todo, Organizer, Rental and Pizza, including shared demo UI. `android/apps/` holds application sources and manifests. These are illustrative consumers, not framework implementation or delivery claims.
 
 ## Dependency boundary
 
 Applications compile separately against the packaged embedding AAR; they do not compile/import framework implementation sources or compiler internals. Shared demo code owns only application/domain/presentation responsibilities. Compiler integration, AAR assembly, runtime packaging and white-box fixtures stay outside `demos/`, in framework `tools/` and `tests/`. The standalone framework `build.sh` never consumes demos or tests.
 
-Only this repository and its ignored independent DEAL/Deal UI checkouts are required as project sources. Default layout:
-
-```text
-deal-embedding/
-  dependencies/deal/
-  dependencies/deal-ui/
-  dependencies.lock.json
-  demos/
-```
-
-From the framework root run `python3 tools/dependencies.py setup` once. Exact commits and paths are locked; setup never changes existing checkouts and builds reject wrong revisions/tracked edits rather than pulling or resetting. Absolute `DEAL_ROOT` and `DEAL_UI_ROOT` overrides are supported with the same pin checks. No sibling/outer-repository paths are used by default. Build outputs stay under framework `build/` and are ignored.
+Only this repository and its ignored independent DEAL/Deal UI checkouts under `dependencies/` are project sources (see the root [README](../README.md)). Run `python3 tools/dependencies.py setup` once from the framework root on the pinned layout (`dependencies.lock.json`). Build outputs stay under framework `build/` and are ignored.
 
 ## Build
 
-Requires JDK 25 (Android sources target Java 21), Kotlin with Compose compiler plugin, Android SDK API 37/build-tools 36, Python 3, Node, zip/unzip and ordinary Android runtime dependencies. Set `ANDROID_SDK_ROOT`/`KOTLIN_HOME` for nondefault toolchain locations. The builder resolves/checks the same runtime artifacts and resource metadata as before the reorganization.
+Requires JDK 25 (Android sources target Java 21), Kotlin with Compose compiler plugin, Android SDK API 37/build-tools 36, Python 3, Node, zip/unzip and ordinary Android runtime dependencies. Set `ANDROID_SDK_ROOT`/`KOTLIN_HOME` for nondefault toolchain locations. The builder resolves and checks runtime artifacts and resource metadata.
 
 From the framework root:
 

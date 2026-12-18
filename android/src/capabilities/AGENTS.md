@@ -1,6 +1,6 @@
 # Capabilities
 
-[spec-v0.9](../../../docs/spec-v0.9.md) is the sole embedding authority; current contracts and adapters are subordinate.
+Authority: [spec-v0.9](../../../docs/spec-v0.9.md).
 
 Native code implements authenticated IPC, boundary validation, cancellation and resource enforcement. Compiled DEAL owns operation authority, permission policy, admission and continuations. Provider authentication/consent is independent of request authorization.
 

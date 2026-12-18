@@ -1,6 +1,6 @@
 # UI assets
 
-[spec-v0.9](../docs/spec-v0.9.md) is the sole embedding authority. The pack, schemas, guidance and examples are implementation artifacts, not competing specifications. They require alignment; existing component names/defaults are not requirements.
+Authority: [spec-v0.9](../docs/spec-v0.9.md). The pack, schemas, guidance and examples are implementation artifacts, not competing specifications; existing component names/defaults are not requirements.
 
 - `platform.dealui-pack`: compiler/renderer component metadata.
 - `fragments/`: authored DEAL behavior, views and support code.

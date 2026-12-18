@@ -1,6 +1,6 @@
 # DEAL embedding
 
-[spec-v0.9](docs/spec-v0.9.md) is the sole authority for embedding behavior and architecture. Code, API declarations, schemas, examples and other documentation are subordinate. The current implementation is not v0.9-complete.
+[spec-v0.9](docs/spec-v0.9.md) is the sole authority; code, declarations, schemas, examples and docs are subordinate.
 
 ## Source map
 
@@ -18,7 +18,7 @@
 
 ## Development with demos
 
-This repository owns both framework and illustrative demos. Follow [demos/README.md](demos/README.md) for toolchain requirements, builds and gateway use. Only DEAL and Deal UI are project dependencies. `dependencies.lock.json` pins their exact commits and repository-relative checkout paths. They are independent ignored repositories, not submodules, symlinks or shared-object clones.
+This repository owns the framework and illustrative demos. Follow [demos/README.md](demos/README.md) for toolchain, builds and gateway use. Only DEAL and Deal UI are project dependencies: independent ignored checkouts (not submodules, symlinks or shared-object clones), pinned by exact commit and checkout path in `dependencies.lock.json`.
 
 ```text
 deal-embedding/
@@ -36,6 +36,4 @@ JAVA_OPTS=-Xmx768m bash demos/build.sh calendar vehicle todo organizer rental pi
 bash tests/run.sh
 ```
 
-Demo application sources compile separately against the packaged AAR; white-box tests and compiler integration remain framework-owned. Standalone library builds consume no demo/test source. Build output, downloaded tools and generated signing material stay ignored under `build/`; no source or build output is read from a former outer demo repository.
-
-Commit upstream dependencies separately. Do not merge legacy port branches wholesale.
+Demo apps compile separately against the packaged AAR; white-box tests and compiler integration stay in the framework, and standalone library builds consume no demo/test source. Build output, tools and signing material stay ignored under `build/`.

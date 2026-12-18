@@ -1,6 +1,6 @@
 # Bindings
 
-[spec-v0.9](../../../docs/spec-v0.9.md) is the sole embedding authority; existing bindings and declarations are subordinate.
+Authority: [spec-v0.9](../../../docs/spec-v0.9.md).
 
 Expose narrow typed mechanisms to compiled DEAL. Do not retain selection, admission, retry, lifecycle or recovery decisions in Kotlin/JavaScript.
 
