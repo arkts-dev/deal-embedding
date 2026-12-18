@@ -805,7 +805,9 @@ export async function run(input: writing.Input, context: selecting.Context, plan
         // refused fill, disclosure or alignment keeps its reason and its single diagnostic entry.
         let entered: boolean = false;
         for (let entry of entries) { if (entry.need === outcome.need) { entered = true; } }
-        if (!entered && !s.contains(aligned.open,outcome.need)) { locate(composition,outcome.need,outcome.reason); reasons = reasons+outcome.need+": "+outcome.reason+"; "; }
+        // A lookup whose call itself could not be answered locates its reason on the need even when
+        // alignment left that need open: the operational reason is not the alignment's no-match.
+        if (!entered && (!s.contains(aligned.open,outcome.need) || outcome.reason.startsWith("Lookup unavailable:"))) { locate(composition,outcome.need,outcome.reason); reasons = reasons+outcome.need+": "+outcome.reason+"; "; }
       }
     }
   }

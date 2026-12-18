@@ -158,12 +158,17 @@ export async function resolve(session: Session, needs: plans.Need[], issued: Iss
     let rows: Record<string, unknown>[] = s.records(envelope,"results");
     if (rows.length !== pending.length) { s.reject("Lookup batch returned "+String(rows.length)+" of "+String(pending.length)+" results"); }
     for (let need of pending) {
-      let value: string = ""; let finish: string = "unknown"; let refusal: string = ""; let present: boolean = false;
-      for (let row of rows) { if ((row.need as string) === need.id) { value = s.text(row.content); finish = s.text(row.finish); refusal = s.text(row.refusal); present = true; } }
+      let value: string = ""; let finish: string = "unknown"; let refusal: string = ""; let unavailable: string = ""; let present: boolean = false;
+      for (let row of rows) { if ((row.need as string) === need.id) { value = s.text(row.content); finish = s.text(row.finish); refusal = s.text(row.refusal); unavailable = Object.hasOwn(row,"unavailable") ? s.text(row.unavailable) : ""; present = true; } }
       // A batch that answers for another need is a mechanism failure; the reply itself is data.
       if (!present) { s.reject("Lookup batch omitted need: "+need.id); }
       let outcome: Outcome = {need:need.id,status:"unavailable",kind:"",content:"",reason:"",scoped:false,cacheable:false};
-      if (refusal !== "") {
+      if (unavailable !== "") {
+        // The lookup could not be answered (an operational or provider failure of that call): its
+        // located reason travels as this need's unavailable result instead of failing the whole batch,
+        // and it is never cached. A reentry asks again.
+        outcome = {need:need.id,status:"unavailable",kind:"",content:"",reason:"Lookup unavailable: "+unavailable,scoped:false,cacheable:false};
+      } else if (refusal !== "") {
         // One call answers one need, so a provider refusal is scoped to that need and is kept.
         outcome = {need:need.id,status:"refused",kind:"",content:"",reason:"Lookup refused: "+refusal,scoped:true,cacheable:true};
       } else if (finish === "length") {

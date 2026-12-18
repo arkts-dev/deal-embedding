@@ -120,8 +120,20 @@ internal class ExperienceGenerator(private val context: Context, private val con
                                     val inference=InferenceRequest(item.getString("input"),"","",batch.getString("operation"),stage,batch.getInt("asks")+index,maxTokens,thinking,"")
                                     cancellation.check();progress("Looking up missing behavior")
                                     val detail=JSONObject(item.toString()).put("stage",stage).put("ask",inference.ask).put("maxTokens",maxTokens).put("thinking",thinking).put("diagnostics","")
-                                    val reply=log.operation("inference",operation=inference.operation,target=inference.stage,detail=detail.toString()){child->model.dispatch(inference,cancellation,child)}
-                                    JSONObject().put("need",item.getString("id")).put("content",reply.content).put("finish",reply.finish).put("refusal",reply.refusal)
+                                    try{
+                                        val reply=log.operation("inference",operation=inference.operation,target=inference.stage,detail=detail.toString()){child->model.dispatch(inference,cancellation,child)}
+                                        JSONObject().put("need",item.getString("id")).put("content",reply.content).put("finish",reply.finish).put("refusal",reply.refusal)
+                                    }catch(error:Exception){
+                                        // A lookup that cannot be answered is data for the writer, not a failed
+                                        // request: the reason travels as the need's unavailable result and the
+                                        // operation stays recorded in the log with its outcome. Cancellation
+                                        // still ends the whole batch.
+                                        if(error is java.util.concurrent.CancellationException)throw error
+                                        cancellation.check()
+                                        val reason=error.message ?: error.javaClass.simpleName
+                                        log.event("lookup","unavailable",operation=inference.operation,target=inference.stage,detail=JSONObject().put("need",item.getString("id")).put("code",if(error is ProtocolFailure)error.code else error.javaClass.simpleName).put("message",reason).toString())
+                                        JSONObject().put("need",item.getString("id")).put("content","").put("finish","").put("refusal","").put("unavailable",reason)
+                                    }
                                 })}
                                 // A failed lookup keeps its own classification: a worker's cancellation is the
                                 // generation's cancellation, never an execution failure of the batch.
