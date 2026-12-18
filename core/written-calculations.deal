@@ -1,0 +1,120 @@
+import * as plans from "./plan";
+import * as s from "./construction-schema";
+import * as grounding from "./grounding";
+import * as formula from "./formula";
+import * as parts from "./parts";
+// One written field: its declared initializer and result type. A derivation reads state; an
+// authoritative seed writes a value of its own. The relation probe below concerns only numeric
+// derivations over the supplied local inputs of the frozen request.
+export class DeclaredField { name: string; type: string; initial: string; }
+// The exact names read from state.<name> in a written expression. String contents are not state
+// reads; `state.name` is a read and `state.name.field` is a member of that read's derived view.
+function word(code: string): boolean { return code !== "" && "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789$".includes(code); }
+function stateReads(expression: string): string[] {
+  let names: string[] = [];
+  let at: number = 0;
+  while (at < expression.length) {
+    let ch: string = expression.substring(at,at+1);
+    if (ch === '"' || ch === "'") {
+      at = at+1;
+      while (at < expression.length && expression.substring(at,at+1) !== ch) { if (expression.substring(at,at+1) === "\\") { at = at+1; } at = at+1; }
+      at = at+1; continue;
+    }
+    if (expression.substring(at,at+6) === "state." && word(expression.substring(at+6,at+7))) {
+      let end: number = at+6;
+      while (end < expression.length && word(expression.substring(end,end+1))) { end = end+1; }
+      let name: string = expression.substring(at+6,end);
+      if (!s.contains(names,name)) { names[names.length] = name; }
+      at = end; continue;
+    }
+    at = at+1;
+  }
+  return names;
+}
+// Match one state read to a supplied local input. The plan issues each supplied value as a
+// readable operand; the initializer can name that value directly or through the writer's state
+// alias. Several state declarations of the same input are not a relation over two quantities.
+function supplied(plan: plans.Plan, name: string): formula.Operand | null {
+  let input: plans.Input | null = null;
+  for (let candidate of plan.inputs) { if (candidate.id === name || "f_whole_"+candidate.id === name || "f_gap_"+candidate.id === name) { input = candidate; } }
+  if (input === null) { return null; }
+  let issued: formula.Operand[] = parts.operands(plan);
+  for (let operand of issued) { if (operand.expression === "(state."+(input as plans.Input).id+" as number)") { return operand; } }
+  return null;
+}
+// Two named amounts from the frozen request. Matching is by the declared supplied slot identity,
+// not by a value or a test fixture's spelling: distinct slots whose checked labels identify the
+// request's own `first` and `second` quantities are the required pair.
+function relationSlots(plan: plans.Plan, relation: grounding.Relation): formula.Operand[] | null {
+  let first: formula.Operand | null = null; let second: formula.Operand | null = null;
+  for (let operand of parts.operands(plan)) {
+    if (!Object.hasOwn(operand,"value")) { continue; }
+    let name: string = operand.id.toLowerCase();
+    if (name.includes(relation.first)) { if (first !== null) { return null; } first = operand; }
+    if (name.includes(relation.second)) { if (second !== null) { return null; } second = operand; }
+  }
+  if (first === null || second === null || (first as formula.Operand).id === (second as formula.Operand).id) { return null; }
+  let pair: formula.Operand[] = [first as formula.Operand,second as formula.Operand];
+  return pair;
+}
+// Probe one declared arithmetic initializer at the request's supplied amounts. All other issued
+// operands retain their declarations; a probe cannot use an unstipulated example or a coercion.
+function probe(plan: plans.Plan, initial: string, pair: formula.Operand[], relation: grounding.Relation): number {
+  let operands: formula.Operand[] = [];
+  for (let operand of parts.operands(plan)) {
+    let entry: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency};
+    if (Object.hasOwn(operand,"value")) { entry.value = operand.value as number; }
+    if (Object.hasOwn(operand,"measure")) { entry.measure = operand.measure as string; }
+    if (Object.hasOwn(operand,"scale")) { entry.scale = operand.scale as number; }
+    if (Object.hasOwn(operand,"known")) { entry.known = operand.known as boolean; }
+    if (Object.hasOwn(operand,"currency")) { entry.currency = operand.currency as string; }
+    if (operand.id === pair[0].id) { entry.datum = relation.firstValue; }
+    if (operand.id === pair[1].id) { entry.datum = relation.secondValue; }
+    operands[operands.length] = entry;
+  }
+  let checked: formula.Expression = formula.compile(initial,operands);
+  if (checked.type !== "number") { return 0/0; }
+  return formula.supplied(formula.program(initial,operands),pair[0].id,relation.firstValue);
+}
+// True only when a declared numeric derivation reads both named supplied quantities and, checked by
+// the same formula grammar and tolerance used for figure obligations, computes second minus first
+// at their supplied amounts. A wrong order, a partial calculation or an extra state read is not a
+// relation; the candidate remains refused by the ordinary admission without this proof.
+export function holds(plan: plans.Plan, declared: DeclaredField[], request: string, facts: string): boolean {
+  let relation: grounding.Relation | null = grounding.requestedRelation(request,facts);
+  if (relation === null) { return false; }
+  let current: grounding.Relation = relation as grounding.Relation;
+  let pair: formula.Operand[] | null = relationSlots(plan,current);
+  if (pair === null) { return false; }
+  let required: number = current.secondValue-current.firstValue;
+  let tolerance: number = Math.abs(required)*0.006; if (tolerance < 0.011) { tolerance = 0.011; }
+  for (let field of declared) {
+    if (field.type !== "number") { continue; }
+    let reads: string[] = stateReads(field.initial);
+    let operands: formula.Operand[] = [];
+    let usable: boolean = true;
+    for (let read of reads) {
+      let found: formula.Operand | null = supplied(plan,read);
+      if (found === null) { usable = false; continue; }
+      let known: boolean = false;
+      for (let operand of operands) { if (operand.id === found.id) { known = true; } }
+      if (!known) { operands[operands.length] = found; }
+    }
+    let firstNamed: boolean = false; let secondNamed: boolean = false;
+    for (let operand of operands) {
+      if (operand.id === pair[0].id) { firstNamed = true; }
+      if (operand.id === pair[1].id) { secondNamed = true; }
+    }
+    if (!usable || !firstNamed || !secondNamed || operands.length !== 2) { continue; }
+    let actual: number;
+    try { actual = probe(plan,field.initial,pair,current); }
+    catch (unknownError) {
+      let error: Error = unknownError as Error;
+      if (!s.contains(["CONSTRUCTION_SCHEMA","E8001","E8007"],error.name)) { throw error; }
+      continue;
+    }
+    if (Number.isFinite(actual) && Math.abs(actual-required) <= tolerance) { return true; }
+  }
+  return false;
+}
+export function main(): void { return; }

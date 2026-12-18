@@ -484,12 +484,27 @@ function relationOperand(operands: formula.Operand[], word: string): formula.Ope
   }
   return found;
 }
+// One declared-value probe of a written expression: the relation's two operands carry the request's
+// supplied amounts, and all other issued operands keep their declarations (never an example datum).
+function relationProbe(all: formula.Operand[], relation: grounding.Relation, first: formula.Operand, second: formula.Operand, expression: string): formula.Expression {
+  let supplied: Record<string, unknown> = {};
+  supplied[first.id] = relation.firstValue; supplied[second.id] = relation.secondValue;
+  let probe: formula.Operand[] = [];
+  for (let operand of all) {
+    let entry: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency};
+    if (Object.hasOwn(operand,"value")) { entry.value = operand.value as number; }
+    if (Object.hasOwn(operand,"measure")) { entry.measure = operand.measure as string; }
+    if (Object.hasOwn(operand,"scale")) { entry.scale = operand.scale as number; }
+    if (Object.hasOwn(operand,"known")) { entry.known = operand.known as boolean; }
+    if (Object.hasOwn(operand,"currency")) { entry.currency = operand.currency as string; }
+    if (Object.hasOwn(supplied,operand.id)) { entry.datum = s.finite(supplied[operand.id]); }
+    probe[probe.length] = entry;
+  }
+  return formula.compile(expression,probe);
+}
 export function writtenRelation(plan: plans.Plan, needID: string, expression: string, request: string, facts: string): string {
   let relation: grounding.Relation | null = grounding.requestedRelation(request,facts);
   if (relation === null) { return ""; }
-  let need: plans.Need | null = null;
-  for (let value of plan.needs) { if (value.id === needID && value.type === "figure") { need = value; } }
-  if (need === null || s.text((need as plans.Need).spec.format) === "yes_no") { return ""; }
   let all: formula.Operand[] = operands(plan);
   let first: formula.Operand | null = relationOperand(all,relation.first);
   let second: formula.Operand | null = relationOperand(all,relation.second);
@@ -503,15 +518,7 @@ export function writtenRelation(plan: plans.Plan, needID: string, expression: st
   }
   if (checked.type !== "number" || checked.dependencies.length !== 2) { return ""; }
   if (!s.contains(checked.dependencies,(first as formula.Operand).dependency) || !s.contains(checked.dependencies,(second as formula.Operand).dependency)) { return ""; }
-  let supplied: Record<string, unknown> = {};
-  supplied[(first as formula.Operand).id] = relation.firstValue; supplied[(second as formula.Operand).id] = relation.secondValue;
-  let probe: formula.Operand[] = [];
-  for (let operand of all) {
-    let entry: formula.Operand = {id:operand.id,expression:operand.expression,type:operand.type,dependency:operand.dependency};
-    if (Object.hasOwn(supplied,operand.id)) { entry.datum = s.finite(supplied[operand.id]); }
-    probe[probe.length] = entry;
-  }
-  let tested: formula.Expression = formula.compile(expression,probe);
+  let tested: formula.Expression = relationProbe(all,relation as grounding.Relation,first as formula.Operand,second as formula.Operand,expression);
   if (!Object.hasOwn(tested,"number")) { return ""; }
   let actual: number = tested.number as number; let required: number = relation.secondValue-relation.firstValue;
   let tolerance: number = Math.abs(required)*0.006; if (tolerance < 0.011) { tolerance = 0.011; }

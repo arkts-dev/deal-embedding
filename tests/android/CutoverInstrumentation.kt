@@ -41,9 +41,7 @@ class CutoverInstrumentation : Instrumentation() {
             if(targetsOnly){result.putString("result",checkTargetTransport(targetContext));finish(-1,result);return}
             if(imagesOnly){result.putString("result",checkImageRendering(this,targetContext));finish(-1,result);return}
             if(tabsOnly){result.putString("result",checkTabsRendering(this));finish(-1,result);return}
-            checkBudgetAssertions()
-            checkEquipmentAssertions()
-            checkJourneyObservation()
+            if(scenarioInput==null){checkBudgetAssertions();checkEquipmentAssertions();checkJourneyObservation()}
             scenarioInput?.let { runScenarios(it,result);return }
             fun answer(id:String,selected:String,options:List<String>)=JSONObject().put("id",id).put("selected",selected).put("probabilities",JSONArray(options.map { JSONObject().put("id",it).put("p",if(it==selected)1 else 0) }))
             fun questions(input:String)=JSONArray(input)

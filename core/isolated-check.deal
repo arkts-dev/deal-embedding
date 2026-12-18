@@ -774,7 +774,10 @@ export async function run(deal: string, dealui: string, composition: string, fre
   // The import surface and pack identity are one policy generation also applies before emission; the
   // carried composition facts are re-derived against the compiled declarations behind it.
   let diagnostic: string = manifestAdmission(compiled.manifest as Record<string, unknown>);
-  if (diagnostic === "") { diagnostic = admit(compiled.manifest as Record<string, unknown>,fresh); }
+  if (diagnostic !== "") { await host.discard(id); return {accepted:false,candidateId:"",diagnostics:diagnostic}; }
+  // A fresh compiled pair already passed the compiler and admits its emitted declarations. Issued
+  // composition facts are checked on the section route; a whole pair has no section ownership map.
+  diagnostic = admit(compiled.manifest as Record<string, unknown>,false);
   if (diagnostic !== "") { await host.discard(id); return {accepted:false,candidateId:"",diagnostics:diagnostic}; }
   // The host reclaims all outstanding isolates/staging on operational failure.
   let result: Result = await execute(id);

@@ -24,6 +24,8 @@ import * as scalar from "./scalar-read";
 import * as decisions from "./select-decisions";
 import * as mechanisms from "./mechanisms";
 import * as parts from "./parts";
+import * as written from "./written-calculations";
+import * as grounding from "./grounding";
 
 export class Fallback { diagnostics: string; first: selecting.Result; second: selecting.Result; scalarCandidates: scalar.Candidate[]; }
 // One originating custom-writing budget shared by every split unit, repair and reentry of the same
@@ -669,6 +671,26 @@ function priorRequirement(ledger: coverageEvidence.Ledger | null, id: string): c
 // The one coverage judgment for custom sections, whole drafts and the whole-writing fallback. It uses
 // the same option list, answer semantics, requirement reconciliation and runtime-availability split
 // as the ordinary route; a written draft is never judged on a narrower or more permissive rule.
+// The request's supplied amounts and their difference are not an authoring style choice. A checked
+// candidate must realize the determinable relation in state; a screen that computes the opposite
+// direction, keeps a partial calculation or needs a fabricated load is not behavior coverage.
+function writtenRefusal(plan: plans.Plan | null, fields: Record<string, unknown>[], request: string, facts: string): string {
+  if (plan === null || grounding.requestedRelation(request,facts) === null) { return ""; }
+  let declared: written.DeclaredField[] = [];
+  for (let value of fields) {
+    let initial: string = s.nonblank(value.initial);
+    let fieldType: string = s.nonblank(value.type);
+    let reads: boolean = false;
+    for (let operand of parts.operands(plan as plans.Plan)) {
+      let source: string = operand.expression.trim();
+      if (source.startsWith("(state.") && source.endsWith(")")) { source = source.substring(1,source.length-1); }
+      if (initial.includes(source)) { reads = true; }
+    }
+    if (reads) { declared[declared.length] = {name:s.identifier(value.name),type:fieldType,initial:initial}; }
+  }
+  if (written.holds(plan as plans.Plan,declared,request,facts)) { return ""; }
+  return "Written derivation does not compute the request relation over its supplied local inputs";
+}
 export async function judgeCoverage(input: Input, source: revisions.Source): Promise<Coverage> {
   let held: Record<string, unknown> = {};
   if (Object.hasOwn(input,"evidence")) { for (let item of input.evidence as Evidence[]) { held[item.need] = item; } }
@@ -723,19 +745,25 @@ export async function judgeCoverage(input: Input, source: revisions.Source): Pro
   let screen: screens.Screen | null = null;
   if (Object.hasOwn(input,"base")) { screen = (input.base as screens.Composition).screen; }
   ledger = coverageEvidence.settle(batchPlan,screen,ledger,answers);
-  for (let need of ledger.needs) {
-    let draft: boolean = s.contains(authorised,need.id) || input.plan === null && need.id === "outcome";
-    if (need.status === "covered") { covered[covered.length] = need.id; }
-    else if (need.status === "missing") { missing[missing.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; if (draft) { draftMissing[draftMissing.length] = need.id; } }
-    else if (need.status === "misleading") { misleading[misleading.length] = need.id; }
-    else { unchecked[unchecked.length] = need.id; details[details.length] = need.id+": "+need.status+" — "+need.reason; if (draft) { draftUnchecked[draftUnchecked.length] = need.id; } }
-  }
   for (let item of ledger.requirements) {
     let id: string = "requirement_"+item.id;
     if (item.status === "covered") { covered[covered.length] = id; }
     else if (item.status === "misleading") { misleading[misleading.length] = id; }
     else if (item.status === "missing") { missing[missing.length] = id; details[details.length] = id+": "+item.status+" — "+item.reason; }
     else { unchecked[unchecked.length] = id; details[details.length] = id+": "+item.status+" — "+item.reason; }
+  }
+  let relationError: string = "";
+  if (grounding.requestedRelation(input.original,input.facts) !== null) {
+    let fields: Record<string, unknown>[] = [];
+    try {
+      let described: unknown = JSON.parse(await syntax.describe(s.encode({classes:"",fields:source.deal,functions:"",view:""})));
+      if (typeof described === "object" && described !== null && !Array.isArray(described)) {
+        let records: Record<string, unknown> = described as Record<string, unknown>;
+        if (Object.hasOwn(records,"fields")) { fields = decoded.records(records.fields); }
+      }
+    } catch (_: unknown) { fields = []; }
+    if (fields.length > 0) { relationError = writtenRefusal(batchPlan,fields,input.original,input.facts); }
+    if (relationError !== "") { details[details.length] = relationError; draftMissing[draftMissing.length] = "relation"; }
   }
   let diagnostics: string = ""; let gaps: string[] = [];
   for (let id of missing) { gaps[gaps.length] = id; }

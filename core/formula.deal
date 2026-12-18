@@ -432,6 +432,14 @@ function applyCall(code: number, first: number, second: number): number {
   if (code === 35) { return Math.min(first,second); } if (code === 36) { return Math.max(first,second); }
   return Math.pow(first,second);
 }
+// One declared-value probe at a named operand. Callers derive the name from the issued operands;
+// evaluating an unrelated id would report an undecided formula as a concrete value.
+export function supplied(prepared: Program, id: string, value: number): number {
+  let holds: boolean = false;
+  for (let operand of prepared.operands) { if (operand.id === id) { holds = true; } }
+  if (!holds) { return undecided(); }
+  return evaluate(prepared,id,value);
+}
 export function evaluate(prepared: Program, id: string, value: number): number {
   // The prepared program is checked once at entry; the loop reads local bindings rather than revalidating the
   // whole program for every instruction of every probed value.
