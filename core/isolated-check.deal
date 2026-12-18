@@ -166,6 +166,57 @@ function repairHints(diagnostics: string): string {
 }
 // The diagnostics string a repair ask receives: the unchanged report plus its hints, when any apply.
 export function withRepairHints(diagnostics: string): string { return diagnostics+repairHints(diagnostics); }
+// The source line each protocol-v3 diagnostic points at, with its position, quoted beside the report
+// so a repair sees the exact current line and where it is without reading the whole revision. A line
+// number comes from the diagnostic's own 1-based line/column range; the file suffix selects DEAL or
+// Deal UI source. A report without a resolvable range yields nothing. The source is read as the
+// current revision states it; CRLF counts one line break, as the compiler's position counts it.
+function sourceLine(source: string, line: number): string {
+  if (line < 1) { return ""; }
+  let start: number = 0; let current: number = 1; let end: number = 0;
+  while (end < source.length) {
+    let unit: string = source.substring(end,end+1);
+    if (unit === "\r" || unit === "\n") {
+      if (current === line) { break; }
+      if (unit === "\r" && source.substring(end+1,end+2) === "\n") { end = end+1; }
+      current = current+1; start = end+1;
+    }
+    end = end+1;
+  }
+  if (current !== line) { return ""; }
+  let text: string = source.substring(start,end);
+  if (text.length > 300) { text = text.substring(0,300)+"..."; }
+  return text;
+}
+export function offendingLines(diagnostics: string, deal: string, dealui: string): string {
+  try {
+    const report: Record<string, unknown> = JSON.parse(diagnostics) as Record<string, unknown>;
+    const version: unknown = report.version; const status: unknown = report.status;
+    if (typeof version !== "number" || version !== 3) { return ""; }
+    if (typeof status !== "string" || status !== "rejected") { return ""; }
+    const files: Record<string, unknown>[] = decoded.records(report.files);
+    let lines: string[] = [];
+    for (let item of decoded.records(report.diagnostics)) {
+      if (s.text(item.severity) !== "error") { continue; }
+      if (!Object.hasOwn(item,"range")) { continue; }
+      const location: Record<string, unknown> = item.range as Record<string, unknown>;
+      const index: number = s.integral(location.file);
+      if (index < 0 || index >= files.length) { continue; }
+      const path: string = s.text(files[index].file);
+      let source: string = "";
+      if (path.endsWith(".dealui")) { source = dealui; } else if (path.endsWith(".deal")) { source = deal; } else { continue; }
+      const at: number[] = decoded.numbers(location.at);
+      if (at.length < 4) { continue; }
+      const line: number = s.integral(at[0]); const column: number = s.integral(at[1]);
+      const text: string = sourceLine(source,line);
+      if (text === "") { continue; }
+      let quoted: string = path+":"+String(line)+":"+String(column)+": "+text;
+      if (!s.contains(lines,quoted)) { lines[lines.length] = quoted; }
+    }
+    if (lines.length === 0) { return ""; }
+    return "\nOFFENDING SOURCE LINES\n"+lines.join("\n");
+  } catch (unknownError) { return ""; }
+}
 // One diagnostic's offending source. The compiler's protocol-v3 range names the file index and the
 // exact UTF-16 offsets it reported (dependencies/deal/docs/diagnostics-protocol-v3.md DiagnosticJson),
 // so the issued pair's own bytes at that range are the offending source: an edit anywhere else in the

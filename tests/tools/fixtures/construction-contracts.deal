@@ -47,6 +47,13 @@ export function repairAdmission(): null {
   insist(hinted.includes("Choose operands allowed by the operator; DEAL does not implicitly coerce operands."),"The diagnostic's own guidance was not carried into the fix line");
   insist(hinted.includes("FIX (E3004):")&&hinted.includes("declare the class in <classes>"),"The unknown-type fix line is missing");
   insist(checking.withRepairHints("CHECK_PROP: Surface.width finite") === "CHECK_PROP: Surface.width finite","A plain diagnostic gained a hint block");
+  // The offending source line is quoted with its path, 1-based line and column from the diagnostic's own range.
+  const ranged: string = "{\"version\":3,\"status\":\"rejected\",\"files\":[{\"file\":\"src/experience.deal\",\"revision\":\"fixture-revision\",\"snapshot\":\"current\"}],\"diagnostics\":[{\"code\":\"E3007\",\"severity\":\"error\",\"message\":\"Invalid operand types for comparison: number | null and number\",\"range\":{\"file\":0,\"at\":[2,3,2,17]}}]}";
+  const sourceDeal: string = "import * as embedding from \"embedding\";\n  let x: string = state.comparison > 0 ? \"a\" : \"b\";\n";
+  const quotedLines: string = checking.offendingLines(ranged,sourceDeal,"");
+  insist(quotedLines.includes("OFFENDING SOURCE LINES"),"The offending source block is missing");
+  insist(quotedLines.includes("src/experience.deal:2:3:   let x: string = state.comparison > 0 ? \"a\" : \"b\";"),"The offending line is not quoted with its position: "+quotedLines);
+  insist(checking.offendingLines("CHECK_PROP: Surface.width finite",sourceDeal,"") === "","A plain diagnostic gained an offending-line block");
   return null;
 }
 
