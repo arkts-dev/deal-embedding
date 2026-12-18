@@ -20,7 +20,7 @@ abstract class CapabilityService : Service() {
     private val dispatch by lazy { ProviderDispatch(capabilities, { consent() }, transport) }
     /** Providers call this when their own consent state changes, regardless of its storage. */
     protected fun consentChanged() { dispatch.revoke() }
-    private fun caller(): Int = Binder.getCallingUid().also { if (!authorize(it)) throw SecurityException("Caller is not authorized by provider") }
+    private fun caller(): Int = Binder.getCallingUid().also { if (!authorize(it)) throw SecurityException("Caller is not authorized by provider: callerUid=$it providerUid=${applicationInfo.uid} callerPackages=${packageManager.getPackagesForUid(it)?.toList() ?: emptyList()}") }
     /**
      * One typed failure of this provider, published inside the transport's declared width. The provider's own
      * code and message cross Binder unchanged, so the consumer never has to substitute a code or a reason; the
