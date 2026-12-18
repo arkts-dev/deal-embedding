@@ -653,10 +653,9 @@ function priorRequirement(ledger: coverageEvidence.Ledger | null, id: string): c
 export async function judgeCoverage(input: Input, source: revisions.Source): Promise<Coverage> {
   let held: Record<string, unknown> = {};
   if (Object.hasOwn(input,"evidence")) { for (let item of input.evidence as Evidence[]) { held[item.need] = item; } }
-  if (Object.hasOwn(input,"omitted")) { for (let item of input.omitted as chat.Omission[]) { held[item.id] = {need:item.id,status:"missing",reason:item.reason}; } }
+  if (Object.hasOwn(input,"omitted")) { for (let item of input.omitted as chat.Omission[]) { let entry: Evidence = {need:item.id,status:"missing",reason:item.reason}; held[item.id] = entry; } }
   let withheld: string[] = [];
   for (let id of Object.keys(held)) {
-    let item: Evidence = held[id] as Evidence;
     withheld[withheld.length] = id;
   }
   let batchPlan: plans.Plan = coveragePlan(input);
