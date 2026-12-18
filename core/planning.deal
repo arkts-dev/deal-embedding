@@ -61,7 +61,15 @@ export async function run(input: Input): Promise<Result> {
     let response: host.Response = await inference.ask(operation,"planning",prompt(input),previous,diagnostics,tokens,thinking);
     previous = response.content;
     try { plan = reconciled(record,decode(response,input)); }
-    catch (errorUnknown) { let error: Error = errorUnknown as Error; if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; } diagnostics = error.message; }
+    catch (errorUnknown) {
+      let error: Error = errorUnknown as Error;
+      if (error.name !== "CONSTRUCTION_SCHEMA" && error.name !== "E8001" && error.name !== "E8007") { throw error; }
+      // A reply the output limit cut off (reasoning share that one limit) is a truncated plan, named as
+      // such: the next bounded ask gets that located reason and the larger thinking budget the table
+      // gives the last plan try.
+      diagnostics = error.message;
+      if (response.finish === "length") { diagnostics = diagnostics+"; the plan reply was cut off at the output token limit (reasoning shares it); return a shorter complete plan JSON"; }
+    }
   }
   return {plan:plan,diagnostics:diagnostics,answers:[],asks:operation.used,review:[],closed:[],requirements:record};
 }
