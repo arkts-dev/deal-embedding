@@ -1129,6 +1129,10 @@ export async function run(input: Input): Promise<Result> {
         // An admission or authority verdict is not source feedback: the writer is never asked to
         // repair an unauthorized import, pack identity or provider access.
         if (!checking.repairable(diagnostics)) { return withBudget(failed(attempts,diagnostics),budget); }
+        // A rejected checked candidate stays the issued revision its repair edits: after a fresh
+        // whole draft compiles no candidate and no draft was issued, so the loop enters custom-edit
+        // against this exact pair instead of ending after the first check.
+        if (draft === null && raw === null) { draft = await revisions.issue(value as revisions.Source); }
         // The same syntax diagnostics over the same offending source are no progress: the repair repeats
         // what it was already asked to fix, so the operation stops its edits and takes this loop's one
         // final increased-reasoning ask. Ask, edit, attempt and token accounting stay the shared
