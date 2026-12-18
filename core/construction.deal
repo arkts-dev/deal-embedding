@@ -906,10 +906,13 @@ export async function run(input: writing.Input, context: selecting.Context, plan
   // names it can withhold the writer but never re-report it as missing.
   for (let id of open) {
     if (s.contains(unsettled,id)) { continue; }
-    // An existing advised section with only absent request-quote evidence needs disclosure, not
-    // a new custom section; its source defect cannot be fixed by rewriting behavior. Actual missing
-    // behavior remains open for authorized writing.
-    if (needReason(uncheckedEvidence,id) !== "") { continue; }
+    // An existing advised section whose judged behavior was downgraded to checked-unchecked by absent
+    // request-quote evidence needs disclosure, not a new custom section; its source defect cannot be
+    // fixed by rewriting behavior. Actual missing behavior (never covered) remains open for authorized
+    // writing even when its content/action need carries no quote.
+    let quoteUnchecked: boolean = false;
+    for (let need of ledger.needs) { if (need.id === id && need.status === "unchecked") { quoteUnchecked = true; } }
+    if (quoteUnchecked && needReason(uncheckedEvidence,id) !== "") { continue; }
     // A rejected need is never handed to the writer: its quote already refused an implementation, so a
     // written section cannot make asserted request wording real either.
     if (needReason(quotePass.rejected,id) !== "") { continue; }
