@@ -59,7 +59,9 @@ internal class ExperienceGenerator(private val context: Context, private val con
         fun deliver(request:JSONObject,value:Any)=program.evaluate("dealCapabilities.deliver(${JSONArray().put(JSONObject().put("id",request.getInt("id")).put("ok",true).put("value",value))})")
         fun reject(request:JSONObject,code:String,message:String)=program.evaluate("dealCapabilities.deliver(${JSONArray().put(JSONObject().put("id",request.getInt("id")).put("ok",false).put("error",JSONObject().put("code",code).put("message",message)))})")
         try {
-            log.event("request","started",detail=JSONObject().put("intent",intent).put("context",disclosedContext).put("catalog",canonicalCatalog(config)).toString())
+            // Request details are built only for a content capture: the full context and catalogue are large
+            // and a default run keeps only the event record, not a duplicate of its payload.
+            log.event("request","started",detail=if(log.capturesContent)JSONObject().put("intent",intent).put("context",disclosedContext).put("catalog",canonicalCatalog(config)).toString() else "")
             val input=JSONObject().put("intent",intent).put("target",config.target).put("context",JSONObject().put("id",contextId)).put("capabilities",JSONArray(config.contracts.map{it.json()}))
                 .put("clockIntervalMs",config.clockIntervalMs).put("clockToleranceMs",config.clockToleranceMs)
             val configure="protocolContexts[${JSONObject.quote(contextId)}]={value:${JSONObject.quote(disclosedContext)},schema:$contextSchema};"
@@ -95,7 +97,7 @@ internal class ExperienceGenerator(private val context: Context, private val con
                             check(function=="dispatch");val raw=args.getJSONObject(0)
                             val inference=InferenceRequest(raw.getString("input"),raw.getString("previous"),raw.getString("diagnostics"),raw.getString("operation"),raw.getString("stage"),raw.getInt("ask"),raw.getInt("maxTokens"),raw.getBoolean("thinking"),raw.getString("questions"))
                             progress("Constructing tool · ${inference.stage}")
-                            val response=log.operation("inference",operation=inference.operation,target=inference.stage,detail=raw.toString()){child->model.dispatch(inference,cancellation,child)}
+                            val response=log.operation("inference",operation=inference.operation,target=inference.stage,detail=if(log.capturesContent)raw.toString() else ""){child->model.dispatch(inference,cancellation,child)}
                             JSONObject().put("content",response.content).put("finish",response.finish).put("refusal",response.refusal)
                         }
                         "embedding/fragment-syntax"->{
@@ -119,9 +121,9 @@ internal class ExperienceGenerator(private val context: Context, private val con
                                 val futures=(0 until needs.length()).map{index->val item=needs.getJSONObject(index);pool.submit(java.util.concurrent.Callable{
                                     val inference=InferenceRequest(item.getString("input"),"","",batch.getString("operation"),stage,batch.getInt("asks")+index,maxTokens,thinking,"")
                                     cancellation.check();progress("Looking up missing behavior")
-                                    val detail=JSONObject(item.toString()).put("stage",stage).put("ask",inference.ask).put("maxTokens",maxTokens).put("thinking",thinking).put("diagnostics","")
+                                    val detail=if(log.capturesContent)JSONObject(item.toString()).put("stage",stage).put("ask",inference.ask).put("maxTokens",maxTokens).put("thinking",thinking).put("diagnostics","").toString() else ""
                                     try{
-                                        val reply=log.operation("inference",operation=inference.operation,target=inference.stage,detail=detail.toString()){child->model.dispatch(inference,cancellation,child)}
+                                        val reply=log.operation("inference",operation=inference.operation,target=inference.stage,detail=detail){child->model.dispatch(inference,cancellation,child)}
                                         JSONObject().put("need",item.getString("id")).put("content",reply.content).put("finish",reply.finish).put("refusal",reply.refusal)
                                     }catch(error:Exception){
                                         // A lookup that cannot be answered is data for the writer, not a failed

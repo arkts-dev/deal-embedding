@@ -41,10 +41,13 @@ internal class SandboxProgram(engine: JavaScriptSandbox, returnLimit: Int, priva
     }
     @Synchronized fun evaluate(source: String): String {
         if(closed)throw ClosedSandboxProgram()
-        val size = source.toByteArray(Charsets.UTF_8).size
+        // Measure the UTF-8 bound without allocating a copy of the whole source or result: the source
+        // is the generation bundle and the result can carry the whole snapshot, and an encoded duplicate
+        // of each is a large allocation the checking/generation process cannot spare.
+        val size = utf8Length(source)
         if (size > limits.inputBytes) throw ProtocolFailure("EXECUTION_INPUT_LIMIT", "Sandbox input exceeds configured byte limit")
         val started=System.nanoTime();calls++;inputBytes+=size
-        try { return isolate.evaluateJavaScriptAsync(source).get(limits.evaluationTimeoutMs, TimeUnit.MILLISECONDS).also{outputBytes+=it.toByteArray(Charsets.UTF_8).size} }
+        try { return isolate.evaluateJavaScriptAsync(source).get(limits.evaluationTimeoutMs, TimeUnit.MILLISECONDS).also{outputBytes+=utf8Length(it)} }
         catch(error:IllegalStateException){if(error.message?.startsWith("Calling evaluateJavaScriptAsync() when ")==true){closed=true;throw ClosedSandboxProgram()};throw error}
         catch (error: java.util.concurrent.TimeoutException) { runCatching { close() }.onFailure(error::addSuppressed); throw error }
         catch (error: InterruptedException) { runCatching { close() }.onFailure(error::addSuppressed); Thread.currentThread().interrupt(); throw error }
@@ -57,7 +60,7 @@ internal class SandboxProgram(engine: JavaScriptSandbox, returnLimit: Int, priva
     @Synchronized fun evaluateString(source: String): String {
         val header=JSONObject(evaluate("(() => { globalThis.__embeddingTransfer = String($source); if (__embeddingTransfer.length > ${limits.transferBytes}) { delete globalThis.__embeddingTransfer; return JSON.stringify({overflow:true}); } if (__embeddingTransfer.length <= $chunkUnits) { const text=__embeddingTransfer; delete globalThis.__embeddingTransfer; return JSON.stringify({text}); } return JSON.stringify({length:__embeddingTransfer.length}); })()"))
         if (header.optBoolean("overflow")) throw ProtocolFailure("EXECUTION_TRANSFER_LIMIT", "Sandbox result exceeds configured byte limit")
-        if(header.has("text"))return header.getString("text").also { checkTransfer(it.toByteArray(Charsets.UTF_8).size.toLong()) }
+        if(header.has("text"))return header.getString("text").also { checkTransfer(utf8Length(it).toLong()) }
         val length=header.getInt("length")
         var failure: Throwable? = null
         try {
@@ -71,7 +74,7 @@ internal class SandboxProgram(engine: JavaScriptSandbox, returnLimit: Int, priva
                 result.append(text)
                 // Count the joined prefix to preserve scalar pairs split across chunk boundaries.
                 if (offset > 0 && result[offset - 1].isHighSurrogate() && text.firstOrNull()?.isLowSurrogate() == true) bytes += 2
-                bytes += text.toByteArray(Charsets.UTF_8).size
+                bytes += utf8Length(text)
                 checkTransfer(bytes)
                 offset = end
             }

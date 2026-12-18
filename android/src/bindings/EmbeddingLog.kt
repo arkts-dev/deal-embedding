@@ -9,6 +9,19 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** UTF-8 byte length of one string without allocating the encoded copy. */
+internal fun utf8Length(text: String): Int {
+    var bytes = 0; var i = 0
+    while (i < text.length) {
+        val code = text[i].code
+        if (code < 0x80) bytes += 1
+        else if (code < 0x800) bytes += 2
+        else if (text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) { bytes += 4; i++ }
+        else bytes += 3
+        i++
+    }
+    return bytes
+}
 /** Trusted observation only. Admission and persistence failures never replace application outcomes. */
 class EmbeddingLog private constructor(private val context: Context, val run: String, private val defaultParent: String, private val execution: ExecutionLimits = ExecutionLimits()) {
     constructor(context: Context) : this(context.applicationContext, UUID.randomUUID().toString(), "")
@@ -79,10 +92,12 @@ class EmbeddingLog private constructor(private val context: Context, val run: St
             if (queued >= queueLimit) { dropped++; return }
             // Timestamp production/admission, not asynchronous persistence.
             value.put("time",System.currentTimeMillis().toString()).put("elapsed",SystemClock.elapsedRealtime().toString())
-            val bytes = detail?.toByteArray(Charsets.UTF_8)
-            value.put("bytes", bytes?.size ?: 0)
-            val retained = if (capture) bytes?.copyOfRange(0, minOf(bytes.size, 262144)) else null
-            val truncated = retained != null && retained.size != bytes!!.size
+            // The byte count is measured without an encoded copy: a detail is often a whole model
+            // request or response, and a full UTF-8 duplicate of it per event is heap a generation
+            // does not have. Only a content capture retains the bounded prefix.
+            value.put("bytes", detail?.let { utf8Length(it) } ?: 0)
+            val retained = if (capture) detail?.let { it.toByteArray(Charsets.UTF_8).copyOfRange(0, minOf(utf8Length(it), 262144)) } else null
+            val truncated = retained != null && detail != null && retained.size != utf8Length(detail)
             queued++
             try { executor.execute {
                 try {
