@@ -877,7 +877,10 @@ async function run(mode){
     const gapJudgment=asks.filter(r=>r.stage==='coverage').slice(1);
     assert.equal(gapJudgment.length,1,'the accepted gap candidate must be judged');
     assert(acceptedSource.deal.includes('f_gap_Change'),'the accepted addition was lost');
-    assert(!gapJudgment.some(r=>JSON.parse(r.questions).some(q=>q.id==='requirement_preserve')),'an unrelated gap writer was asked to cover a requirement whose other linked need was refused');
+    // The spec reconciles every original requirement before acceptance: the gap judgment asks the
+    // refused requirement's question too, and the judged need statuses (the refused need is missing)
+    // reconcile it to missing, never covered.
+    assert(gapJudgment.some(r=>JSON.parse(r.questions).some(q=>q.id==='requirement_preserve')),'the gap judgment did not reconcile the original requirement');
     assert(acceptedSource.dealui.includes('Requirement preserve: missing or unchecked original behavior'),'the mixed requirement lost its notice beside the authorized addition');
    } else if(mode==='decisions-covered-need'){
     // A non-covered requirement names a need the coverage judge accepted as covered, and the addition
