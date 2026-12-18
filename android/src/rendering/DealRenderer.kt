@@ -842,9 +842,10 @@ private fun keyboardType(name: String): KeyboardType = when (TextFieldRules.keyb
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = DraftText.shown(draft, text, text), onValueChange = { raw ->
                     draft = Draft(raw, text)
-                    // The checked decimal spelling, inside the declared bounds; every other spelling
-                    // stays visible and uncommitted.
-                    DraftConversion.decimal(raw)?.takeIf { it in lower..upper }?.let { emit("onChange", it.toString()) }
+                    // The checked decimal spelling, inside the declared bounds and on the declared step
+                    // grid; every other spelling stays visible and uncommitted. An unchanged value emits
+                    // nothing: the draft is a new spelling, not a state change.
+                    DraftConversion.numberField(raw, lower, upper, step)?.takeIf { it != value }?.let { emit("onChange", it.toString()) }
                 }, label = { Text(values.text("label")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f).semantics { contentDescription = values.text("accessibilityLabel").ifEmpty { values.text("label") } })

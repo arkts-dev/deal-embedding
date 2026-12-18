@@ -23,6 +23,24 @@ internal object DraftConversion {
     fun integral(text: String): Double? = decimal(text)?.takeIf { it == kotlin.math.floor(it) }
 
     /**
+     * A NumberField draft inside its declared bounds and on its declared step grid: an integral
+     * step admits only whole values (the money minor unit and count domain), a fractional step a
+     * multiple of it. Values off the grid stay visible and uncommitted rather than being rounded
+     * into a value the field never declared.
+     */
+    fun numberField(text: String, minimum: Double, maximum: Double, step: Double): Double? {
+        val value = decimal(text) ?: return null
+        if (value < minimum || value > maximum) return null
+        val whole = step == kotlin.math.floor(step)
+        if (whole) { if (value != kotlin.math.floor(value)) return null }
+        else {
+            val steps = (value - minimum) / step
+            if (kotlin.math.abs(steps - Math.round(steps)) > 1e-9) return null
+        }
+        return value
+    }
+
+    /**
      * Minute-of-day, spelled `H:MM`/`HH:MM` or as the domain value itself, inside 0-1439. A spelling
      * outside the domain never commits.
      */

@@ -947,6 +947,15 @@ fun main(args: Array<String>) {
     check(DraftConversion.timeText(825.0) == "13:45")
     check(DraftConversion.timeText(5.0) == "00:05")
     check(DraftConversion.dayText(19000.0) == "19000")
+    // A NumberField draft commits only inside its declared bounds and on its declared step grid: an
+    // integral step admits whole values (money minor-unit and count domains), a fractional step a
+    // multiple of it; an unchanged value is not a new state value.
+    check(DraftConversion.numberField("19750", 0.0, 9007199254740991.0, 1.0) == 19750.0)
+    check(DraftConversion.numberField("1.5", 0.0, 9007199254740991.0, 1.0) == null) { "a fractional draft commits into an integral step field" }
+    check(DraftConversion.numberField("9007199254740992", 0.0, 9007199254740991.0, 1.0) == null) { "a draft above the declared maximum commits" }
+    check(DraftConversion.numberField("-1", 0.0, 100.0, 1.0) == null) { "a draft below the declared minimum commits" }
+    check(DraftConversion.numberField("2.5", 0.0, 10.0, 0.5) == 2.5) { "a fractional step admits its multiples" }
+    check(DraftConversion.numberField("2.3", 0.0, 10.0, 0.5) == null) { "a draft off the fractional step grid commits" }
 
     // ClockText and TimeField are two consumers of one time domain and paint it with one rule: the
     // emitted time_of_day figure binds ClockText with the prepared minute of day (`core/parts.deal`
@@ -1078,7 +1087,7 @@ fun main(args: Array<String>) {
         "ContainerModes.columns(",
         "TextFieldRules.feedback(",
         "keyboardType(values.text(\"keyboardType\"))",
-        "DraftConversion.decimal(raw)",
+        "DraftConversion.numberField(raw, lower, upper, step)",
         "DraftConversion.timeOfDay(raw)",
         "DraftConversion.day(raw)",
         "ChartModes.mode(",
